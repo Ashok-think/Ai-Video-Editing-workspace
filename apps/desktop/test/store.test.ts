@@ -22,6 +22,12 @@ function fakeBackend() {
     reload: async () => project,
     assetUrl: () => undefined,
     exportComposition: async () => ({ ok: false, error: "n/a" }),
+    importAssets: async () => ({ imported: [], errors: [] }),
+    listAgents: async () => [],
+    agentPrompt: async () => ({ ok: false, error: "n/a" }),
+    agentCancel: async () => undefined,
+    agentReset: async () => undefined,
+    onAgentEvent: () => () => undefined,
     onExternalChange: (l) => {
       listeners.add(l);
       return () => listeners.delete(l);

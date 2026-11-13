@@ -4,6 +4,7 @@
  * methods, and the main process validates every argument.
  */
 import type { Patch, PatchResult, Project } from "@layerstage/core";
+import type { AgentEvent, AgentId, AgentInfo, TurnRequest } from "@layerstage/agents/types";
 
 export interface OpenedProject {
   project: Project;
@@ -30,6 +31,14 @@ export interface ExportProgress {
   total: number;
 }
 
+export type AgentEventEnvelope = AgentEvent & { agent: AgentId | "demo" };
+
+export interface ImportOutcome {
+  imported: string[];
+  errors: string[];
+  project?: Project;
+}
+
 export interface WorkspaceBridge {
   /** Opens the bundled example project (copied to app data on first use). */
   openExample(): Promise<OpenedProject>;
@@ -40,9 +49,17 @@ export interface WorkspaceBridge {
   reload(): Promise<Project>;
   exportComposition(request: ExportRequest): Promise<ExportOutcome>;
   revealInFolder(file: string): Promise<void>;
+  /** Shows a file picker for images and fonts and copies the chosen files into the project. */
+  importAssets(): Promise<ImportOutcome>;
+  listAgents(): Promise<AgentInfo[]>;
+  /** Starts or continues a conversation with the person's own agent. Events arrive through onAgentEvent. */
+  agentPrompt(request: TurnRequest): Promise<{ ok: true } | { ok: false; error: string }>;
+  agentCancel(agent: AgentId): Promise<void>;
+  agentReset(agent: AgentId): Promise<void>;
   /** Fires when another process (for example the MCP server) writes project.json. Returns an unsubscribe function. */
   onExternalChange(listener: (project: Project) => void): () => void;
   onExportProgress(listener: (progress: ExportProgress) => void): () => void;
+  onAgentEvent(listener: (event: AgentEventEnvelope) => void): () => void;
 }
 
 export const ASSET_SCHEME = "layerstage-asset";
@@ -59,6 +76,12 @@ export const IPC = {
   reload: "layerstage:reload",
   export: "layerstage:export",
   reveal: "layerstage:reveal",
+  importAssets: "layerstage:import-assets",
+  listAgents: "layerstage:list-agents",
+  agentPrompt: "layerstage:agent-prompt",
+  agentCancel: "layerstage:agent-cancel",
+  agentReset: "layerstage:agent-reset",
   externalChange: "layerstage:external-change",
   exportProgress: "layerstage:export-progress",
+  agentEvent: "layerstage:agent-event",
 } as const;

@@ -11,6 +11,10 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 const run = promisify(execFile);
 const appDir = path.resolve(import.meta.dirname, "..");
 const mcpServer = path.resolve(appDir, "../../packages/mcp-server/dist/server.js");
+const repoRoot = path.resolve(appDir, "../..");
+// A scripted ACP agent stands in for Claude Code so CI can exercise the real
+// chat → ACP → LayerStage MCP → project path without an account.
+const mockAgent = `"${process.execPath}" "${path.join(repoRoot, "node_modules/tsx/dist/cli.mjs")}" "${path.join(repoRoot, "packages/agents/test/mock-agent.ts")}"`;
 
 let app: ElectronApplication;
 let page: Page;
@@ -21,7 +25,7 @@ const readProject = async () => JSON.parse(await readFile(path.join(projectDir()
 test.beforeAll(async () => {
   userData = await mkdtemp(path.join(os.tmpdir(), "layerstage-electron-"));
   const started = Date.now();
-  const env = { ...process.env, LAYERSTAGE_USER_DATA: userData } as Record<string, string>;
+  const env = { ...process.env, LAYERSTAGE_USER_DATA: userData, LAYERSTAGE_AGENT_CLAUDE: mockAgent } as Record<string, string>;
   // LAYERSTAGE_APP_EXECUTABLE points at an installed or unpacked build (for example
   // release/linux-unpacked/layerstage) to smoke-test the packaged app instead of out/.
   const executable = process.env.LAYERSTAGE_APP_EXECUTABLE;
@@ -90,6 +94,16 @@ test("an MCP agent edit on the same folder appears in the open editor", async ()
   await expect(page.getByTestId("text-content")).toHaveValue("Written by an agent");
 });
 
+test("the agent chat drives an ACP agent that edits the project through the bundled MCP server", async () => {
+  await page.getByTestId("agent-picker").click();
+  await page.getByTestId("agent-claude").click();
+  await page.getByTestId("composer").fill("headline: Written over ACP");
+  await page.getByTestId("send").click();
+  await expect(page.getByTestId("agent-reply").last()).toContainText("Written over ACP", { timeout: 60_000 });
+  await expect(page.getByTestId("steps-toggle").last()).toContainText("2 steps");
+  expect((await readProject()).variables.headline.value).toBe("Written over ACP");
+});
+
 test("exports the reel as MP4 through the export utility process", async () => {
   const consoleLines: string[] = [];
   page.on("console", (m) => consoleLines.push(`[${m.type()}] ${m.text()}`));
@@ -99,6 +113,7 @@ test("exports the reel as MP4 through the export utility process", async () => {
   if (await dismiss.isVisible()) await dismiss.click();
 
   await page.getByTestId("comp-reel").click();
+  await page.getByTestId("export-menu").click();
   await expect(page.getByTestId("export-mp4")).toBeEnabled();
   const started = Date.now();
   await page.getByTestId("export-mp4").click();

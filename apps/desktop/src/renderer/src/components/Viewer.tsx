@@ -1,0 +1,474 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { Film, Image as ImageIcon, Maximize, Pause, Play, Repeat, SkipBack, SkipForward, StepBack, StepForward, Grid3x3 } from "lucide-react";
+import {
+  TICKS_PER_SECOND,
+  evaluateComposition,
+  findNode,
+  formatTimecode,
+  resolveFont,
+  resolvePaint,
+  resolveText,
+  ticksPerFrame,
+  type Composition,
+  type DisplayItem,
+  type DisplayList,
+  type Node,
+  type Project,
+  type Transform,
+} from "@layerstage/core";
+import { hitTest, itemCorners, paintDisplayList, type Ctx2D } from "@layerstage/render";
+import { paintResources } from "../assets.ts";
+import { addImage } from "@layerstage/edits";
+import { useComposition, useEditor } from "../store.ts";
+import { IconButton, useSize } from "./common.tsx";
+
+type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+const HANDLES: { id: Handle; hx: number; hy: number }[] = [
+  { id: "nw", hx: -1, hy: -1 },
+  { id: "n", hx: 0, hy: -1 },
+  { id: "ne", hx: 1, hy: -1 },
+  { id: "e", hx: 1, hy: 0 },
+  { id: "se", hx: 1, hy: 1 },
+  { id: "s", hx: 0, hy: 1 },
+  { id: "sw", hx: -1, hy: 1 },
+  { id: "w", hx: -1, hy: 0 },
+];
+
+type Gesture =
+  | { kind: "move"; nodeId: string; start: { x: number; y: number }; orig: Transform; moved: boolean }
+  | { kind: "resize"; nodeId: string; handle: { hx: number; hy: number }; orig: Transform }
+  | { kind: "rotate"; nodeId: string; orig: Transform };
+
+interface Guide {
+  axis: "x" | "y";
+  at: number;
+}
+
+const DEG = Math.PI / 180;
+const rot = (x: number, y: number, a: number) => ({ x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) });
+
+/** Copy of the project with one node's transform replaced, for live previews during a gesture. */
+function withTransform(project: Project, nodeId: string | undefined, t: Transform | undefined): Project {
+  if (!nodeId || !t) return project;
+  return {
+    ...project,
+    compositions: project.compositions.map((c) => ({ ...c, nodes: c.nodes.map((n) => (n.node_id === nodeId ? { ...n, transform: t } : n)) })) as Project["compositions"],
+  };
+}
+
+/** Snaps a moving box to stage edges and centre and to other items. Returns the delta to apply and the guides to draw. */
+function snapMove(t: Transform, comp: Composition, others: DisplayItem[], threshold: number): { dx: number; dy: number; guides: Guide[] } {
+  const xs = [0, comp.stage.width / 2, comp.stage.width, ...others.flatMap((o) => [o.x, o.x + o.width / 2, o.x + o.width])];
+  const ys = [0, comp.stage.height / 2, comp.stage.height, ...others.flatMap((o) => [o.y, o.y + o.height / 2, o.y + o.height])];
+  const mine = { x: [t.x, t.x + t.width / 2, t.x + t.width], y: [t.y, t.y + t.height / 2, t.y + t.height] };
+  let best = { dx: 0, dy: 0, gx: undefined as number | undefined, gy: undefined as number | undefined, ex: threshold + 1, ey: threshold + 1 };
+  for (const target of xs) for (const m of mine.x) if (Math.abs(target - m) < best.ex) best = { ...best, dx: target - m, gx: target, ex: Math.abs(target - m) };
+  for (const target of ys) for (const m of mine.y) if (Math.abs(target - m) < best.ey) best = { ...best, dy: target - m, gy: target, ey: Math.abs(target - m) };
+  const guides: Guide[] = [];
+  if (best.ex <= threshold && best.gx !== undefined) guides.push({ axis: "x", at: best.gx });
+  else best.dx = 0;
+  if (best.ey <= threshold && best.gy !== undefined) guides.push({ axis: "y", at: best.gy });
+  else best.dy = 0;
+  return { dx: best.dx, dy: best.dy, guides };
+}
+
+export function Viewer() {
+  const project = useEditor((s) => s.project);
+  const comp = useComposition();
+  const compositionId = useEditor((s) => s.compositionId);
+  const selectComposition = useEditor((s) => s.selectComposition);
+  if (!project || !comp) return <div className="viewer" />;
+  return (
+    <div className="viewer" data-testid="viewer">
+      <div className="comp-tabs" role="tablist">
+        {project.compositions.map((c) => (
+          <button key={c.composition_id} role="tab" aria-selected={c.composition_id === compositionId} data-testid={`comp-${c.composition_id}`} className={`comp-tab${c.composition_id === compositionId ? " on" : ""}`} onClick={() => selectComposition(c.composition_id)}>
+            {c.kind === "video" ? <Film size={13} /> : <ImageIcon size={13} />}
+            <span className="comp-name">{c.name}</span>
+            <span className="comp-meta">
+              {c.stage.width}×{c.stage.height}
+              {c.kind === "video" ? ` · ${Math.round(c.duration / TICKS_PER_SECOND)}s` : ""}
+            </span>
+          </button>
+        ))}
+      </div>
+      <StageArea project={project} comp={comp} />
+      <Transport comp={comp} />
+    </div>
+  );
+}
+
+function StageArea({ project, comp }: { project: Project; comp: Composition }) {
+  const tick = useEditor((s) => s.tick);
+  const selectedNodeId = useEditor((s) => s.selectedNodeId);
+  const assetsVersion = useEditor((s) => s.assetsVersion);
+  const playing = useEditor((s) => s.playing);
+  const loop = useEditor((s) => s.loop);
+  const snapping = useEditor((s) => s.snapping);
+  const safeArea = useEditor((s) => s.safeArea);
+  const editingTextId = useEditor((s) => s.editingTextId);
+  const select = useEditor((s) => s.select);
+  const edit = useEditor((s) => s.edit);
+  const setTick = useEditor((s) => s.setTick);
+  const setPlaying = useEditor((s) => s.setPlaying);
+  const setEditingText = useEditor((s) => s.setEditingText);
+
+  const [wrapRef, wrap] = useSize<HTMLDivElement>();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [gesture, setGesture] = useState<Gesture>();
+  const [live, setLive] = useState<Transform>();
+  const [guides, setGuides] = useState<Guide[]>([]);
+  const [hoverId, setHoverId] = useState<string>();
+  const [dropping, setDropping] = useState(false);
+
+  const scale = Math.max(0.05, Math.min((wrap.width - 64) / comp.stage.width, (wrap.height - 64) / comp.stage.height));
+  const shown = useMemo(() => withTransform(project, gesture?.nodeId, live), [project, gesture?.nodeId, live]);
+  const list: DisplayList | undefined = useMemo(() => {
+    try {
+      return evaluateComposition(shown, comp.composition_id, tick);
+    } catch {
+      return undefined;
+    }
+  }, [shown, comp.composition_id, tick]);
+
+  // Paint at device resolution with the same painter the exporter uses.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !list) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(1, Math.round(comp.stage.width * scale * dpr));
+    const h = Math.max(1, Math.round(comp.stage.height * scale * dpr));
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const k = w / comp.stage.width;
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    // While editing text in place, hide the canvas copy so the editor shows through.
+    const visible = editingTextId ? { ...list, items: list.items.filter((i) => i.node_id !== editingTextId) } : list;
+    paintDisplayList(ctx as unknown as Ctx2D, visible, paintResources(shown));
+  }, [list, shown, assetsVersion, scale, comp.stage.width, comp.stage.height, editingTextId]);
+
+  // Playback in real time.
+  useEffect(() => {
+    if (!playing || comp.kind !== "video") return;
+    let raf = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const current = useEditor.getState().tick;
+      let next = current + ((now - last) / 1000) * TICKS_PER_SECOND;
+      last = now;
+      if (next >= comp.duration) {
+        if (!useEditor.getState().loop) {
+          setTick(comp.duration - 1);
+          setPlaying(false);
+          return;
+        }
+        next = 0;
+      }
+      setTick(Math.floor(next));
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, comp, setTick, setPlaying, loop]);
+
+  const locked = new Set(comp.nodes.filter((n) => n.locked).map((n) => n.node_id));
+  const selectedNode = selectedNodeId ? comp.nodes.find((n) => n.node_id === selectedNodeId) : undefined;
+  const selectedItem = list?.items.find((i) => i.node_id === selectedNodeId);
+  const hoverItem = hoverId && hoverId !== selectedNodeId ? list?.items.find((i) => i.node_id === hoverId) : undefined;
+  const animated = new Set(selectedNode?.animations?.map((a) => a.property) ?? []);
+
+  const toStage = (e: { clientX: number; clientY: number }) => {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) / scale, y: (e.clientY - rect.top) / scale };
+  };
+
+  const beginMove = (e: RPointerEvent) => {
+    if (!list || e.button !== 0 || editingTextId) return;
+    const p = toStage(e);
+    const hit = hitTest(list, p.x, p.y, locked);
+    select(hit?.node_id);
+    if (!hit) return;
+    const node = findNode(project, hit.node_id)?.node;
+    if (!node || node.locked) return;
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    setGesture({ kind: "move", nodeId: hit.node_id, start: p, orig: node.transform, moved: false });
+  };
+
+  const beginHandle = (e: RPointerEvent, kind: "resize" | "rotate", handle?: { hx: number; hy: number }) => {
+    e.stopPropagation();
+    if (!selectedNode || selectedNode.locked) return;
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    setGesture(kind === "rotate" ? { kind, nodeId: selectedNode.node_id, orig: selectedNode.transform } : { kind, nodeId: selectedNode.node_id, handle: handle!, orig: selectedNode.transform });
+  };
+
+  const onMove = (e: RPointerEvent) => {
+    if (!list) return;
+    const p = toStage(e);
+    if (!gesture) {
+      setHoverId(hitTest(list, p.x, p.y, locked)?.node_id);
+      return;
+    }
+    const o = gesture.orig;
+    if (gesture.kind === "move") {
+      const dx = p.x - gesture.start.x;
+      const dy = p.y - gesture.start.y;
+      if (!gesture.moved && Math.hypot(dx, dy) * scale < 3) return;
+      if (!gesture.moved) setGesture({ ...gesture, moved: true });
+      let t = { ...o, x: Math.round(o.x + dx), y: Math.round(o.y + dy) };
+      if (snapping && !e.altKey) {
+        const others = list.items.filter((i) => i.node_id !== gesture.nodeId);
+        const s = snapMove(t, comp, others, 6 / scale);
+        t = { ...t, x: Math.round(t.x + s.dx), y: Math.round(t.y + s.dy) };
+        setGuides(s.guides);
+      } else setGuides([]);
+      setLive(t);
+    } else if (gesture.kind === "resize") {
+      const a = o.rotation * DEG;
+      const { hx, hy } = gesture.handle;
+      const c = { x: o.x + o.width / 2, y: o.y + o.height / 2 };
+      const anchorLocal = { x: (-hx * o.width) / 2, y: (-hy * o.height) / 2 };
+      const ar = rot(anchorLocal.x, anchorLocal.y, a);
+      const anchor = { x: c.x + ar.x, y: c.y + ar.y };
+      const d = rot(p.x - anchor.x, p.y - anchor.y, -a);
+      let w = hx === 0 ? o.width : Math.max(4, hx * d.x);
+      let h = hy === 0 ? o.height : Math.max(4, hy * d.y);
+      if (e.shiftKey || (hx !== 0 && hy !== 0 && findNode(project, gesture.nodeId)?.node.type === "image")) {
+        const ratio = o.width / o.height;
+        if (hx !== 0 && hy !== 0) {
+          if (w / h > ratio) h = w / ratio;
+          else w = h * ratio;
+        } else if (hx !== 0) h = w / ratio;
+        else w = h * ratio;
+      }
+      // The opposite corner (or edge midpoint) stays put; the new centre is half the new size away from it.
+      // For an edge handle the offset along the other axis is 0, so the box stays on its centre line.
+      const offset = rot((hx * w) / 2, (hy * h) / 2, a);
+      const centre = { x: anchor.x + offset.x, y: anchor.y + offset.y };
+      setLive({ ...o, width: Math.round(w), height: Math.round(h), x: Math.round(centre.x - w / 2), y: Math.round(centre.y - h / 2) });
+    } else {
+      const c = { x: o.x + o.width / 2, y: o.y + o.height / 2 };
+      let angle = Math.atan2(p.y - c.y, p.x - c.x) / DEG + 90;
+      if (e.shiftKey) angle = Math.round(angle / 15) * 15;
+      angle = ((Math.round(angle * 10) / 10 + 540) % 360) - 180;
+      setLive({ ...o, rotation: angle });
+    }
+  };
+
+  const onUp = () => {
+    const g = gesture;
+    const t = live;
+    setGesture(undefined);
+    setLive(undefined);
+    setGuides([]);
+    if (!g || !t) return;
+    const node = findNode(project, g.nodeId)?.node;
+    const name = node?.name ?? g.nodeId;
+    const set: Partial<Transform> =
+      g.kind === "move" ? { x: t.x, y: t.y } : g.kind === "resize" ? { x: t.x, y: t.y, width: t.width, height: t.height } : { rotation: t.rotation };
+    void edit(`${g.kind === "move" ? "Move" : g.kind === "resize" ? "Resize" : "Rotate"} ${name}`, [{ op: "update_node", node_id: g.nodeId, set: { transform: set } }]);
+  };
+
+  const onDoubleClick = (e: React.MouseEvent) => {
+    if (!list) return;
+    const p = toStage(e);
+    const hit = hitTest(list, p.x, p.y, locked);
+    const node = hit && findNode(project, hit.node_id)?.node;
+    if (node?.type === "text") setEditingText(node.node_id);
+  };
+
+  const onDrop = (e: React.DragEvent) => {
+    setDropping(false);
+    const assetId = e.dataTransfer.getData("application/x-layerstage-asset");
+    if (!assetId) return;
+    e.preventDefault();
+    const p = toStage(e);
+    try {
+      const { ops, id } = addImage(project, comp, assetId, useEditor.getState().tick, p);
+      void edit(`Add ${assetId}`, ops).then((ok) => ok && select(id));
+    } catch (error) {
+      useEditor.getState().setNotice({ kind: "error", text: (error as Error).message });
+    }
+  };
+
+  const width = comp.stage.width * scale;
+  const height = comp.stage.height * scale;
+  const poly = (item: DisplayItem) => itemCorners(item).map(([x, y]) => `${x},${y}`).join(" ");
+  const sel = selectedItem;
+  const handleSize = 9 / scale;
+
+  return (
+    <div className={`stage-wrap${dropping ? " dropping" : ""}`} ref={wrapRef} data-testid="stage" onDragOver={(e) => {
+      if (e.dataTransfer.types.includes("application/x-layerstage-asset")) {
+        e.preventDefault();
+        setDropping(true);
+      }
+    }} onDragLeave={() => setDropping(false)} onDrop={onDrop}>
+      <div className="stage" style={{ width, height }}>
+        <canvas
+          ref={canvasRef}
+          data-testid="stage-canvas"
+          style={{ width, height }}
+          onPointerDown={beginMove}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerLeave={() => !gesture && setHoverId(undefined)}
+          onDoubleClick={onDoubleClick}
+        />
+        <svg className="overlay" viewBox={`0 0 ${comp.stage.width} ${comp.stage.height}`} style={{ width, height }}>
+          {safeArea && (
+            <g className="safe-area" style={{ strokeWidth: 1 / scale }}>
+              <rect x={comp.stage.width * 0.05} y={comp.stage.height * 0.05} width={comp.stage.width * 0.9} height={comp.stage.height * 0.9} />
+              <rect x={comp.stage.width * 0.1} y={comp.stage.height * 0.1} width={comp.stage.width * 0.8} height={comp.stage.height * 0.8} />
+            </g>
+          )}
+          {guides.map((g, i) =>
+            g.axis === "x" ? <line key={i} className="guide" x1={g.at} x2={g.at} y1={0} y2={comp.stage.height} style={{ strokeWidth: 1 / scale }} /> : <line key={i} className="guide" y1={g.at} y2={g.at} x1={0} x2={comp.stage.width} style={{ strokeWidth: 1 / scale }} />,
+          )}
+          {hoverItem && <polygon className="hover-outline" points={poly(hoverItem)} style={{ strokeWidth: 1.5 / scale }} />}
+          {sel && <polygon className="select-outline" data-testid="selection" points={poly(sel)} style={{ strokeWidth: 1.5 / scale }} />}
+          {!sel && selectedNode && (
+            <rect className="select-outline ghost" x={selectedNode.transform.x} y={selectedNode.transform.y} width={selectedNode.transform.width} height={selectedNode.transform.height} style={{ strokeWidth: 1.5 / scale }} />
+          )}
+        </svg>
+        {sel && selectedNode && !selectedNode.locked && !editingTextId && (
+          <div
+            className="handles"
+            style={{
+              left: (sel.x + sel.width / 2) * scale,
+              top: (sel.y + sel.height / 2) * scale,
+              width: sel.width * scale,
+              height: sel.height * scale,
+              transform: `translate(-50%, -50%) rotate(${sel.rotation}deg)`,
+            }}
+          >
+            {HANDLES.map((h) => (
+              <span
+                key={h.id}
+                className={`handle h-${h.id}`}
+                data-testid={`handle-${h.id}`}
+                style={{ left: `${(h.hx + 1) * 50}%`, top: `${(h.hy + 1) * 50}%`, width: handleSize * scale, height: handleSize * scale }}
+                onPointerDown={(e) => beginHandle(e, "resize", h)}
+                onPointerMove={onMove}
+                onPointerUp={onUp}
+              />
+            ))}
+            <span className="rotate-stem" />
+            <span className="handle rotate" data-testid="handle-rotate" onPointerDown={(e) => beginHandle(e, "rotate")} onPointerMove={onMove} onPointerUp={onUp} title="Rotate (Shift snaps to 15°)" />
+            <span className="size-badge" style={{ transform: `rotate(${-sel.rotation}deg)` }}>
+              {Math.round(sel.width)} × {Math.round(sel.height)}
+              {sel.rotation ? ` · ${Math.round(sel.rotation)}°` : ""}
+            </span>
+          </div>
+        )}
+        {editingTextId && <InlineTextEditor project={project} comp={comp} nodeId={editingTextId} scale={scale} onDone={() => setEditingText(undefined)} />}
+        {selectedNode && (animated.has("x") || animated.has("y")) && gesture?.kind === "move" && <div className="stage-hint">This layer's position is animated: moving it changes the base position only.</div>}
+      </div>
+      <div className="stage-meta">
+        {comp.stage.width} × {comp.stage.height} · {Math.round(scale * 100)}%
+      </div>
+    </div>
+  );
+}
+
+/** Edits a text layer's characters directly on the canvas, styled like the rendered text. */
+function InlineTextEditor({ project, comp, nodeId, scale, onDone }: { project: Project; comp: Composition; nodeId: string; scale: number; onDone(): void }) {
+  const node = comp.nodes.find((n) => n.node_id === nodeId) as Extract<Node, { type: "text" }> | undefined;
+  const edit = useEditor((s) => s.edit);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const initial = node ? resolveText(project, node) : "";
+  const [value, setValue] = useState(initial);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  if (!node) return null;
+  const font = resolveFont(project, node.style.font);
+  const family = paintResources(project).fontFamily!(font.asset_id);
+  const commit = () => {
+    onDone();
+    if (value === initial) return;
+    const bound = "variable" in node.text ? node.text.variable : undefined;
+    if (bound) void edit(`Edit shared copy "${bound}"`, [{ op: "set_variable", name: bound, variable: { ...project.variables[bound]!, value } }]);
+    else void edit(`Edit text (${node.name})`, [{ op: "update_node", node_id: node.node_id, set: { text: { literal: value } } }]);
+  };
+  const t = node.transform;
+  return (
+    <textarea
+      ref={ref}
+      className="inline-text"
+      data-testid="inline-text"
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") {
+          setValue(initial);
+          onDone();
+        }
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) ref.current?.blur();
+      }}
+      style={{
+        left: t.x * scale,
+        top: t.y * scale,
+        width: t.width * scale,
+        height: t.height * scale,
+        transform: `rotate(${t.rotation}deg)`,
+        fontFamily: `"${family}"`,
+        fontSize: node.style.size * scale,
+        lineHeight: node.style.line_height,
+        letterSpacing: node.style.letter_spacing * scale,
+        textAlign: node.style.align,
+        color: resolvePaint(project, node.style.color),
+        alignContent: node.style.vertical_align === "middle" ? "center" : node.style.vertical_align === "bottom" ? "end" : "start",
+      }}
+    />
+  );
+}
+
+function Transport({ comp }: { comp: Composition }) {
+  const tick = useEditor((s) => s.tick);
+  const playing = useEditor((s) => s.playing);
+  const loop = useEditor((s) => s.loop);
+  const safeArea = useEditor((s) => s.safeArea);
+  const setTick = useEditor((s) => s.setTick);
+  const setPlaying = useEditor((s) => s.setPlaying);
+  const setLoop = useEditor((s) => s.setLoop);
+  const setSafeArea = useEditor((s) => s.setSafeArea);
+  if (comp.kind !== "video") {
+    return (
+      <div className="transport">
+        <span className="tc muted">Still image · {comp.stage.width} × {comp.stage.height}</span>
+        <div className="transport-mid" />
+        <div className="transport-right">
+          <IconButton icon={<Grid3x3 size={15} />} label="Safe area guides" active={safeArea} onClick={() => setSafeArea(!safeArea)} />
+        </div>
+      </div>
+    );
+  }
+  const tpf = ticksPerFrame(comp.fps);
+  return (
+    <div className="transport">
+      <span className="tc" data-testid="timecode">
+        {formatTimecode(tick, comp.fps)} <span className="muted">/ {formatTimecode(comp.duration, comp.fps)}</span>
+      </span>
+      <div className="transport-mid">
+        <IconButton icon={<SkipBack size={15} />} label="Go to start" shortcut="Home" onClick={() => setTick(0)} />
+        <IconButton icon={<StepBack size={15} />} label="Previous frame" shortcut="←" onClick={() => setTick(tick - tpf)} />
+        <IconButton className="play" testId="play" icon={playing ? <Pause size={17} /> : <Play size={17} />} label={playing ? "Pause" : "Play"} shortcut="Space" onClick={() => setPlaying(!playing)} />
+        <IconButton icon={<StepForward size={15} />} label="Next frame" shortcut="→" onClick={() => setTick(tick + tpf)} />
+        <IconButton icon={<SkipForward size={15} />} label="Go to end" shortcut="End" onClick={() => setTick(comp.duration - 1)} />
+      </div>
+      <div className="transport-right">
+        <span className="muted small">
+          frame {Math.floor(tick / tpf)} · {Math.round(comp.fps.num / comp.fps.den)} fps
+        </span>
+        <IconButton icon={<Repeat size={15} />} label="Loop playback" active={loop} onClick={() => setLoop(!loop)} />
+        <IconButton icon={<Grid3x3 size={15} />} label="Safe area guides" active={safeArea} onClick={() => setSafeArea(!safeArea)} />
+        <IconButton icon={<Maximize size={15} />} label="Fullscreen preview" onClick={() => document.querySelector(".stage-wrap")?.requestFullscreen?.()} />
+      </div>
+    </div>
+  );
+}

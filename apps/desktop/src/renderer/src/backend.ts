@@ -1,12 +1,14 @@
 /**
  * The editor talks to a Backend. In the desktop app it is the main-process
- * bridge (real files, local FFmpeg export, MCP changes picked up from disk).
- * In the browser build it is an in-memory copy of the example project, used
- * for UI development and end-to-end tests. Both apply edits with the same
- * @layerstage/core patch engine.
+ * bridge (real files, local FFmpeg export, agents over ACP, MCP changes picked
+ * up from disk). In the browser build it is an in-memory copy of the example
+ * project with an offline demo assistant, used for UI development and
+ * end-to-end tests. Both apply edits with the same @layerstage/core patch engine.
  */
-import { applyPatch, parseProject, type Patch, type PatchResult, type Project } from "@layerstage/core";
-import { assetUrl, type ExportOutcome, type ExportProgress, type ExportRequest } from "../../shared/api.ts";
+import { applyPatch, parseProject, type Patch, type PatchOp, type PatchResult, type Project } from "@layerstage/core";
+import type { AgentId, AgentInfo, TurnRequest } from "@layerstage/agents/types";
+import { assetUrl, type AgentEventEnvelope, type ExportOutcome, type ExportProgress, type ExportRequest, type ImportOutcome } from "../../shared/api.ts";
+import { runDemoTurn } from "./demo-agent.ts";
 
 export interface Backend {
   kind: "desktop" | "web";
@@ -17,8 +19,14 @@ export interface Backend {
   assetUrl(project: Project, assetId: string): string | undefined;
   exportComposition(request: ExportRequest, renderPng?: () => Promise<Blob>): Promise<ExportOutcome>;
   revealInFolder?(file: string): Promise<void>;
+  importAssets(files?: File[]): Promise<ImportOutcome>;
+  listAgents(): Promise<AgentInfo[]>;
+  agentPrompt(request: TurnRequest | (Omit<TurnRequest, "agent"> & { agent: "demo" })): Promise<{ ok: true } | { ok: false; error: string }>;
+  agentCancel(agent: AgentId | "demo"): Promise<void>;
+  agentReset(agent: AgentId | "demo"): Promise<void>;
   onExternalChange(listener: (project: Project) => void): () => void;
   onExportProgress(listener: (progress: ExportProgress) => void): () => void;
+  onAgentEvent(listener: (event: AgentEventEnvelope) => void): () => void;
 }
 
 export function desktopBackend(): Backend | undefined {
@@ -36,8 +44,14 @@ export function desktopBackend(): Backend | undefined {
     },
     exportComposition: (request) => bridge.exportComposition(request),
     revealInFolder: (file) => bridge.revealInFolder(file),
+    importAssets: () => bridge.importAssets(),
+    listAgents: () => bridge.listAgents(),
+    agentPrompt: (request) => (request.agent === "demo" ? Promise.resolve({ ok: false as const, error: "The demo assistant runs only in the browser preview" }) : bridge.agentPrompt(request as TurnRequest)),
+    agentCancel: (agent) => (agent === "demo" ? Promise.resolve() : bridge.agentCancel(agent)),
+    agentReset: (agent) => (agent === "demo" ? Promise.resolve() : bridge.agentReset(agent)),
     onExternalChange: (listener) => bridge.onExternalChange(listener),
     onExportProgress: (listener) => bridge.onExportProgress(listener),
+    onAgentEvent: (listener) => bridge.onAgentEvent(listener),
   };
 }
 
@@ -53,9 +67,26 @@ declare global {
   }
 }
 
+async function imageSize(file: File): Promise<{ width: number; height: number }> {
+  const bitmap = await createImageBitmap(file);
+  const size = { width: bitmap.width, height: bitmap.height };
+  bitmap.close();
+  return size;
+}
+
+async function sha256(buffer: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export function webBackend(): Backend {
   let project: Project | undefined;
   const listeners = new Set<(p: Project) => void>();
+  const agentListeners = new Set<(e: AgentEventEnvelope) => void>();
+  /** Files imported in this browser session, served from blob URLs. */
+  const blobs = new Map<string, string>();
+
+  const notify = (p: Project) => listeners.forEach((l) => l(p));
 
   const hooks: WebTestHooks = {
     externalPatch(patch) {
@@ -63,13 +94,23 @@ export function webBackend(): Backend {
       const result = applyPatch(project, patch);
       if (result.ok) {
         project = result.project;
-        listeners.forEach((l) => l(result.project));
+        notify(result.project);
       }
       return result;
     },
     current: () => project,
   };
   window.__layerstageWeb = hooks;
+
+  const applyOps = async (ops: PatchOp[], message: string): Promise<PatchResult> => {
+    if (!project) throw new Error("No project loaded");
+    const result = applyPatch(project, { base_revision: project.revision, ops, message, actor: "demo-assistant" });
+    if (result.ok) {
+      project = result.project;
+      notify(result.project);
+    }
+    return result;
+  };
 
   return {
     kind: "web",
@@ -90,7 +131,8 @@ export function webBackend(): Backend {
     },
     assetUrl: (p, assetId) => {
       const asset = p.assets[assetId];
-      return asset ? `./${asset.path}?v=${asset.sha256.slice(0, 12)}` : undefined;
+      if (!asset) return undefined;
+      return blobs.get(asset.sha256) ?? `./${asset.path}?v=${asset.sha256.slice(0, 12)}`;
     },
     async exportComposition(request, renderPng) {
       if (request.format !== "png" || !renderPng) return { ok: false, error: "Video export runs in the desktop app, which encodes locally with FFmpeg." };
@@ -103,10 +145,65 @@ export function webBackend(): Backend {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       return { ok: true, output: a.download, frames: 1, seconds: 0 };
     },
+    async importAssets(files = []) {
+      const imported: string[] = [];
+      const errors: string[] = [];
+      for (const file of files) {
+        if (!project) break;
+        const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+        const base = file.name.replace(/\.[^.]+$/, "");
+        let id = base.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 40) || "asset";
+        for (let i = 2; project.assets[id]; i++) id = `${id.replace(/-\d+$/, "")}-${i}`;
+        try {
+          const buffer = await file.arrayBuffer();
+          const hash = await sha256(buffer);
+          const isImage = ["png", "jpg", "jpeg", "webp"].includes(ext);
+          const isFont = ["ttf", "otf"].includes(ext);
+          if (!isImage && !isFont) {
+            errors.push(`${file.name}: unsupported file type`);
+            continue;
+          }
+          blobs.set(hash, URL.createObjectURL(file));
+          const asset = isImage
+            ? { kind: "image" as const, path: `assets/${id}-${hash.slice(0, 12)}.${ext}`, mime: file.type || "image/png", sha256: hash, bytes: buffer.byteLength, ...(await imageSize(file)) }
+            : { kind: "font" as const, path: `assets/${id}-${hash.slice(0, 12)}.${ext}`, mime: ext === "otf" ? "font/otf" : "font/ttf", sha256: hash, bytes: buffer.byteLength, family: base.replace(/[-_]+/g, " ") };
+          const r = await applyOps([{ op: "add_asset", asset_id: id, asset }], `Import ${file.name}`);
+          if (r.ok) imported.push(id);
+          else errors.push(`${file.name}: ${r.issues[0]?.message ?? r.reason}`);
+        } catch (error) {
+          errors.push(`${file.name}: ${(error as Error).message}`);
+        }
+      }
+      return { imported, errors, ...(project ? { project } : {}) };
+    },
+    async listAgents() {
+      return [
+        { id: "demo", name: "Demo assistant", available: true, detail: "Offline rules, not AI. Real agents run in the desktop app." },
+        { id: "claude", name: "Claude Code", available: false, detail: "Runs in the desktop app with your own Claude account", install_url: "https://claude.com/download" },
+        { id: "codex", name: "Codex", available: false, detail: "Runs in the desktop app with your own ChatGPT account", install_url: "https://developers.openai.com/codex/cli" },
+        { id: "gemini", name: "Gemini CLI", available: false, detail: "Runs in the desktop app", install_url: "https://github.com/google-gemini/gemini-cli" },
+        { id: "copilot", name: "GitHub Copilot CLI", available: false, detail: "Runs in the desktop app", install_url: "https://github.com/features/copilot/cli" },
+      ];
+    },
+    async agentPrompt(request) {
+      if (request.agent !== "demo") return { ok: false, error: "Real agents run in the desktop app. Use the demo assistant here." };
+      void runDemoTurn(request.prompt, {
+        project: () => project!,
+        apply: applyOps,
+        emit: (e) => agentListeners.forEach((l) => l(e)),
+      });
+      return { ok: true };
+    },
+    agentCancel: async () => undefined,
+    agentReset: async () => undefined,
     onExternalChange(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
     onExportProgress: () => () => undefined,
+    onAgentEvent(listener) {
+      agentListeners.add(listener);
+      return () => agentListeners.delete(listener);
+    },
   };
 }

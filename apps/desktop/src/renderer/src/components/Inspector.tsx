@@ -1,0 +1,448 @@
+import { useMemo } from "react";
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  ArrowUpToLine,
+  ArrowDownToLine,
+  FoldVertical,
+  Link2,
+  Unlink2,
+  Eye,
+  EyeOff,
+  Lock,
+  Unlock,
+  Type,
+  Image as ImageIcon,
+  Square,
+  Diamond,
+} from "lucide-react";
+import {
+  computeEditability,
+  evaluateNode,
+  isTokenRef,
+  secondsToTicks,
+  snapToFrame,
+  ticksPerFrame,
+  ticksToSeconds,
+  usageOf,
+  sampleAnimation,
+  type AnimatedProperty,
+  type Composition,
+  type FontRef,
+  type Node,
+  type PatchOp,
+  type Project,
+  type TextNode,
+  TICKS_PER_SECOND,
+} from "@layerstage/core";
+import { layoutText, type Ctx2D } from "@layerstage/render";
+import { paintResources } from "../assets.ts";
+import { animationPreset, type AnimationPreset } from "@layerstage/edits";
+import { useComposition, useEditor } from "../store.ts";
+import { CommitTextArea, LevelBadge, NumberField, PaintField, Section, Segmented, TextField, paintHex } from "../ui.tsx";
+import { IconButton } from "./common.tsx";
+
+type NodeSet = Extract<PatchOp, { op: "update_node" }>["set"];
+
+function compName(project: Project, id: string) {
+  return project.compositions.find((c) => c.composition_id === id)?.name ?? id;
+}
+
+const TYPE_ICON = { text: <Type size={14} />, image: <ImageIcon size={14} />, rect: <Square size={14} /> };
+
+export function Inspector() {
+  const project = useEditor((s) => s.project);
+  const comp = useComposition();
+  const selectedNodeId = useEditor((s) => s.selectedNodeId);
+  if (!project || !comp) return <aside className="inspector" />;
+  const node = selectedNodeId ? comp.nodes.find((n) => n.node_id === selectedNodeId) : undefined;
+  return (
+    <aside className="inspector" data-testid="inspector">
+      <div className="panel-head">
+        <h2>Inspector</h2>
+      </div>
+      <div className="inspector-scroll">{node ? <NodeInspector project={project} comp={comp} node={node} /> : <CompositionInspector project={project} comp={comp} />}</div>
+    </aside>
+  );
+}
+
+function NodeInspector({ project, comp, node }: { project: Project; comp: Composition; node: Node }) {
+  const edit = useEditor((s) => s.edit);
+  const e = computeEditability(node);
+  const update = (label: string, set: NodeSet) => edit(`${label} (${node.name})`, [{ op: "update_node", node_id: node.node_id, set }]);
+  return (
+    <>
+      <div className="node-head" data-testid="node-section">
+        <span className={`node-icon t-${node.type}`}>{TYPE_ICON[node.type]}</span>
+        <div className="node-title">
+          <TextField value={node.name} onCommit={(v) => v.trim() && void update("Rename", { name: v.trim() })} />
+          <span className="muted small">
+            {node.type} · {node.node_id}
+          </span>
+        </div>
+        <IconButton icon={node.hidden ? <EyeOff size={14} /> : <Eye size={14} />} label={node.hidden ? "Show layer" : "Hide layer"} onClick={() => void edit(node.hidden ? `Show ${node.name}` : `Hide ${node.name}`, [node.hidden ? { op: "update_node", node_id: node.node_id, unset: ["hidden"] } : { op: "update_node", node_id: node.node_id, set: { hidden: true } }])} />
+        <IconButton icon={node.locked ? <Lock size={14} /> : <Unlock size={14} />} label={node.locked ? "Unlock layer" : "Lock layer"} active={node.locked} onClick={() => void edit(node.locked ? `Unlock ${node.name}` : `Lock ${node.name}`, [node.locked ? { op: "update_node", node_id: node.node_id, unset: ["locked"] } : { op: "update_node", node_id: node.node_id, set: { locked: true } }])} />
+      </div>
+      <div className="editability" data-testid="editability">
+        <LevelBadge level={e.container} prefix="Container" />
+        <LevelBadge level={e.inner_content} prefix="Content" />
+        <p>{e.note}</p>
+      </div>
+
+      {node.type === "text" && <TextSections project={project} comp={comp} node={node} />}
+      <TransformSection comp={comp} node={node} update={update} />
+      {node.type === "rect" && (
+        <Section title="Fill and shape">
+          <PaintField project={project} label="Fill" value={node.fill} onCommit={(fill) => void update("Fill", { fill })} testId="rect-fill" />
+          <div className="grid2">
+            <NumberField label="R" title="Corner radius" value={node.radius} min={0} onCommit={(v) => void update("Corner radius", { radius: Math.max(0, v) })} suffix="px" />
+            <NumberField label="S" title="Stroke width (0 = none)" value={node.stroke?.width ?? 0} min={0} onCommit={(v) => void (v > 0 ? update("Stroke", { stroke: { paint: node.stroke?.paint ?? "#000000", width: v } }) : edit(`Remove stroke (${node.name})`, [{ op: "update_node", node_id: node.node_id, unset: ["stroke"] }]))} suffix="px" />
+          </div>
+          {node.stroke && <PaintField project={project} label="Stroke" value={node.stroke.paint} onCommit={(paint) => void update("Stroke colour", { stroke: { ...node.stroke!, paint } })} />}
+        </Section>
+      )}
+      {node.type === "image" && (
+        <Section title="Image">
+          <label className="field">
+            <span className="field-label">Source</span>
+            <select value={node.asset_id} onChange={(ev) => void update("Replace image", { asset_id: ev.target.value })}>
+              {Object.entries(project.assets)
+                .filter(([, a]) => a.kind === "image")
+                .map(([id, a]) => (
+                  <option key={id} value={id}>
+                    {id} · {a.width}×{a.height}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <div className="field">
+            <span className="field-label">Fit</span>
+            <Segmented value={node.fit} onChange={(fit) => void update("Fit", { fit })} options={[{ value: "contain", label: "Contain" }, { value: "cover", label: "Cover" }, { value: "fill", label: "Stretch" }]} />
+          </div>
+        </Section>
+      )}
+      {comp.kind === "video" && <TimingSection comp={comp} node={node} />}
+      {comp.kind === "video" && <AnimationSection comp={comp} node={node} />}
+    </>
+  );
+}
+
+function TransformSection({ comp, node, update }: { comp: Composition; node: Node; update(label: string, set: NodeSet): unknown }) {
+  const t = node.transform;
+  const W = comp.stage.width;
+  const H = comp.stage.height;
+  const animated = new Set(node.animations?.map((a) => a.property) ?? []);
+  const align = (label: string, set: Partial<typeof t>) => update(label, { transform: set });
+  return (
+    <Section title="Position and size">
+      <div className="align-row">
+        <IconButton icon={<AlignStartVertical size={14} />} label="Align left" onClick={() => align("Align left", { x: 0 })} />
+        <IconButton icon={<AlignCenterVertical size={14} />} label="Align centre" onClick={() => align("Align centre", { x: Math.round((W - t.width) / 2) })} />
+        <IconButton icon={<AlignEndVertical size={14} />} label="Align right" onClick={() => align("Align right", { x: W - t.width })} />
+        <span className="vsep" />
+        <IconButton icon={<AlignStartHorizontal size={14} />} label="Align top" onClick={() => align("Align top", { y: 0 })} />
+        <IconButton icon={<AlignCenterHorizontal size={14} />} label="Align middle" onClick={() => align("Align middle", { y: Math.round((H - t.height) / 2) })} />
+        <IconButton icon={<AlignEndHorizontal size={14} />} label="Align bottom" onClick={() => align("Align bottom", { y: H - t.height })} />
+      </div>
+      <div className="grid2">
+        <NumberField testId="field-x" label="X" value={t.x} onCommit={(v) => void update("Move", { transform: { x: v } })} title={animated.has("x") ? "X is animated: this is the base value" : undefined} />
+        <NumberField testId="field-y" label="Y" value={t.y} onCommit={(v) => void update("Move", { transform: { y: v } })} title={animated.has("y") ? "Y is animated: this is the base value" : undefined} />
+        <NumberField testId="field-w" label="W" value={t.width} min={1} onCommit={(v) => void update("Resize", { transform: { width: v } })} />
+        <NumberField testId="field-h" label="H" value={t.height} min={1} onCommit={(v) => void update("Resize", { transform: { height: v } })} />
+        <NumberField label="↻" title="Rotation" value={t.rotation} precision={1} suffix="°" onCommit={(v) => void update("Rotate", { transform: { rotation: v } })} />
+        <NumberField label="◐" title="Opacity" value={Math.round(t.opacity * 100)} min={0} max={100} suffix="%" onCommit={(v) => void update("Opacity", { transform: { opacity: Math.min(1, Math.max(0, v / 100)) } })} />
+      </div>
+    </Section>
+  );
+}
+
+function fontKey(font: FontRef): string {
+  return isTokenRef(font) ? font.token : `asset:${font.asset_id}`;
+}
+
+function TextSections({ project, comp, node }: { project: Project; comp: Composition; node: TextNode }) {
+  const edit = useEditor((s) => s.edit);
+  const assetsVersion = useEditor((s) => s.assetsVersion);
+  const tick = useEditor((s) => s.tick);
+  const setEditingText = useEditor((s) => s.setEditingText);
+  const update = (label: string, set: NodeSet) => edit(`${label} (${node.name})`, [{ op: "update_node", node_id: node.node_id, set }]);
+  const style = node.style;
+  const bound = "variable" in node.text ? node.text.variable : undefined;
+  const value = bound ? (project.variables[bound]?.value ?? "") : "literal" in node.text ? node.text.literal : "";
+  const usedIn = bound ? usageOf(project, "variable", bound) : [];
+
+  // Quality check: does the text fit its box with the real font metrics?
+  const overflow = useMemo(() => {
+    try {
+      const ctx = document.createElement("canvas").getContext("2d");
+      if (!ctx) return false;
+      const item = evaluateNode(project, comp, node, comp.kind === "video" ? tick : 0);
+      return item.type === "text" && layoutText(ctx as unknown as Ctx2D, item, paintResources(project)).overflow;
+    } catch {
+      return false;
+    }
+  }, [project, comp, node, tick, assetsVersion]);
+
+  const fontOptions = [
+    ...Object.entries(project.tokens)
+      .filter(([, t]) => t.type === "font")
+      .map(([name, t]) => ({ key: name, label: `${t.type === "font" ? (project.assets[t.asset_id]?.family ?? t.asset_id) : ""} · brand ${name}`, value: { token: name } as FontRef })),
+    ...Object.entries(project.assets)
+      .filter(([, a]) => a.kind === "font")
+      .map(([id, a]) => ({ key: `asset:${id}`, label: `${a.family ?? id} (this layer only)`, value: { asset_id: id } as FontRef })),
+  ];
+
+  return (
+    <>
+      <Section title="Text" testId="text-section">
+        {bound ? (
+          <div className="shared-note" data-testid="shared-note">
+            <Link2 size={13} />
+            <span>
+              Shared copy <strong>{bound}</strong>, used in {usedIn.map((id) => compName(project, id)).join(" and ")}. Editing it updates all of them.
+            </span>
+          </div>
+        ) : (
+          <div className="shared-note local">
+            <Unlink2 size={13} />
+            <span>Local text: only this layer changes.</span>
+          </div>
+        )}
+        <CommitTextArea
+          testId="text-content"
+          value={value}
+          rows={3}
+          onCommit={(v) =>
+            bound ? void edit(`Edit shared copy "${bound}"`, [{ op: "set_variable", name: bound, variable: { ...project.variables[bound]!, value: v } }]) : void update("Edit text", { text: { literal: v } })
+          }
+        />
+        <div className="row-actions">
+          <button className="btn small ghost" onClick={() => setEditingText(node.node_id)}>
+            Edit on canvas
+          </button>
+          {bound ? (
+            <button className="btn small ghost" data-testid="unlink-text" onClick={() => void update("Make text local", { text: { literal: value } })}>
+              <Unlink2 size={12} /> Unlink
+            </button>
+          ) : (
+            Object.keys(project.variables).length > 0 && (
+              <select className="small-select" defaultValue="" onChange={(ev) => ev.target.value && void update("Link text", { text: { variable: ev.target.value } })}>
+                <option value="">Link to shared copy…</option>
+                {Object.keys(project.variables).map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            )
+          )}
+        </div>
+        {overflow && (
+          <p className="warning" data-testid="overflow-warning">
+            Text does not fit its box. Make the box bigger, the font smaller or the copy shorter.
+          </p>
+        )}
+      </Section>
+      <Section title="Typography">
+        <select className="font-select" data-testid="font-select" value={fontKey(style.font)} onChange={(ev) => {
+          const option = fontOptions.find((o) => o.key === ev.target.value);
+          if (option) void update("Font", { style: { font: option.value } });
+        }}>
+          {fontOptions.map((o) => (
+            <option key={o.key} value={o.key}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <div className="grid3">
+          <NumberField testId="font-size" label="Size" value={style.size} min={1} max={2000} onCommit={(v) => v > 0 && void update("Font size", { style: { size: v } })} />
+          <NumberField label="LH" title="Line height" value={style.line_height} step={0.05} precision={2} min={0.1} max={10} onCommit={(v) => v > 0 && void update("Line height", { style: { line_height: v } })} />
+          <NumberField label="LS" title="Letter spacing" value={style.letter_spacing} precision={1} suffix="px" onCommit={(v) => void update("Letter spacing", { style: { letter_spacing: v } })} />
+        </div>
+        <div className="grid2">
+          <Segmented
+            value={style.align}
+            onChange={(align) => void update("Align", { style: { align } })}
+            options={[
+              { value: "left", label: <AlignLeft size={14} />, title: "Left" },
+              { value: "center", label: <AlignCenter size={14} />, title: "Centre" },
+              { value: "right", label: <AlignRight size={14} />, title: "Right" },
+            ]}
+          />
+          <Segmented
+            value={style.vertical_align}
+            onChange={(vertical_align) => void update("Vertical align", { style: { vertical_align } })}
+            options={[
+              { value: "top", label: <ArrowUpToLine size={14} />, title: "Top" },
+              { value: "middle", label: <FoldVertical size={14} />, title: "Middle" },
+              { value: "bottom", label: <ArrowDownToLine size={14} />, title: "Bottom" },
+            ]}
+          />
+        </div>
+        <PaintField project={project} label="Colour" value={style.color} onCommit={(color) => void update("Text colour", { style: { color } })} testId="text-color" />
+      </Section>
+    </>
+  );
+}
+
+function TimingSection({ comp, node }: { comp: Extract<Composition, { kind: "video" }>; node: Node }) {
+  const edit = useEditor((s) => s.edit);
+  const start = node.timing?.start ?? 0;
+  const duration = node.timing?.duration ?? comp.duration;
+  const setTiming = (label: string, nextStart: number, nextDuration: number) => {
+    const frame = ticksPerFrame(comp.fps);
+    const s = Math.max(0, Math.min(snapToFrame(nextStart, comp.fps), comp.duration - frame));
+    const d = Math.max(frame, Math.min(snapToFrame(nextDuration, comp.fps), comp.duration - s));
+    void edit(`${label} (${node.name})`, [{ op: "update_node", node_id: node.node_id, set: { timing: { start: s, duration: d } } }]);
+  };
+  const sec = (t: number) => Math.round(ticksToSeconds(t) * 100) / 100;
+  return (
+    <Section title="Timing">
+      <div className="grid3">
+        <NumberField testId="timing-start" label="In" value={sec(start)} step={0.1} precision={2} min={0} suffix="s" onCommit={(v) => setTiming("Move in time", secondsToTicks(v), duration)} />
+        <NumberField label="Out" value={sec(start + duration)} step={0.1} precision={2} min={0} suffix="s" onCommit={(v) => setTiming("Trim", start, secondsToTicks(v) - start)} />
+        <NumberField label="Dur" value={sec(duration)} step={0.1} precision={2} min={0} suffix="s" onCommit={(v) => setTiming("Trim", start, secondsToTicks(v))} />
+      </div>
+    </Section>
+  );
+}
+
+const PRESETS: { id: AnimationPreset; label: string }[] = [
+  { id: "fade-in", label: "Fade in" },
+  { id: "fade-out", label: "Fade out" },
+  { id: "slide-up", label: "Slide up" },
+  { id: "pop", label: "Pop" },
+  { id: "none", label: "None" },
+];
+
+const PROPERTY_LABEL: Record<AnimatedProperty, string> = { opacity: "Opacity", x: "X", y: "Y", rotation: "Rotation", scale: "Scale" };
+
+function AnimationSection({ comp, node }: { comp: Extract<Composition, { kind: "video" }>; node: Node }) {
+  const edit = useEditor((s) => s.edit);
+  const tick = useEditor((s) => s.tick);
+  const setTick = useEditor((s) => s.setTick);
+  const start = node.timing?.start ?? 0;
+  const duration = node.timing?.duration ?? comp.duration;
+  const local = Math.max(0, Math.min(snapToFrame(tick - start, comp.fps), duration));
+  const inRange = tick >= start && tick < start + duration;
+
+  /** Adds or updates a keyframe for a property at the playhead, using the current visible value. */
+  const keyAtPlayhead = (property: AnimatedProperty) => {
+    const animations = node.animations ?? [];
+    const existing = animations.find((a) => a.property === property);
+    const base = property === "opacity" ? node.transform.opacity : property === "scale" ? 1 : property === "rotation" ? node.transform.rotation : node.transform[property];
+    const value = existing ? sampleAnimation(existing, local) : base;
+    let next;
+    if (existing) {
+      const keys = existing.keys.filter((k) => k.at !== local);
+      keys.push({ at: local, value, easing: "ease-in-out" });
+      keys.sort((a, b) => a.at - b.at);
+      next = animations.map((a) => (a === existing ? { ...a, keys } : a));
+    } else {
+      const other = local === 0 ? Math.min(duration, snapToFrame(TICKS_PER_SECOND / 2, comp.fps)) : 0;
+      const keys = [{ at: Math.min(local, other), value, easing: "ease-in-out" as const }, { at: Math.max(local, other), value, easing: "linear" as const }];
+      next = [...animations, { property, keys }];
+    }
+    void edit(`Keyframe ${PROPERTY_LABEL[property]} (${node.name})`, [{ op: "set_animations", node_id: node.node_id, animations: next }]);
+  };
+
+  const removeProperty = (property: AnimatedProperty) =>
+    void edit(`Remove ${PROPERTY_LABEL[property]} animation (${node.name})`, [{ op: "set_animations", node_id: node.node_id, animations: (node.animations ?? []).filter((a) => a.property !== property) }]);
+
+  return (
+    <Section title="Animation" testId="animation-section">
+      <div className="preset-chips">
+        {PRESETS.map((p) => (
+          <button key={p.id} className="chip" data-testid={`anim-${p.id}`} onClick={() => void edit(`${p.label} (${node.name})`, animationPreset(comp, node, p.id))}>
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <div className="anim-list">
+        {(["opacity", "x", "y", "scale", "rotation"] as AnimatedProperty[]).map((property) => {
+          const anim = node.animations?.find((a) => a.property === property);
+          return (
+            <div key={property} className={`anim-row${anim ? " on" : ""}`}>
+              <span className="anim-name">{PROPERTY_LABEL[property]}</span>
+              <div className="anim-track">
+                {anim?.keys.map((k, i) => (
+                  <button
+                    key={i}
+                    className={`kf${k.at === local ? " here" : ""}`}
+                    style={{ left: `${(k.at / duration) * 100}%` }}
+                    title={`${ticksToSeconds(k.at).toFixed(2)}s = ${Math.round(k.value * 100) / 100} (${k.easing})`}
+                    onClick={() => setTick(start + k.at)}
+                  />
+                ))}
+                <span className="anim-head" style={{ left: `${(local / duration) * 100}%` }} />
+              </div>
+              <IconButton icon={<Diamond size={12} />} label={`Keyframe ${PROPERTY_LABEL[property]} at playhead`} disabled={!inRange} onClick={() => keyAtPlayhead(property)} />
+              {anim && (
+                <button className="text-btn" onClick={() => removeProperty(property)} aria-label={`Remove ${property} animation`}>
+                  ×
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <p className="panel-note">Move the playhead, then press ◆ to keyframe the current value. Change the value in Position and size to set it.</p>
+    </Section>
+  );
+}
+
+function CompositionInspector({ project, comp }: { project: Project; comp: Composition }) {
+  const edit = useEditor((s) => s.edit);
+  const update = (label: string, set: Extract<PatchOp, { op: "update_composition" }>["set"]) => void edit(label, [{ op: "update_composition", composition_id: comp.composition_id, set }]);
+  return (
+    <>
+      <div className="node-head">
+        <span className="node-icon">{comp.kind === "video" ? "▶" : "◻"}</span>
+        <div className="node-title">
+          <TextField value={comp.name} onCommit={(v) => v.trim() && update("Rename composition", { name: v.trim() })} />
+          <span className="muted small">
+            {comp.kind === "video" ? "Video composition" : "Still image"} · {comp.nodes.length} layers
+          </span>
+        </div>
+      </div>
+      <p className="hint">Click a layer on the canvas, in the timeline or in the layers list to edit it. Double-click text to type on the canvas.</p>
+      <Section title="Canvas">
+        <div className="grid2">
+          <NumberField label="W" value={comp.stage.width} min={16} max={8192} onCommit={(v) => update("Canvas width", { stage: { width: Math.round(v) } })} suffix="px" />
+          <NumberField label="H" value={comp.stage.height} min={16} max={8192} onCommit={(v) => update("Canvas height", { stage: { height: Math.round(v) } })} suffix="px" />
+        </div>
+        <PaintField project={project} label="Background" value={comp.stage.background} onCommit={(background) => update("Background", { stage: { background } })} />
+        <span className="muted small">Background {paintHex(project, comp.stage.background)}</span>
+      </Section>
+      {comp.kind === "video" && (
+        <Section title="Duration">
+          <NumberField
+            label="Length"
+            value={Math.round(ticksToSeconds(comp.duration) * 100) / 100}
+            precision={2}
+            step={0.5}
+            min={0.1}
+            max={3600}
+            suffix="s"
+            onCommit={(v) => {
+              const d = Math.max(ticksPerFrame(comp.fps), snapToFrame(secondsToTicks(v), comp.fps));
+              const latest = Math.max(0, ...comp.nodes.map((n) => (n.timing ? n.timing.start + n.timing.duration : 0)));
+              if (d < latest) useEditor.getState().setNotice({ kind: "error", text: `Some layers end at ${ticksToSeconds(latest).toFixed(2)}s. Trim them first.` });
+              else update("Duration", { duration: d });
+            }}
+          />
+          <span className="muted small">
+            {comp.fps.num}/{comp.fps.den} fps
+          </span>
+        </Section>
+      )}
+    </>
+  );
+}
