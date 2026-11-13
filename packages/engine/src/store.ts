@@ -47,11 +47,27 @@ export class ProjectLoadError extends Error {
   }
 }
 
+async function readWithRetry(file: string): Promise<string> {
+  let delay = 10;
+  const deadline = Date.now() + 2000;
+  for (;;) {
+    try {
+      return await readFile(file, "utf8");
+    } catch (error) {
+      // On Windows a reader can briefly hit EPERM/EBUSY while a writer replaces the file.
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (!TRANSIENT_RENAME_ERRORS.has(code) || Date.now() > deadline) throw error;
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(delay * 2, 100);
+    }
+  }
+}
+
 export async function readProjectFile(dir: string): Promise<Project> {
   const file = path.join(dir, PROJECT_FILE);
   let raw: string;
   try {
-    raw = await readFile(file, "utf8");
+    raw = await readWithRetry(file);
   } catch (error) {
     throw new ProjectLoadError(`Cannot read ${file}: ${(error as Error).message}`);
   }
@@ -81,10 +97,33 @@ async function writeAtomic(file: string, contents: string): Promise<void> {
     await handle.close();
   }
   try {
-    await rename(tmp, file);
+    await renameWithRetry(tmp, file);
   } catch (error) {
     await rm(tmp, { force: true });
     throw error;
+  }
+}
+
+const TRANSIENT_RENAME_ERRORS = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+/**
+ * On Windows, replacing a file fails with EPERM, EACCES or EBUSY while another
+ * process has it open (for example the editor or an agent reading project.json,
+ * or an antivirus scan). Those locks are brief, so retry with backoff.
+ */
+async function renameWithRetry(from: string, to: string): Promise<void> {
+  let delay = 10;
+  const deadline = Date.now() + 2000;
+  for (;;) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (!TRANSIENT_RENAME_ERRORS.has(code) || Date.now() > deadline) throw error;
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(delay * 2, 100);
+    }
   }
 }
 
