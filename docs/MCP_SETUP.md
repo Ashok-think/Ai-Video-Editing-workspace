@@ -1,0 +1,80 @@
+# Connect an agent to a project (stdio MCP)
+
+Build once:
+
+```bash
+pnpm install && pnpm build
+```
+
+The server is one command. Replace the paths with absolute paths on your machine:
+
+```bash
+node /path/to/Ai-Video-Editing-workspace/packages/mcp-server/dist/server.js --project /path/to/your-project
+```
+
+It serves exactly one project folder. Agents cannot pass file paths to any tool.
+
+**Verified in this repository:** the official MCP TypeScript SDK v2 client, both in 2026-07-28 mode and in 2025-era (initialize) mode (`packages/mcp-server/test/mcp.test.ts`). The client configurations below follow each vendor's documented format but were **not run in this sandbox**. Test each one on your machine.
+
+## Claude Code
+
+This repository includes `.mcp.json`, which starts the server on `examples/launch-kit` when Claude Code runs from the repository root. Or add it yourself:
+
+```bash
+claude mcp add aivw -- node /abs/path/packages/mcp-server/dist/server.js --project /abs/path/to/project
+```
+
+## OpenAI Codex CLI
+
+```bash
+codex mcp add aivw -- node /abs/path/packages/mcp-server/dist/server.js --project /abs/path/to/project
+```
+
+or in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.aivw]
+command = "node"
+args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/to/project"]
+```
+
+## Gemini CLI
+
+`~/.gemini/settings.json` (or `.gemini/settings.json` in a project):
+
+```json
+{ "mcpServers": { "aivw": { "command": "node", "args": ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/to/project"] } } }
+```
+
+## Cursor
+
+`.cursor/mcp.json`:
+
+```json
+{ "mcpServers": { "aivw": { "command": "node", "args": ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/to/project"] } } }
+```
+
+## GitHub Copilot in VS Code
+
+`.vscode/mcp.json`:
+
+```json
+{ "servers": { "aivw": { "type": "stdio", "command": "node", "args": ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/to/project"] } } }
+```
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `project_summary` | Revision, compositions, nodes (ids, boxes, text, timing, editability), variables and tokens with where each is used |
+| `node_get` | One node's JSON, per-property editability and dependencies |
+| `variable_set` | Change shared copy, for example `headline`; every composition updates |
+| `token_set` | Change a brand colour (`#rrggbb`) or font token (font `asset_id`) |
+| `project_apply_patch` | Any atomic, revision-checked patch; returns `inverse_patch` for undo |
+| `project_validate` | Validate the project and check asset hashes |
+| `render_preview` | PNG of one frame (≤ 720 px wide) returned to the agent |
+| `export_composition` | Local PNG, MP4 (H.264) or WebM (VP9) into `exports/` |
+
+Try it: ask the agent to "change the headline to *Launch day* and make brand.primary #2255ff, then show me a preview of the reel at 6 seconds". If the desktop app has the same folder open, the change appears in the editor within a moment.
+
+Install the agent skill from `skills/aivw/SKILL.md` where your agent supports skills, so it knows the project contract.

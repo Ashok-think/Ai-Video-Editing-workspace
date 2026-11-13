@@ -1,0 +1,68 @@
+# Proof of concept results
+
+Measured 2026-11-13. Everything below was run, not estimated, unless marked otherwise.
+
+## Pass criteria from the audit (section 5)
+
+| Criterion | Result | How it was checked |
+|---|---|---|
+| The same text and colour edit updates both outputs | **Pass** | `patch.test.ts` (display lists), `export.test.ts` (PNG pixel at a brand-coloured point changes in the poster and in a reel frame), `mcp.test.ts` (agent changes both), e2e test 3 and 4 |
+| Changing the poster layout does not change the reel layout | **Pass** | Every reel node hash and the whole reel composition hash are unchanged after a poster headline move; `diff.affected_compositions` is `["poster"]` |
+| All unrelated node hashes remain unchanged | **Pass** | Same tests; variable and token edits change zero node definitions |
+| The project reopens correctly | **Pass** | `store.test.ts`: reopen after write, asset hashes verified |
+| Outputs can be decoded | **Pass** | PNG decoded and sampled; MP4 and WebM decoded by FFmpeg to exactly 240 frames |
+| No hidden online dependency for local editing and rendering | **Pass** | Fonts and images are project files; rendering is Skia on the CPU; FFmpeg is local. No network call exists in the edit or export path |
+| Agent and human edit the same project through checked atomic patches | **Pass** | 3 processes × 10 concurrent edits lose nothing; a stale editor edit after an agent write is rejected as a conflict and the editor reloads |
+| One stdio MCP integration changes `headline` and `brand.primary` | **Pass** | `mcp.test.ts`, with both a 2026-07-28 client and a 2025-era client |
+| Export a tested H.264 MP4, or label the alternative | **Pass with caveat** | H.264 via libx264 in a GPL dev build; VP9 WebM also works. Distribution path still open (see `specs/ENCODING_AND_LICENSING.md`) |
+| Security tests pass | **Pass for what exists** | Path escape, symlink escape, code smuggling and asset tampering tests pass. Electron window hardening reviewed, not executed |
+
+## Test counts
+
+| Suite | Tests | Command |
+|---|---|---|
+| core | 40 | `pnpm --filter @aivw/core test` |
+| render | 4 | `pnpm --filter @aivw/render test` |
+| engine (store, export) | 16 | `pnpm --filter @aivw/engine test` |
+| desktop store | 6 | `pnpm --filter @aivw/desktop test` |
+| mcp-server | 7 | `pnpm --filter @aivw/mcp-server test` |
+| editor UI end to end (Playwright, Chromium) | 10 | `pnpm test:e2e` |
+
+## Performance (CLI export, `pnpm bench`, 3 runs each)
+
+Machine: cloud server, Intel Xeon Platinum 8488C, **8 logical CPUs, 31 GiB RAM, no GPU**, Linux, Node 22.23. This is **not** an 8 GB creator laptop; treat the numbers as an upper bound on speed.
+
+| Export | Frames | Total time | Render per frame | Peak RSS (Node process) | File size |
+|---|---|---|---|---|---|
+| Poster PNG 1080×1350 | 1 | 51 to 56 ms | 48 to 51 ms (mostly PNG encoding) | 96 to 113 MiB | 61 KB |
+| Reel frame PNG 1080×1920 | 1 | 66 ms | 63 to 64 ms | 122 to 141 MiB | 13 KB |
+| Reel MP4 H.264 (libx264, CRF 18) 8 s, 30 fps | 240 | 1.76 to 1.82 s | 3.8 to 3.9 ms | 215 to 232 MiB | 143 KB |
+| Reel WebM VP9 (CRF 30, cpu-used 4) 8 s, 30 fps | 240 | 6.13 to 6.17 s | 4.7 to 4.9 ms | 216 to 228 MiB | 166 KB |
+
+Observations:
+
+- Frame painting is cheap (about 4 ms per 1080×1920 frame on one core). Encoding dominates: H.264 runs at about 4.5× real time, VP9 at about 1.3× real time on this machine.
+- Peak RSS excludes the FFmpeg child process, which was not measured separately.
+- The example is simple (flat shapes, three fonts, one small image). Photographic layers, many layers or 4K will be slower; not measured.
+- Project open and validate: 16 ms.
+
+## Not verified here (honest gaps)
+
+1. **The Electron app was built but not launched.** The build sandbox has no GTK or display server, so `electron` cannot start. The editor UI was tested through the browser build, which runs the same React components and patch engine with an in-memory backend instead of the Electron bridge. The main process, preload bridge, `aivw-asset://` protocol, folder watcher and export utility process compile and are code-reviewed but have not run. **First thing to do on a real machine:** `pnpm install && pnpm build && pnpm dev`, open the example, edit, export MP4, and run the MCP server on the same folder.
+2. No measurement on an 8 GB Windows CPU-only laptop or a 16 GB Mac (audit C9).
+3. Agent client configs (Codex, Claude Code, Gemini CLI, Cursor, Copilot) are documented from each vendor's format but were not run; only the SDK client was.
+4. No creator has used it yet.
+
+## Decision
+
+**Prototype gate: GO**, conditional on item 1 above passing on a real Windows or macOS machine. The schema supports two compositions, edits preserve unrelated nodes, local PNG and video export work, and the security tests that exist pass.
+
+**Private alpha: not yet.** Needs: the desktop app verified on target hardware, an encoder path that can be distributed, and the first creator sessions from the corrected validation plan.
+
+## Recommended next steps, in order
+
+1. Run the desktop app on Windows and macOS; fix what breaks; measure startup time, memory and MP4 export on an 8 GB laptop.
+2. Decide the distributable H.264 path (hardware encoders with an LGPL FFmpeg plus user override) and test it on both OSes.
+3. Put the prototype in front of 5 creators with their own AI-generated poster and reel (corrected study, G3 task).
+4. Add the smallest useful asset import (drag in a PNG/JPG as an image layer) and text-overflow and safe-area checks for agents.
+5. Only then start the image path: OCR to editable text candidates and object cut-outs on a blinded test set, compared against Canva Magic Layers, Kokon and Scumble.
