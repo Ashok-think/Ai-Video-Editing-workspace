@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { readFile, symlink, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, symlink, writeFile, mkdir } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -49,9 +50,10 @@ describe("project store", () => {
 
   it("serialises concurrent writers from separate processes without losing edits", async () => {
     const dir = await tempProject();
-    const tsx = path.resolve(import.meta.dirname, "../../../node_modules/.bin/tsx");
+    // Run tsx through node directly so this works on Windows too (no .cmd shim).
+    const tsxCli = path.resolve(import.meta.dirname, "../../../node_modules/tsx/dist/cli.mjs");
     const writer = path.resolve(import.meta.dirname, "concurrent-writer.ts");
-    await Promise.all(["a", "b", "c"].map((w) => run(tsx, [writer, dir, w])));
+    await Promise.all(["a", "b", "c"].map((w) => run(process.execPath, [tsxCli, writer, dir, w])));
     const project = (await ProjectStore.open(dir)).project;
     expect(project.revision).toBe(30);
     expect(Object.keys(project.variables).filter((k) => k.startsWith("w")).length).toBe(30);
@@ -73,10 +75,13 @@ describe("project store", () => {
   it("confines file access to the project folder, including through symlinks", async () => {
     const dir = await tempProject();
     await expect(resolveInside(dir, "../x")).rejects.toBeInstanceOf(PathEscapeError);
-    await expect(resolveInside(dir, "/etc/passwd")).rejects.toBeInstanceOf(PathEscapeError);
+    await expect(resolveInside(dir, path.resolve(os.tmpdir(), "x"))).rejects.toBeInstanceOf(PathEscapeError);
+    // A directory symlink (a junction on Windows, which needs no admin rights) pointing outside the project.
+    const outside = await mkdtemp(path.join(os.tmpdir(), "aivw-outside-"));
+    await writeFile(path.join(outside, "secret.txt"), "secret");
     await mkdir(path.join(dir, "assets"), { recursive: true });
-    await symlink("/etc", path.join(dir, "assets", "escape"));
-    await expect(resolveInside(dir, "assets/escape/passwd")).rejects.toBeInstanceOf(PathEscapeError);
+    await symlink(outside, path.join(dir, "assets", "escape"), "junction");
+    await expect(resolveInside(dir, "assets/escape/secret.txt")).rejects.toBeInstanceOf(PathEscapeError);
     const store = await ProjectStore.open(dir);
     await expect(store.exportPath("../../evil.png")).rejects.toThrow();
   });

@@ -3,5 +3,9 @@ packages:
   - "apps/*"
 
 allowBuilds:
+  electron: true
   esbuild: true
   ffmpeg-static: true
+
+minimumReleaseAgeExclude:
+  - electron@45.3.2
