@@ -38,8 +38,17 @@ test.afterAll(async () => {
   // Never let a hung shutdown hide the real test result.
   const closed = await Promise.race([app.close().then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 15_000))]);
   if (!closed) {
-    console.warn("Electron did not close within 15 s; killing it");
-    app.process().kill("SIGKILL");
+    console.warn("Electron did not close within 15 s; killing it and its helper processes");
+    const pid = app.process().pid;
+    // Playwright starts Electron as a process-group leader on macOS and Linux. Chromium
+    // helpers (zygote, GPU) keep the test runner's pipes open unless the whole group goes.
+    if (pid && process.platform !== "win32") {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        app.process().kill("SIGKILL");
+      }
+    } else app.process().kill("SIGKILL");
   }
 });
 

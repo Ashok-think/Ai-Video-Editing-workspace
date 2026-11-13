@@ -19,7 +19,8 @@
     "mcp": "node packages/mcp-server/dist/server.js",
     "bench": "node packages/engine/dist/cli.js bench examples/launch-kit",
     "icon": "tsx scripts/create-icon.ts",
-    "dist": "pnpm --filter @layerstage/desktop run dist"
+    "dist": "pnpm --filter @layerstage/desktop run dist",
+    "preview": "pnpm --filter @layerstage/desktop exec vite build --config vite.web.config.ts && node scripts/serve-preview.mjs"
   },
   "devDependencies": {
     "@layerstage/core": "workspace:*",
