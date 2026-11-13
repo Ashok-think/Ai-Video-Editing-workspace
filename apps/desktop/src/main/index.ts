@@ -1,0 +1,101 @@
+import path from "node:path";
+import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type IpcMainInvokeEvent } from "electron";
+import { ASSET_SCHEME, IPC, type ExportRequest } from "../shared/api.ts";
+import { ProjectService } from "./project-service.ts";
+
+// Lets tests and portable setups keep app data in a chosen folder.
+if (process.env.AIVW_USER_DATA) app.setPath("userData", path.resolve(process.env.AIVW_USER_DATA));
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: ASSET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+]);
+
+let mainWindow: BrowserWindow | undefined;
+
+const service = new ProjectService(
+  (project) => mainWindow?.webContents.send(IPC.externalChange, project),
+  (progress) => mainWindow?.webContents.send(IPC.exportProgress, progress),
+);
+
+/** In development the example lives in the repository; packaged builds ship it as an extra resource. */
+function exampleSource(): string {
+  return app.isPackaged ? path.join(process.resourcesPath, "examples", "launch-kit") : path.resolve(app.getAppPath(), "../../examples/launch-kit");
+}
+
+/** Only our own window may call the bridge. */
+function trusted(event: IpcMainInvokeEvent): boolean {
+  return Boolean(mainWindow) && event.sender === mainWindow!.webContents;
+}
+
+function handle<A extends unknown[], R>(channel: string, fn: (...args: A) => Promise<R>) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!trusted(event)) throw new Error("Untrusted sender");
+    return fn(...(args as A));
+  });
+}
+
+function registerIpc() {
+  handle(IPC.openExample, () => service.openExample(exampleSource(), app.getPath("userData")));
+  handle(IPC.openDialog, async () => {
+    const result = await dialog.showOpenDialog(mainWindow!, { title: "Open project folder", properties: ["openDirectory"] });
+    const dir = result.filePaths[0];
+    return result.canceled || !dir ? null : service.open(dir);
+  });
+  // The patch engine validates untrusted input itself and answers with structured issues.
+  handle(IPC.apply, async (patch: unknown) => service.apply(patch));
+  handle(IPC.reload, () => service.reload());
+  handle(IPC.export, async (request: ExportRequest) => {
+    if (!request || typeof request.composition_id !== "string" || !["png", "mp4", "webm"].includes(request.format)) throw new Error("Invalid export request");
+    return service.exportComposition(request);
+  });
+  handle(IPC.reveal, async (file: string) => {
+    // Only reveal files inside the open project.
+    const dir = service.dir;
+    if (dir && typeof file === "string" && !path.relative(dir, file).startsWith("..")) shell.showItemInFolder(file);
+  });
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1480,
+    height: 920,
+    minWidth: 1100,
+    minHeight: 680,
+    backgroundColor: "#16171b",
+    title: "AIVW",
+    show: false,
+    webPreferences: {
+      preload: path.join(import.meta.dirname, "../preload/index.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      spellcheck: false,
+    },
+  });
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  // The editor is a single page: block navigation and new windows.
+  mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.on("closed", () => {
+    mainWindow = undefined;
+  });
+
+  const devUrl = process.env.ELECTRON_RENDERER_URL;
+  if (devUrl) void mainWindow.loadURL(devUrl);
+  else void mainWindow.loadFile(path.join(import.meta.dirname, "../renderer/index.html"));
+}
+
+app.whenReady().then(() => {
+  protocol.handle(ASSET_SCHEME, (request) => service.serveAsset(request));
+  registerIpc();
+  createWindow();
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on("window-all-closed", () => {
+  service.close();
+  if (process.platform !== "darwin") app.quit();
+});

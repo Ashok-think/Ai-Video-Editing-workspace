@@ -1,0 +1,22 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import type { Patch, Project } from "@aivw/core";
+import { IPC, type ExportProgress, type ExportRequest, type WorkspaceBridge } from "../shared/api.ts";
+
+function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
+  const wrapped = (_event: IpcRendererEvent, value: T) => listener(value);
+  ipcRenderer.on(channel, wrapped);
+  return () => ipcRenderer.removeListener(channel, wrapped);
+}
+
+const bridge: WorkspaceBridge = {
+  openExample: () => ipcRenderer.invoke(IPC.openExample),
+  openProjectDialog: () => ipcRenderer.invoke(IPC.openDialog),
+  applyPatch: (patch: Patch) => ipcRenderer.invoke(IPC.apply, patch),
+  reload: () => ipcRenderer.invoke(IPC.reload),
+  exportComposition: (request: ExportRequest) => ipcRenderer.invoke(IPC.export, request),
+  revealInFolder: (file: string) => ipcRenderer.invoke(IPC.reveal, file),
+  onExternalChange: (listener: (project: Project) => void) => subscribe(IPC.externalChange, listener),
+  onExportProgress: (listener: (progress: ExportProgress) => void) => subscribe(IPC.exportProgress, listener),
+};
+
+contextBridge.exposeInMainWorld("aivw", bridge);
