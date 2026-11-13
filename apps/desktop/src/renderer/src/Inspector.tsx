@@ -14,8 +14,8 @@ import {
   type PatchOp,
   type Project,
   type TextNode,
-} from "@aivw/core";
-import { layoutText, type Ctx2D } from "@aivw/render";
+} from "@layerstage/core";
+import { layoutText, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "./assets.ts";
 import { useComposition, useEditor } from "./store.ts";
 import { ColorInput, CommitInput, CommitTextArea, LevelBadge, PaintField, Section } from "./ui.tsx";

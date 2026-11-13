@@ -1,4 +1,4 @@
-import type { DisplayItem, DisplayList } from "@aivw/core";
+import type { DisplayItem, DisplayList } from "@layerstage/core";
 
 const DEG = Math.PI / 180;
 

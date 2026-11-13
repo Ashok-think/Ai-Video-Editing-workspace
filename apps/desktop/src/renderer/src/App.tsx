@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { findNode } from "@aivw/core";
+import { findNode } from "@layerstage/core";
 import { prepareAssets } from "./assets.ts";
 import { Inspector } from "./Inspector.tsx";
 import { CompositionList, LayersPanel } from "./LayersPanel.tsx";

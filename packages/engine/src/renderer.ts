@@ -1,12 +1,12 @@
 /**
  * Local renderer: paints compositions with Skia (@napi-rs/canvas) using the
- * shared painter from @aivw/render. No network access, no browser, no project
+ * shared painter from @layerstage/render. No network access, no browser, no project
  * code execution: the project is data, and only that data is drawn.
  */
 import { readFile } from "node:fs/promises";
 import { Canvas, GlobalFonts, loadImage, type Image } from "@napi-rs/canvas";
-import { evaluateComposition, findComposition, type Project } from "@aivw/core";
-import { fontAlias, paintDisplayList, type Ctx2D } from "@aivw/render";
+import { evaluateComposition, findComposition, type Project } from "@layerstage/core";
+import { fontAlias, paintDisplayList, type Ctx2D } from "@layerstage/render";
 import { resolveInside } from "./paths.ts";
 
 export class MissingMediaError extends Error {

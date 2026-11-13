@@ -3,9 +3,9 @@
  * bridge (real files, local FFmpeg export, MCP changes picked up from disk).
  * In the browser build it is an in-memory copy of the example project, used
  * for UI development and end-to-end tests. Both apply edits with the same
- * @aivw/core patch engine.
+ * @layerstage/core patch engine.
  */
-import { applyPatch, parseProject, type Patch, type PatchResult, type Project } from "@aivw/core";
+import { applyPatch, parseProject, type Patch, type PatchResult, type Project } from "@layerstage/core";
 import { assetUrl, type ExportOutcome, type ExportProgress, type ExportRequest } from "../../shared/api.ts";
 
 export interface Backend {
@@ -22,7 +22,7 @@ export interface Backend {
 }
 
 export function desktopBackend(): Backend | undefined {
-  const bridge = window.aivw;
+  const bridge = window.layerstage;
   if (!bridge) return undefined;
   return {
     kind: "desktop",
@@ -49,7 +49,7 @@ export interface WebTestHooks {
 
 declare global {
   interface Window {
-    __aivwWeb?: WebTestHooks;
+    __layerstageWeb?: WebTestHooks;
   }
 }
 
@@ -69,7 +69,7 @@ export function webBackend(): Backend {
     },
     current: () => project,
   };
-  window.__aivwWeb = hooks;
+  window.__layerstageWeb = hooks;
 
   return {
     kind: "web",

@@ -1,5 +1,5 @@
 import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { TICKS_PER_SECOND, formatTimecode, snapToFrame, ticksPerFrame, ticksToSeconds, type Composition, type Node } from "@aivw/core";
+import { TICKS_PER_SECOND, formatTimecode, snapToFrame, ticksPerFrame, ticksToSeconds, type Composition, type Node } from "@layerstage/core";
 import { useComposition, useEditor } from "./store.ts";
 
 type VideoComp = Extract<Composition, { kind: "video" }>;

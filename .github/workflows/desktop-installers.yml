@@ -1,0 +1,75 @@
+name: Desktop installers
+
+# Builds unsigned preview installers of LayerStage for Windows, macOS and Linux
+# and uploads them as workflow artifacts (Actions tab → this run → Artifacts).
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            target: --win
+          - name: macos
+            os: macos-latest
+            target: --mac
+          - name: linux
+            os: ubuntu-latest
+            target: --linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace
+        run: pnpm build
+
+      - name: Package installer
+        working-directory: apps/desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm exec electron-builder ${{ matrix.target }} --publish never
+
+      - name: Smoke-test the packaged Linux app
+        if: matrix.name == 'linux'
+        working-directory: apps/desktop
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          export LAYERSTAGE_APP_EXECUTABLE="$PWD/release/linux-unpacked/layerstage"
+          export LAYERSTAGE_FFMPEG="$(node -p "require('ffmpeg-static')")"
+          xvfb-run --auto-servernum pnpm test:electron
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: LayerStage-${{ matrix.name }}
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+          if-no-files-found: error
+          retention-days: 14

@@ -1,5 +1,5 @@
 {
-  "name": "@aivw/render",
+  "name": "@layerstage/render",
   "version": "0.1.0",
   "private": true,
   "description": "Paints a display list onto any Canvas 2D context. Shared by the desktop preview and the local exporter.",
@@ -12,7 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aivw/core": "workspace:*"
+    "@layerstage/core": "workspace:*"
   },
   "devDependencies": {
     "typescript": "7.0.2",

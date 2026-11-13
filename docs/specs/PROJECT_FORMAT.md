@@ -1,4 +1,4 @@
-# Project format `aivw.project`, schema version 1
+# Project format `layerstage.project`, schema version 1
 
 Source of truth: `packages/core/src/schema.ts` (Zod) and `packages/core/src/validate.ts` (semantic rules). This document explains them. It corrects audit findings C1, C2, C5 and C6.
 
@@ -15,7 +15,7 @@ Source of truth: `packages/core/src/schema.ts` (Zod) and `packages/core/src/vali
 
 | Field | Type | Notes |
 |---|---|---|
-| `format` | `"aivw.project"` | |
+| `format` | `"layerstage.project"` | |
 | `schema_version` | `1` | |
 | `project_id` | id | lowercase, `[a-z][a-z0-9_-]{0,63}` |
 | `name` | string | |

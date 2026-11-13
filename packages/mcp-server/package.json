@@ -1,5 +1,5 @@
 {
-  "name": "@aivw/mcp-server",
+  "name": "@layerstage/mcp-server",
   "version": "0.1.0",
   "private": true,
   "description": "Local stdio MCP server that lets AI agents edit one project folder through id-addressed, revision-checked patches.",
@@ -8,7 +8,7 @@
     ".": "./src/tools.ts"
   },
   "bin": {
-    "aivw-mcp": "./dist/server.js"
+    "layerstage-mcp": "./dist/server.js"
   },
   "scripts": {
     "build": "node build.mjs",
@@ -16,8 +16,8 @@
     "test": "node build.mjs && vitest run"
   },
   "dependencies": {
-    "@aivw/core": "workspace:*",
-    "@aivw/engine": "workspace:*",
+    "@layerstage/core": "workspace:*",
+    "@layerstage/engine": "workspace:*",
     "@modelcontextprotocol/server": "2.4.0",
     "@napi-rs/canvas": "1.1.1",
     "zod": "4.6.7"

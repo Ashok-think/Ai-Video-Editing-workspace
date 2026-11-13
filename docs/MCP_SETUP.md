@@ -21,19 +21,19 @@ It serves exactly one project folder. Agents cannot pass file paths to any tool.
 This repository includes `.mcp.json`, which starts the server on `examples/launch-kit` when Claude Code runs from the repository root. Or add it yourself:
 
 ```bash
-claude mcp add aivw -- node /abs/path/packages/mcp-server/dist/server.js --project /abs/path/to/project
+claude mcp add layerstage -- node /abs/path/packages/mcp-server/dist/server.js --project /abs/path/to/project
 ```
 
 ## OpenAI Codex CLI
 
 ```bash
-codex mcp add aivw -- node /abs/path/packages/mcp-server/dist/server.js --project /abs/path/to/project
+codex mcp add layerstage -- node /abs/path/packages/mcp-server/dist/server.js --project /abs/path/to/project
 ```
 
 or in `~/.codex/config.toml`:
 
 ```toml
-[mcp_servers.aivw]
+[mcp_servers.layerstage]
 command = "node"
 args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/to/project"]
 ```
@@ -43,7 +43,7 @@ args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/
 `~/.gemini/settings.json` (or `.gemini/settings.json` in a project):
 
 ```json
-{ "mcpServers": { "aivw": { "command": "node", "args": ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/to/project"] } } }
+{ "mcpServers": { "layerstage": { "command": "node", "args": ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/to/project"] } } }
 ```
 
 ## Cursor
@@ -51,7 +51,7 @@ args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/
 `.cursor/mcp.json`:
 
 ```json
-{ "mcpServers": { "aivw": { "command": "node", "args": ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/to/project"] } } }
+{ "mcpServers": { "layerstage": { "command": "node", "args": ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/to/project"] } } }
 ```
 
 ## GitHub Copilot in VS Code
@@ -59,7 +59,7 @@ args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/
 `.vscode/mcp.json`:
 
 ```json
-{ "servers": { "aivw": { "type": "stdio", "command": "node", "args": ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/to/project"] } } }
+{ "servers": { "layerstage": { "type": "stdio", "command": "node", "args": ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/to/project"] } } }
 ```
 
 ## Tools
@@ -77,4 +77,4 @@ args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/
 
 Try it: ask the agent to "change the headline to *Launch day* and make brand.primary #2255ff, then show me a preview of the reel at 6 seconds". If the desktop app has the same folder open, the change appears in the editor within a moment.
 
-Install the agent skill from `skills/aivw/SKILL.md` where your agent supports skills, so it knows the project contract.
+Install the agent skill from `skills/layerstage/SKILL.md` where your agent supports skills, so it knows the project contract.

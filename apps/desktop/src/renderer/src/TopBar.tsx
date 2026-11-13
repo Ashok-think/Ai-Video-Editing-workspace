@@ -1,5 +1,5 @@
-import { evaluateComposition } from "@aivw/core";
-import { paintDisplayList, type Ctx2D } from "@aivw/render";
+import { evaluateComposition } from "@layerstage/core";
+import { paintDisplayList, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "./assets.ts";
 import { useComposition, useEditor } from "./store.ts";
 import type { ExportFormat } from "../../shared/api.ts";
@@ -53,8 +53,8 @@ export function TopBar() {
     <header className="topbar">
       <div className="brand">
         <span className="logo-dot" />
-        <span className="app-name">AIVW</span>
-        <span className="muted">working title</span>
+        <span className="app-name">LayerStage</span>
+        <span className="muted">preview</span>
       </div>
       <div className="project-title">
         <strong data-testid="project-name">{project.name}</strong>

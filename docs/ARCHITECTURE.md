@@ -7,21 +7,21 @@ The **project folder is the source of truth**. Everything else (the desktop edit
 ```
                          ┌──────────────────────────────────────────┐
                          │  project folder                          │
-                         │  project.json   (schema aivw.project v1) │
+                         │  project.json   (schema layerstage.project v1) │
                          │  assets/        fonts, images (immutable)│
                          │  exports/       PNG, MP4, WebM + reports │
                          └───────────────▲──────────────────────────┘
                                          │ lock file + atomic rename
                          ┌───────────────┴───────────────┐
-                         │ @aivw/engine  ProjectStore     │
+                         │ @layerstage/engine  ProjectStore     │
                          │ apply(patch): re-read, check   │
                          │ base_revision, validate, write │
                          └──▲───────────────▲──────────▲──┘
                             │               │          │
      ┌──────────────────────┴───┐  ┌────────┴──────┐  ┌┴─────────────────────┐
-     │ Electron main process     │  │ aivw CLI      │  │ @aivw/mcp-server     │
+     │ Electron main process     │  │ layerstage CLI      │  │ @layerstage/mcp-server     │
      │ - folder watcher          │  │ validate,     │  │ stdio, one project   │
-     │ - aivw-asset:// protocol  │  │ export, bench │  │ no path arguments    │
+     │ - layerstage-asset:// protocol  │  │ export, bench │  │ no path arguments    │
      │ - export utility process  │  └───────────────┘  └──────────▲───────────┘
      └──────▲───────────────────┘                                  │ MCP (2026-07-28
             │ narrow IPC bridge (contextIsolation, sandbox)        │  or 2025 era)
@@ -32,19 +32,19 @@ The **project folder is the source of truth**. Everything else (the desktop edit
      └────────────────────────────┘                      └──────────────────────┘
 
   Shared by all of them:
-  @aivw/core   schema, validator, patch engine, editability, tick time, evaluation
-  @aivw/render paint(display list) → Canvas 2D (browser canvas or Skia in Node)
+  @layerstage/core   schema, validator, patch engine, editability, tick time, evaluation
+  @layerstage/render paint(display list) → Canvas 2D (browser canvas or Skia in Node)
 ```
 
 ## Packages
 
 | Package | Runs in | Responsibility |
 |---|---|---|
-| `@aivw/core` | anywhere | Schema (Zod), semantic validation, `applyPatch` (atomic, inverse, diff), `evaluateComposition` (display list at a tick), `computeEditability`, tick timebase |
-| `@aivw/render` | browser and Node | `paintDisplayList`, text layout, image fit, hit testing |
-| `@aivw/engine` | Node | `ProjectStore` (lock, atomic write, path confinement, content-addressed asset import), `LocalRenderer` (Skia), `exportPng`, `exportVideo`, FFmpeg discovery and licence report, CLI |
-| `@aivw/mcp-server` | Node | MCP tools over stdio, scoped to one folder |
-| `@aivw/desktop` | Electron | Main (project service, watcher, protocol, IPC), preload (bridge), renderer (editor UI), export worker |
+| `@layerstage/core` | anywhere | Schema (Zod), semantic validation, `applyPatch` (atomic, inverse, diff), `evaluateComposition` (display list at a tick), `computeEditability`, tick timebase |
+| `@layerstage/render` | browser and Node | `paintDisplayList`, text layout, image fit, hit testing |
+| `@layerstage/engine` | Node | `ProjectStore` (lock, atomic write, path confinement, content-addressed asset import), `LocalRenderer` (Skia), `exportPng`, `exportVideo`, FFmpeg discovery and licence report, CLI |
+| `@layerstage/mcp-server` | Node | MCP tools over stdio, scoped to one folder |
+| `@layerstage/desktop` | Electron | Main (project service, watcher, protocol, IPC), preload (bridge), renderer (editor UI), export worker |
 
 ## Data model in one paragraph
 

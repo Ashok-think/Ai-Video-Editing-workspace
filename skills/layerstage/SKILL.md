@@ -1,11 +1,11 @@
 ---
-name: aivw-editable-media
-description: Create and edit structured, editable image and video projects (aivw.project) instead of flat MP4 or PNG files. Use when the user wants a poster, social post, reel or short video they can keep editing, or wants to change copy, brand colours, fonts, layout or timing in an existing aivw project.
+name: layerstage
+description: Create and edit structured, editable image and video projects (layerstage.project) instead of flat MP4 or PNG files. Use when the user wants a poster, social post, reel or short video they can keep editing, or wants to change copy, brand colours, fonts, layout or timing in an existing layerstage project.
 ---
 
-# Editable media projects (aivw.project v1)
+# Editable media projects (layerstage.project v1)
 
-You work on a project folder through the `aivw` MCP tools. Never write rendered pixels when an editable project can express the result.
+You work on a project folder through the `layerstage` MCP tools. Never write rendered pixels when an editable project can express the result.
 
 ## Rules
 

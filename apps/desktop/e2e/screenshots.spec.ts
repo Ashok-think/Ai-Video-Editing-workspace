@@ -2,7 +2,7 @@ import path from "node:path";
 import { test } from "@playwright/test";
 
 // Not an assertion test: refreshes the README screenshots. Run with
-//   SCREENSHOTS=1 pnpm --filter @aivw/desktop exec playwright test e2e/screenshots.spec.ts
+//   SCREENSHOTS=1 pnpm --filter @layerstage/desktop exec playwright test e2e/screenshots.spec.ts
 const out = path.resolve(import.meta.dirname, "../../../docs/images");
 
 test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to refresh docs/images");

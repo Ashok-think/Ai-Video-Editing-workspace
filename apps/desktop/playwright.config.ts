@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // End-to-end tests run the editor UI from the browser build (vite.web.config.ts),
-// which uses the same React components and the same @aivw/core patch engine as
+// which uses the same React components and the same @layerstage/core patch engine as
 // the desktop app, with an in-memory backend instead of the Electron bridge.
 export default defineConfig({
   testDir: "e2e",

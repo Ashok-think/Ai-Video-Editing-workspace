@@ -5,7 +5,7 @@ Not legal advice. This records facts measured in this repository and the decisio
 ## What the prototype does
 
 - Frames are rendered by Skia (`@napi-rs/canvas`, MIT) and streamed as raw RGBA to an **external FFmpeg process**.
-- FFmpeg is found in this order: an explicit path, the `AIVW_FFMPEG` environment variable, the `ffmpeg-static` development dependency, then `ffmpeg` on `PATH`.
+- FFmpeg is found in this order: an explicit path, the `LAYERSTAGE_FFMPEG` environment variable, the `ffmpeg-static` development dependency, then `ffmpeg` on `PATH`.
 - Every export writes `<file>.report.json` with the FFmpeg version, its full `configure` flags, the licence derived from those flags (`--enable-gpl` → GPL, `--enable-version3` → v3, `--enable-nonfree` → non-redistributable), the encoder used and a plain licensing note.
 - Colour: RGBA is converted to BT.709 limited-range YUV 4:2:0 and tagged BT.709.
 
@@ -35,7 +35,7 @@ So the H.264 path that is tested here is **libx264 in a GPL or non-free build**.
 
 | Option | Licence picture | Patent picture | Work |
 |---|---|---|---|
-| A. User-supplied FFmpeg (`AIVW_FFMPEG`) | Nothing bundled | User's responsibility | Settings screen and docs |
+| A. User-supplied FFmpeg (`LAYERSTAGE_FFMPEG`) | Nothing bundled | User's responsibility | Settings screen and docs |
 | B. Bundle an LGPL FFmpeg (no `--enable-gpl`) with VP9/AV1 only; export MP4 only via platform encoders | LGPL obligations (dynamic linking or separate process, notices, source offer) | VP9/AV1 royalty-free | Build pipeline per OS; verify `-buildconf` and encoders of the exact binary |
 | C. LGPL FFmpeg plus OS hardware H.264: `h264_videotoolbox` (macOS), `h264_mf` (Windows Media Foundation), `h264_vaapi` (Linux, optional) | LGPL | OS vendor licenses the encoder on those platforms (to confirm with counsel) | Per-OS testing; quality and determinism differ from libx264 |
 | D. Cisco OpenH264 binary downloaded at runtime by the user (`libopenh264`) | BSD wrapper; Cisco binary license | Cisco covers MPEG LA royalties only for its own downloaded binary | Download flow; the encoder code path already accepts `libopenh264` |

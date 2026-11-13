@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { isTokenRef, type EditabilityLevel, type Paint, type Project } from "@aivw/core";
+import { isTokenRef, type EditabilityLevel, type Paint, type Project } from "@layerstage/core";
 
 /** A text or number input that commits on Enter or blur, and resets on Escape. */
 export function CommitInput(props: {

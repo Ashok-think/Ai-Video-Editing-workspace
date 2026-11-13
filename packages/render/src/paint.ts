@@ -6,7 +6,7 @@
  * Fonts are always project assets registered under a deterministic family
  * alias; system fonts are never used.
  */
-import type { DisplayImage, DisplayItem, DisplayList, DisplayRect, DisplayText } from "@aivw/core";
+import type { DisplayImage, DisplayItem, DisplayList, DisplayRect, DisplayText } from "@layerstage/core";
 
 /** Measured text, a subset of the DOM TextMetrics. */
 export interface TextMetricsLike {
@@ -62,7 +62,7 @@ export interface PaintOptions {
 
 /** Deterministic family name for a font asset. Both the preview and the exporter register fonts under it. */
 export function fontAlias(assetId: string): string {
-  return `aivw-${assetId}`;
+  return `layerstage-${assetId}`;
 }
 
 const DEG = Math.PI / 180;

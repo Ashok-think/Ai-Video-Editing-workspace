@@ -21,11 +21,11 @@ Measured 2026-11-13. Everything below was run, not estimated, unless marked othe
 
 | Suite | Tests | Command |
 |---|---|---|
-| core | 40 | `pnpm --filter @aivw/core test` |
-| render | 4 | `pnpm --filter @aivw/render test` |
-| engine (store, export) | 16 | `pnpm --filter @aivw/engine test` |
-| desktop store | 6 | `pnpm --filter @aivw/desktop test` |
-| mcp-server | 7 | `pnpm --filter @aivw/mcp-server test` |
+| core | 40 | `pnpm --filter @layerstage/core test` |
+| render | 4 | `pnpm --filter @layerstage/render test` |
+| engine (store, export) | 16 | `pnpm --filter @layerstage/engine test` |
+| desktop store | 6 | `pnpm --filter @layerstage/desktop test` |
+| mcp-server | 7 | `pnpm --filter @layerstage/mcp-server test` |
 | editor UI end to end (Playwright, Chromium) | 10 | `pnpm test:e2e` |
 
 ## Performance (CLI export, `pnpm bench`, 3 runs each)
@@ -48,7 +48,7 @@ Observations:
 
 ## Not verified here (honest gaps)
 
-1. **The Electron app was built but not launched.** The build sandbox has no GTK or display server, so `electron` cannot start. The editor UI was tested through the browser build, which runs the same React components and patch engine with an in-memory backend instead of the Electron bridge. The main process, preload bridge, `aivw-asset://` protocol, folder watcher and export utility process compile and are code-reviewed but have not run. **First thing to do on a real machine:** `pnpm install && pnpm build && pnpm dev`, open the example, edit, export MP4, and run the MCP server on the same folder.
+1. **The Electron app was built but not launched.** The build sandbox has no GTK or display server, so `electron` cannot start. The editor UI was tested through the browser build, which runs the same React components and patch engine with an in-memory backend instead of the Electron bridge. The main process, preload bridge, `layerstage-asset://` protocol, folder watcher and export utility process compile and are code-reviewed but have not run. **First thing to do on a real machine:** `pnpm install && pnpm build && pnpm dev`, open the example, edit, export MP4, and run the MCP server on the same folder.
 2. No measurement on an 8 GB Windows CPU-only laptop or a 16 GB Mac (audit C9).
 3. Agent client configs (Codex, Claude Code, Gemini CLI, Cursor, Copilot) are documented from each vendor's format but were not run; only the SDK client was.
 4. No creator has used it yet.

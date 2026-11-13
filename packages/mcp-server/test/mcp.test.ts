@@ -11,7 +11,7 @@ const serverJs = path.resolve(here, "../dist/server.js");
 const exampleDir = path.resolve(here, "../../../examples/launch-kit");
 
 async function tempProject() {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "aivw-mcp-"));
+  const dir = await mkdtemp(path.join(os.tmpdir(), "layerstage-mcp-"));
   await cp(exampleDir, dir, { recursive: true, filter: (src) => !src.includes(`${path.sep}exports`) });
   return dir;
 }
@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 async function connect(dir: string, mode: "legacy" | "auto" = "legacy") {
-  const client = new Client({ name: "aivw-test", version: "0.0.0" }, mode === "auto" ? { versionNegotiation: { mode: "auto" } } : {});
+  const client = new Client({ name: "layerstage-test", version: "0.0.0" }, mode === "auto" ? { versionNegotiation: { mode: "auto" } } : {});
   const transport = new StdioClientTransport({ command: process.execPath, args: [serverJs, "--project", dir], stderr: "pipe" });
   await client.connect(transport);
   clients.push(client);

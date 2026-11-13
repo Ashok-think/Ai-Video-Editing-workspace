@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { findComposition, type Composition, type PatchOp, type Project, type ValidationIssue } from "@aivw/core";
+import { findComposition, type Composition, type PatchOp, type Project, type ValidationIssue } from "@layerstage/core";
 import type { Backend } from "./backend.ts";
 import type { ExportFormat } from "../../shared/api.ts";
 

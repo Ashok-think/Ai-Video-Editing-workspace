@@ -1,5 +1,5 @@
 {
-  "format": "aivw.project",
+  "format": "layerstage.project",
   "schema_version": 1,
   "project_id": "launch-kit",
   "name": "Launch kit",

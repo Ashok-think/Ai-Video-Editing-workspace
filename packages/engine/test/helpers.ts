@@ -7,7 +7,7 @@ export const exampleDir = path.resolve(path.dirname(fileURLToPath(import.meta.ur
 
 /** Copies the example project into a fresh temp folder so tests never touch the committed one. */
 export async function tempProject(): Promise<string> {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "aivw-test-"));
+  const dir = await mkdtemp(path.join(os.tmpdir(), "layerstage-test-"));
   await cp(exampleDir, dir, { recursive: true, filter: (src) => !src.includes(`${path.sep}exports`) && !src.endsWith("project.lock") });
   return dir;
 }

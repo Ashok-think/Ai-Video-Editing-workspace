@@ -1,14 +1,14 @@
 {
-  "name": "@aivw/engine",
+  "name": "@layerstage/engine",
   "version": "0.1.0",
   "private": true,
-  "description": "Local project store (atomic writes, locking), local PNG and video export, and the aivw CLI.",
+  "description": "Local project store (atomic writes, locking), local PNG and video export, and the layerstage CLI.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "bin": {
-    "aivw": "./dist/cli.js"
+    "layerstage": "./dist/cli.js"
   },
   "scripts": {
     "build": "node build.mjs",
@@ -16,8 +16,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aivw/core": "workspace:*",
-    "@aivw/render": "workspace:*",
+    "@layerstage/core": "workspace:*",
+    "@layerstage/render": "workspace:*",
     "@napi-rs/canvas": "1.1.1"
   },
   "devDependencies": {

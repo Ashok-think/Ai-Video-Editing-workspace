@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "aivw": {
+    "layerstage": {
       "command": "node",
       "args": ["packages/mcp-server/dist/server.js", "--project", "examples/launch-kit"]
     }

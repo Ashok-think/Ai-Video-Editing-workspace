@@ -1,5 +1,5 @@
 /**
- * Entry point: aivw-mcp --project <folder>
+ * Entry point: layerstage-mcp --project <folder>
  *
  * Serves the tools over stdio. serveStdio negotiates the protocol era per
  * connection, so both 2026-07-28 clients and 2025-era clients (initialize
@@ -7,16 +7,16 @@
  */
 import { parseArgs } from "node:util";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { ProjectStore } from "@aivw/engine";
+import { ProjectStore } from "@layerstage/engine";
 import { createServer } from "./tools.ts";
 
-const log = (message: string) => process.stderr.write(`[aivw-mcp] ${message}\n`);
+const log = (message: string) => process.stderr.write(`[layerstage-mcp] ${message}\n`);
 
 async function main() {
   const { values } = parseArgs({ options: { project: { type: "string", short: "p" } }, allowPositionals: false });
-  const dir = values.project ?? process.env.AIVW_PROJECT;
+  const dir = values.project ?? process.env.LAYERSTAGE_PROJECT;
   if (!dir) {
-    log("Missing project folder. Start with --project <folder> or set AIVW_PROJECT.");
+    log("Missing project folder. Start with --project <folder> or set LAYERSTAGE_PROJECT.");
     process.exit(2);
   }
   const store = await ProjectStore.open(dir);

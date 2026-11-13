@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { mkdir, writeFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { findComposition, frameCount, ticksPerFrame, ticksToSeconds, type Project } from "@aivw/core";
+import { findComposition, frameCount, ticksPerFrame, ticksToSeconds, type Project } from "@layerstage/core";
 import { licensingNote, resolveFfmpeg, type FfmpegInfo } from "./ffmpeg.ts";
 import { LocalRenderer } from "./renderer.ts";
 
@@ -83,7 +83,7 @@ function encoderArgs(format: VideoFormat, info: FfmpegInfo): { encoder: string; 
   const color = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
   if (format === "mp4") {
     const encoder = info.encoders.includes("libx264") ? "libx264" : info.encoders.includes("libopenh264") ? "libopenh264" : undefined;
-    if (!encoder) throw new Error(`This FFmpeg build (${info.source}) has no H.264 encoder (libx264 or libopenh264). Use format "webm" or set AIVW_FFMPEG.`);
+    if (!encoder) throw new Error(`This FFmpeg build (${info.source}) has no H.264 encoder (libx264 or libopenh264). Use format "webm" or set LAYERSTAGE_FFMPEG.`);
     const tune = encoder === "libx264" ? ["-preset", "medium", "-crf", "18"] : ["-b:v", "8M"];
     return { encoder, args: [...color, "-c:v", encoder, ...tune, "-movflags", "+faststart"] };
   }

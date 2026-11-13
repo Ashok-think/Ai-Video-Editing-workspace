@@ -1,4 +1,4 @@
-import { computeEditability, ticksToSeconds, type Node } from "@aivw/core";
+import { computeEditability, ticksToSeconds, type Node } from "@layerstage/core";
 import { useComposition, useEditor } from "./store.ts";
 import { LevelBadge } from "./ui.tsx";
 

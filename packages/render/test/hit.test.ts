@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DisplayList, DisplayRect } from "@aivw/core";
+import type { DisplayList, DisplayRect } from "@layerstage/core";
 import { fitRects, hitTest, itemContains } from "../src/index.ts";
 
 const rect = (node_id: string, x: number, y: number, w: number, h: number, rotation = 0): DisplayRect => ({

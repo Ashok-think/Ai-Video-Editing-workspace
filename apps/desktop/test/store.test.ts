@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyPatch, parseProject, type Patch, type PatchResult, type Project } from "@aivw/core";
+import { applyPatch, parseProject, type Patch, type PatchResult, type Project } from "@layerstage/core";
 import type { Backend } from "../src/renderer/src/backend.ts";
 import { useEditor } from "../src/renderer/src/store.ts";
 

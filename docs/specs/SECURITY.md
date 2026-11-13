@@ -17,7 +17,7 @@
 | Writes take an exclusive lock, re-read, check `base_revision`, validate the whole result and replace the file atomically. | `store.ts` | concurrent-process test (3 processes × 10 edits, no loss); stale-writer conflict tests |
 | MCP server is bound to one folder at start-up; no tool takes a path; exports use server-chosen names inside `exports/`. | `packages/mcp-server/src/tools.ts` | `mcp.test.ts`: "exports into the project's exports folder only" |
 | Renderer: `contextIsolation`, `sandbox`, no `nodeIntegration`, CSP without remote scripts, navigation and new windows blocked, IPC accepted only from the app window. | `apps/desktop/src/main/index.ts`, `index.html` | Reviewed; not executed in CI (no display in the build sandbox) |
-| Assets reach the renderer only through `aivw-asset://project/assets/<file>` served from the open project. | `project-service.ts` | Reviewed |
+| Assets reach the renderer only through `layerstage-asset://project/assets/<file>` served from the open project. | `project-service.ts` | Reviewed |
 | Missing media fails the export instead of producing a frame without it. | `renderer.ts` | `export.test.ts` |
 | Exports run in an Electron utility process. | `project-service.ts` | Reviewed |
 

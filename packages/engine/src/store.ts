@@ -4,7 +4,7 @@
  * A project is a folder:
  *
  *   my-project/
- *     project.json   the canonical project (schema in @aivw/core)
+ *     project.json   the canonical project (schema in @layerstage/core)
  *     assets/        fonts, images and audio referenced by project.json
  *     exports/       rendered PNG, MP4 and WebM files and export reports
  *
@@ -27,7 +27,7 @@ import {
   type PatchResult,
   type Project,
   type ValidationIssue,
-} from "@aivw/core";
+} from "@layerstage/core";
 import { resolveInside } from "./paths.ts";
 
 export const PROJECT_FILE = "project.json";

@@ -3,7 +3,7 @@
  * The renderer never gets filesystem or Node access; it can only call these
  * methods, and the main process validates every argument.
  */
-import type { Patch, PatchResult, Project } from "@aivw/core";
+import type { Patch, PatchResult, Project } from "@layerstage/core";
 
 export interface OpenedProject {
   project: Project;
@@ -45,7 +45,7 @@ export interface WorkspaceBridge {
   onExportProgress(listener: (progress: ExportProgress) => void): () => void;
 }
 
-export const ASSET_SCHEME = "aivw-asset";
+export const ASSET_SCHEME = "layerstage-asset";
 
 /** URL the renderer uses to load a project asset through the main process. */
 export function assetUrl(path: string, sha256: string): string {
@@ -53,12 +53,12 @@ export function assetUrl(path: string, sha256: string): string {
 }
 
 export const IPC = {
-  openExample: "aivw:open-example",
-  openDialog: "aivw:open-dialog",
-  apply: "aivw:apply",
-  reload: "aivw:reload",
-  export: "aivw:export",
-  reveal: "aivw:reveal",
-  externalChange: "aivw:external-change",
-  exportProgress: "aivw:export-progress",
+  openExample: "layerstage:open-example",
+  openDialog: "layerstage:open-dialog",
+  apply: "layerstage:apply",
+  reload: "layerstage:reload",
+  export: "layerstage:export",
+  reveal: "layerstage:reveal",
+  externalChange: "layerstage:external-change",
+  exportProgress: "layerstage:export-progress",
 } as const;

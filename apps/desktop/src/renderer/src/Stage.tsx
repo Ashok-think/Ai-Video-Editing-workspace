@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { TICKS_PER_SECOND, evaluateComposition, findNode, type DisplayList, type Project } from "@aivw/core";
-import { hitTest, itemCorners, paintDisplayList, type Ctx2D } from "@aivw/render";
+import { TICKS_PER_SECOND, evaluateComposition, findNode, type DisplayList, type Project } from "@layerstage/core";
+import { hitTest, itemCorners, paintDisplayList, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "./assets.ts";
 import { useComposition, useEditor } from "./store.ts";
 

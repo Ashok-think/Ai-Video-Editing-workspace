@@ -3,8 +3,8 @@
  * the same deterministic alias scheme as the exporter, so the preview uses the
  * project's own font files, never system fonts.
  */
-import type { Project } from "@aivw/core";
-import { fontAlias, type PaintResources } from "@aivw/render";
+import type { Project } from "@layerstage/core";
+import { fontAlias, type PaintResources } from "@layerstage/render";
 import type { Backend } from "./backend.ts";
 
 const images = new Map<string, HTMLImageElement>();

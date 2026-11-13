@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
-import type { Patch, Project } from "@aivw/core";
+import type { Patch, Project } from "@layerstage/core";
 import { IPC, type ExportProgress, type ExportRequest, type WorkspaceBridge } from "../shared/api.ts";
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
@@ -19,4 +19,4 @@ const bridge: WorkspaceBridge = {
   onExportProgress: (listener: (progress: ExportProgress) => void) => subscribe(IPC.exportProgress, listener),
 };
 
-contextBridge.exposeInMainWorld("aivw", bridge);
+contextBridge.exposeInMainWorld("layerstage", bridge);

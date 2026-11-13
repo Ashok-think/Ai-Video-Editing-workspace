@@ -19,7 +19,7 @@
 import { z } from "zod";
 import { MAX_DURATION_TICKS } from "./time.ts";
 
-export const PROJECT_FORMAT = "aivw.project";
+export const PROJECT_FORMAT = "layerstage.project";
 export const SCHEMA_VERSION = 1;
 
 export const MAX_STAGE_SIZE = 8192;

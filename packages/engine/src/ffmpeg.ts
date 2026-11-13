@@ -18,7 +18,7 @@ export type FfmpegLicense = "LGPL-2.1-or-later" | "LGPL-3.0-or-later" | "GPL-2.0
 
 export interface FfmpegInfo {
   path: string;
-  source: "explicit" | "env:AIVW_FFMPEG" | "ffmpeg-static (dev dependency)" | "PATH";
+  source: "explicit" | "env:LAYERSTAGE_FFMPEG" | "ffmpeg-static (dev dependency)" | "PATH";
   version: string;
   configuration: string[];
   license: FfmpegLicense;
@@ -55,12 +55,12 @@ async function probe(path: string, source: FfmpegInfo["source"]): Promise<Ffmpeg
 
 let cached: Promise<FfmpegInfo> | undefined;
 
-/** Finds FFmpeg: explicit path, then AIVW_FFMPEG, then the ffmpeg-static dev dependency, then PATH. */
+/** Finds FFmpeg: explicit path, then LAYERSTAGE_FFMPEG, then the ffmpeg-static dev dependency, then PATH. */
 export function resolveFfmpeg(explicit?: string): Promise<FfmpegInfo> {
   if (explicit) return probe(explicit, "explicit");
   cached ??= (async () => {
     const candidates: [string, FfmpegInfo["source"]][] = [];
-    if (process.env.AIVW_FFMPEG) candidates.push([process.env.AIVW_FFMPEG, "env:AIVW_FFMPEG"]);
+    if (process.env.LAYERSTAGE_FFMPEG) candidates.push([process.env.LAYERSTAGE_FFMPEG, "env:LAYERSTAGE_FFMPEG"]);
     try {
       const require = createRequire(import.meta.url);
       const staticPath = require("ffmpeg-static") as string | null;
@@ -77,7 +77,7 @@ export function resolveFfmpeg(explicit?: string): Promise<FfmpegInfo> {
         errors.push(`${source}: ${(error as Error).message}`);
       }
     }
-    throw new FfmpegNotFoundError(`FFmpeg not found. Set AIVW_FFMPEG to an ffmpeg binary. Tried: ${errors.join("; ")}`);
+    throw new FfmpegNotFoundError(`FFmpeg not found. Set LAYERSTAGE_FFMPEG to an ffmpeg binary. Tried: ${errors.join("; ")}`);
   })();
   cached.catch(() => {
     cached = undefined;

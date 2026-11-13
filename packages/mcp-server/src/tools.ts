@@ -26,13 +26,13 @@ import {
   summarizeProject,
   usageOf,
   type PatchResult,
-} from "@aivw/core";
-import { LocalRenderer, ProjectStore, exportPng, exportVideo } from "@aivw/engine";
+} from "@layerstage/core";
+import { LocalRenderer, ProjectStore, exportPng, exportVideo } from "@layerstage/engine";
 
-export const SERVER_NAME = "aivw-video-director";
+export const SERVER_NAME = "layerstage";
 export const SERVER_VERSION = "0.1.0";
 
-export const INSTRUCTIONS = `You are editing one local editable media project (format aivw.project v1).
+export const INSTRUCTIONS = `You are editing one local editable media project (format layerstage.project v1).
 
 How the project works:
 - A project holds several compositions. "image" compositions are stills; "video" compositions have fps and a duration. Times are integer ticks (705,600,000 per second); use the seconds fields in summaries for reasoning.

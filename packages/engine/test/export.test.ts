@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { loadImage, Canvas } from "@napi-rs/canvas";
-import { secondsToTicks } from "@aivw/core";
+import { secondsToTicks } from "@layerstage/core";
 import { decodeVideoFrames, exportPng, exportVideo, licenseFromConfiguration, MissingMediaError, ProjectStore, resolveFfmpeg } from "../src/index.ts";
 import { tempProject } from "./helpers.ts";
 

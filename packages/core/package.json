@@ -1,5 +1,5 @@
 {
-  "name": "@aivw/core",
+  "name": "@layerstage/core",
   "version": "0.1.0",
   "private": true,
   "description": "Project format, validator, id-addressed patch engine and time model. Pure TypeScript, no I/O.",

@@ -3,21 +3,21 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { performance } from "node:perf_hooks";
-import { findComposition, secondsToTicks, summarizeProject } from "@aivw/core";
+import { findComposition, secondsToTicks, summarizeProject } from "@layerstage/core";
 import { decodeVideoFrames, exportPng, exportVideo, type ExportReport, type VideoFormat } from "./export.ts";
 import { resolveFfmpeg } from "./ffmpeg.ts";
 import { ProjectLoadError, ProjectStore } from "./store.ts";
 
-const HELP = `aivw: local editable media workspace CLI
+const HELP = `layerstage: local editable media workspace CLI
 
 Usage:
-  aivw validate <project-dir>
-  aivw info <project-dir>
-  aivw patch <project-dir> <patch.json>
-  aivw export <project-dir> --composition <id> [--format png|mp4|webm] [--time <seconds>] [--out <file-name>]
-  aivw verify <video-file>
-  aivw ffmpeg
-  aivw bench <project-dir> [--runs <n>]
+  layerstage validate <project-dir>
+  layerstage info <project-dir>
+  layerstage patch <project-dir> <patch.json>
+  layerstage export <project-dir> --composition <id> [--format png|mp4|webm] [--time <seconds>] [--out <file-name>]
+  layerstage verify <video-file>
+  layerstage ffmpeg
+  layerstage bench <project-dir> [--runs <n>]
 
 Exports are written to <project-dir>/exports/ with a .report.json next to each file.
 `;

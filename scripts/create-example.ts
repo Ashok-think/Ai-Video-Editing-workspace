@@ -10,8 +10,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Canvas } from "@napi-rs/canvas";
-import { parseProject, secondsToTicks, type Asset, type Project } from "@aivw/core";
-import { serializeProject } from "@aivw/engine";
+import { parseProject, secondsToTicks, type Asset, type Project } from "@layerstage/core";
+import { serializeProject } from "@layerstage/engine";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dir = path.join(root, "examples", "launch-kit");
@@ -61,7 +61,7 @@ async function main() {
   const logoSize = await drawLogo("logo-mark.png");
 
   const project: Project = {
-    format: "aivw.project",
+    format: "layerstage.project",
     schema_version: 1,
     project_id: "launch-kit",
     name: "Launch kit",

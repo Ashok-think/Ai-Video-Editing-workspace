@@ -77,7 +77,7 @@ describe("project store", () => {
     await expect(resolveInside(dir, "../x")).rejects.toBeInstanceOf(PathEscapeError);
     await expect(resolveInside(dir, path.resolve(os.tmpdir(), "x"))).rejects.toBeInstanceOf(PathEscapeError);
     // A directory symlink (a junction on Windows, which needs no admin rights) pointing outside the project.
-    const outside = await mkdtemp(path.join(os.tmpdir(), "aivw-outside-"));
+    const outside = await mkdtemp(path.join(os.tmpdir(), "layerstage-outside-"));
     await writeFile(path.join(outside, "secret.txt"), "secret");
     await mkdir(path.join(dir, "assets"), { recursive: true });
     await symlink(outside, path.join(dir, "assets", "escape"), "junction");
