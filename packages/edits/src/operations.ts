@@ -1,0 +1,268 @@
+/**
+ * Builders for common editor operations. Each returns patch ops for the core
+ * patch engine, so every action is atomic, validated and undoable.
+ */
+import {
+  findNode,
+  sampleAnimation,
+  secondsToTicks,
+  ticksPerFrame,
+  type Animation,
+  type Composition,
+  type Node,
+  type PatchOp,
+  type Project,
+  type TextNode,
+} from "@layerstage/core";
+
+export function uniqueId(project: Project, base: string): string {
+  const taken = new Set<string>();
+  project.compositions.forEach((c) => {
+    taken.add(c.composition_id);
+    c.nodes.forEach((n) => taken.add(n.node_id));
+  });
+  Object.keys(project.assets).forEach((a) => taken.add(a));
+  const clean = base.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 48) || "layer";
+  if (!taken.has(clean)) return clean;
+  for (let i = 2; ; i++) if (!taken.has(`${clean}-${i}`)) return `${clean}-${i}`;
+}
+
+const authored = { source: "authored" as const, actor: "editor" };
+
+function firstFontToken(project: Project, prefer: string[]): { token: string } | { asset_id: string } {
+  for (const name of prefer) if (project.tokens[name]?.type === "font") return { token: name };
+  const anyToken = Object.entries(project.tokens).find(([, t]) => t.type === "font");
+  if (anyToken) return { token: anyToken[0] };
+  const anyFont = Object.entries(project.assets).find(([, a]) => a.kind === "font");
+  if (!anyFont) throw new Error("This project has no font. Import a font first.");
+  return { asset_id: anyFont[0] };
+}
+
+function firstColor(project: Project, prefer: string[], fallback: string) {
+  for (const name of prefer) if (project.tokens[name]?.type === "color") return { token: name };
+  return fallback;
+}
+
+/** Timing for a new layer in a video composition: from the playhead, 3 s or to the end. */
+function newTiming(comp: Composition, tick: number) {
+  if (comp.kind !== "video") return undefined;
+  const tpf = ticksPerFrame(comp.fps);
+  const start = Math.min(Math.floor(tick / tpf) * tpf, comp.duration - tpf);
+  const duration = Math.min(secondsToTicks(3) - (secondsToTicks(3) % tpf), comp.duration - start);
+  return { start, duration };
+}
+
+export type TextPreset = "heading" | "subheading" | "body" | "caption";
+
+export function addText(project: Project, comp: Composition, preset: TextPreset, tick: number): { ops: PatchOp[]; id: string } {
+  const sizes: Record<TextPreset, number> = { heading: 140, subheading: 72, body: 44, caption: 32 };
+  const size = Math.round((sizes[preset] * comp.stage.width) / 1080);
+  const id = uniqueId(project, `${comp.composition_id}-${preset}`);
+  const width = Math.round(comp.stage.width * 0.8);
+  const height = Math.round(size * (preset === "heading" ? 2.1 : 1.6));
+  const node: TextNode = {
+    node_id: id,
+    name: preset[0]!.toUpperCase() + preset.slice(1),
+    type: "text",
+    transform: { x: Math.round((comp.stage.width - width) / 2), y: Math.round((comp.stage.height - height) / 2), width, height, rotation: 0, opacity: 1 },
+    text: { literal: preset === "heading" ? "Your headline" : preset === "subheading" ? "A short subheading" : preset === "body" ? "Body text that explains the idea." : "Caption" },
+    style: {
+      font: firstFontToken(project, preset === "heading" || preset === "subheading" ? ["font.heading"] : ["font.body"]),
+      size,
+      color: firstColor(project, ["brand.ink", "brand.paper"], "#111111"),
+      align: "center",
+      vertical_align: "middle",
+      line_height: preset === "heading" ? 0.95 : 1.2,
+      letter_spacing: 0,
+    },
+    provenance: authored,
+  };
+  const timing = newTiming(comp, tick);
+  if (timing) node.timing = timing;
+  return { ops: [{ op: "add_node", composition_id: comp.composition_id, node }], id };
+}
+
+export type ShapePreset = "rect" | "rounded" | "pill" | "line";
+
+export function addShape(project: Project, comp: Composition, preset: ShapePreset, tick: number): { ops: PatchOp[]; id: string } {
+  const w = comp.stage.width;
+  const size = Math.round(w * 0.4);
+  const dims = preset === "line" ? { width: Math.round(w * 0.6), height: Math.max(4, Math.round(w / 270)) } : preset === "pill" ? { width: size, height: Math.round(size / 3.5) } : { width: size, height: size };
+  const radius = preset === "rounded" ? Math.round(size / 8) : preset === "pill" ? dims.height / 2 : 0;
+  const id = uniqueId(project, `${comp.composition_id}-${preset === "line" ? "line" : "shape"}`);
+  const node: Node = {
+    node_id: id,
+    name: { rect: "Rectangle", rounded: "Rounded rectangle", pill: "Pill", line: "Line" }[preset],
+    type: "rect",
+    transform: { x: Math.round((comp.stage.width - dims.width) / 2), y: Math.round((comp.stage.height - dims.height) / 2), ...dims, rotation: 0, opacity: 1 },
+    fill: firstColor(project, ["brand.primary"], "#8b7bff"),
+    radius,
+    provenance: authored,
+  };
+  const timing = newTiming(comp, tick);
+  if (timing) node.timing = timing;
+  return { ops: [{ op: "add_node", composition_id: comp.composition_id, node }], id };
+}
+
+export function addImage(project: Project, comp: Composition, assetId: string, tick: number, at?: { x: number; y: number }): { ops: PatchOp[]; id: string } {
+  const asset = project.assets[assetId];
+  if (!asset || asset.kind !== "image") throw new Error(`"${assetId}" is not an image`);
+  const iw = asset.width ?? 512;
+  const ih = asset.height ?? 512;
+  const scale = Math.min(1, (comp.stage.width * 0.5) / iw, (comp.stage.height * 0.5) / ih);
+  const width = Math.round(iw * scale);
+  const height = Math.round(ih * scale);
+  const cx = at?.x ?? comp.stage.width / 2;
+  const cy = at?.y ?? comp.stage.height / 2;
+  const id = uniqueId(project, `${comp.composition_id}-${assetId}`);
+  const node: Node = {
+    node_id: id,
+    name: assetId.replace(/[-_]+/g, " "),
+    type: "image",
+    transform: { x: Math.round(cx - width / 2), y: Math.round(cy - height / 2), width, height, rotation: 0, opacity: 1 },
+    asset_id: assetId,
+    fit: "contain",
+    provenance: authored,
+  };
+  const timing = newTiming(comp, tick);
+  if (timing) node.timing = timing;
+  return { ops: [{ op: "add_node", composition_id: comp.composition_id, node }], id };
+}
+
+export function duplicateNode(project: Project, nodeId: string): { ops: PatchOp[]; id: string } | undefined {
+  const loc = findNode(project, nodeId);
+  if (!loc) return undefined;
+  const id = uniqueId(project, `${nodeId}-copy`);
+  const copy = JSON.parse(JSON.stringify(loc.node)) as Node;
+  copy.node_id = id;
+  copy.name = `${loc.node.name} copy`;
+  copy.transform = { ...copy.transform, x: copy.transform.x + 24, y: copy.transform.y + 24 };
+  delete copy.component_id;
+  copy.provenance = authored;
+  return { ops: [{ op: "add_node", composition_id: loc.composition.composition_id, node: copy, index: loc.nodeIndex + 1 }], id };
+}
+
+export function deleteNode(project: Project, nodeId: string): PatchOp[] {
+  return findNode(project, nodeId) ? [{ op: "remove_node", node_id: nodeId }] : [];
+}
+
+const MAX_KEYS = 200;
+
+/**
+ * Restricts an animation to the local range [from, to] and rebases it to 0,
+ * so the visible motion is unchanged frame for frame. Whole segments keep
+ * their keys and easing. A segment that the cut passes through cannot be
+ * expressed with the same easing over a shorter span, so it is sampled at
+ * every frame with linear keys (coarser if that would exceed the key limit).
+ */
+function cutAnimation(animation: Animation, from: number, to: number, tpf: number): Animation {
+  const keys = animation.keys;
+  const out = new Map<number, { at: number; value: number; easing: Animation["keys"][number]["easing"] }>();
+  const put = (at: number, easing: Animation["keys"][number]["easing"]) => out.set(at, { at: at - from, value: sampleAnimation(animation, at), easing });
+  const segmentOf = (t: number) => keys.findIndex((k, i) => i < keys.length - 1 && k.at < t && t < keys[i + 1]!.at);
+  const partial = new Set([segmentOf(from), segmentOf(to)].filter((i) => i >= 0));
+
+  put(from, "linear");
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i]!;
+    if (k.at > from && k.at < to) out.set(k.at, { at: k.at - from, value: k.value, easing: partial.has(i) ? "linear" : k.easing });
+  }
+  for (const i of partial) {
+    const a = Math.max(from, keys[i]!.at);
+    const b = Math.min(to, keys[i + 1]!.at);
+    // Up to half the key budget per cut segment: one key per frame for normal fades.
+    const step = Math.max(tpf, Math.ceil((b - a) / tpf / (MAX_KEYS / 2 - 2)) * tpf);
+    for (let t = a + step; t < b; t += step) if (!out.has(t)) put(t, "linear");
+  }
+  put(to, "linear");
+
+  // Easing of the first key: if `from` sits on an original key, keep that key's easing.
+  const exact = keys.find((k) => k.at === from);
+  const first = out.get(from)!;
+  if (exact) first.easing = exact.easing;
+  else if (segmentOf(from) < 0) first.easing = (keys.find((k) => k.at > from) ? "linear" : "hold") as typeof first.easing;
+
+  const sorted = [...out.values()].sort((x, y) => x.at - y.at);
+  return { property: animation.property, keys: sorted.length > MAX_KEYS ? [sorted[0]!, sorted[sorted.length - 1]!] : sorted };
+}
+
+/** Splits a video layer at the playhead into two layers. */
+export function splitNode(project: Project, nodeId: string, tick: number): { ops: PatchOp[]; id: string } | undefined {
+  const loc = findNode(project, nodeId);
+  if (!loc || loc.composition.kind !== "video") return undefined;
+  const comp = loc.composition;
+  const node = loc.node;
+  const start = node.timing?.start ?? 0;
+  const duration = node.timing?.duration ?? comp.duration;
+  const at = Math.round(tick / ticksPerFrame(comp.fps)) * ticksPerFrame(comp.fps);
+  if (at <= start || at >= start + duration) return undefined;
+  const firstLen = at - start;
+  const secondLen = start + duration - at;
+  const id = uniqueId(project, `${nodeId}-b`);
+  const second = JSON.parse(JSON.stringify(node)) as Node;
+  second.node_id = id;
+  second.name = `${node.name} (2)`;
+  second.timing = { start: at, duration: secondLen };
+  delete second.component_id;
+  const tpf = ticksPerFrame(comp.fps);
+  if (node.animations?.length) second.animations = node.animations.map((a) => cutAnimation(a, firstLen, duration, tpf));
+  return {
+    id,
+    ops: [
+      { op: "update_node", node_id: nodeId, set: { timing: { start, duration: firstLen } } },
+      { op: "set_animations", node_id: nodeId, animations: (node.animations ?? []).map((a) => cutAnimation(a, 0, firstLen, tpf)) },
+      { op: "add_node", composition_id: comp.composition_id, node: second, index: loc.nodeIndex + 1 },
+    ],
+  };
+}
+
+export type AnimationPreset = "fade-in" | "fade-out" | "slide-up" | "pop" | "none";
+
+export function animationPreset(comp: Composition, node: Node, preset: AnimationPreset): PatchOp[] {
+  if (comp.kind !== "video") return [];
+  const tpf = ticksPerFrame(comp.fps);
+  const duration = node.timing?.duration ?? comp.duration;
+  const len = Math.min(Math.round(secondsToTicks(0.5) / tpf) * tpf, duration);
+  const others = (node.animations ?? []).filter((a) => {
+    if (preset === "none") return false;
+    if (preset === "fade-in" || preset === "fade-out") return a.property !== "opacity";
+    if (preset === "slide-up") return a.property !== "y" && a.property !== "opacity";
+    return a.property !== "scale" && a.property !== "opacity";
+  });
+  const extra: Animation[] = [];
+  if (preset === "fade-in") extra.push({ property: "opacity", keys: [{ at: 0, value: 0, easing: "ease-out" }, { at: len, value: 1, easing: "linear" }] });
+  if (preset === "fade-out" && duration - len < duration) {
+    extra.push({ property: "opacity", keys: [{ at: duration - len, value: 1, easing: "ease-in" }, { at: duration, value: 0, easing: "linear" }] });
+  }
+  if (preset === "slide-up") {
+    extra.push({ property: "y", keys: [{ at: 0, value: node.transform.y + Math.round(comp.stage.height * 0.05), easing: "ease-out" }, { at: len, value: node.transform.y, easing: "linear" }] });
+    extra.push({ property: "opacity", keys: [{ at: 0, value: 0, easing: "ease-out" }, { at: len, value: 1, easing: "linear" }] });
+  }
+  if (preset === "pop") {
+    extra.push({ property: "scale", keys: [{ at: 0, value: 0.6, easing: "ease-out" }, { at: len, value: 1, easing: "linear" }] });
+    extra.push({ property: "opacity", keys: [{ at: 0, value: 0, easing: "ease-out" }, { at: Math.max(tpf, Math.round(len / 2 / tpf) * tpf), value: 1, easing: "linear" }] });
+  }
+  return [{ op: "set_animations", node_id: node.node_id, animations: [...others, ...extra].filter((a) => a.keys.length >= 2) }];
+}
+
+export interface FormatPreset {
+  label: string;
+  width: number;
+  height: number;
+}
+
+export const FORMAT_PRESETS: FormatPreset[] = [
+  { label: "Story / Reel 9:16", width: 1080, height: 1920 },
+  { label: "Portrait 4:5", width: 1080, height: 1350 },
+  { label: "Square 1:1", width: 1080, height: 1080 },
+  { label: "Landscape 16:9", width: 1920, height: 1080 },
+];
+
+export function addComposition(project: Project, kind: "image" | "video", preset: FormatPreset): { ops: PatchOp[]; id: string } {
+  const id = uniqueId(project, `${kind === "video" ? "video" : "still"}-${preset.width}x${preset.height}`);
+  const background = project.tokens["brand.paper"]?.type === "color" ? { token: "brand.paper" } : "#ffffff";
+  const base = { composition_id: id, name: `${preset.label.split(" ")[0]} ${kind === "video" ? "video" : "still"}`, stage: { width: preset.width, height: preset.height, background }, nodes: [] };
+  const composition: Composition =
+    kind === "video" ? { ...base, kind: "video", fps: { num: 30, den: 1 }, duration: secondsToTicks(6) } : { ...base, kind: "image" };
+  return { ops: [{ op: "add_composition", composition }], id };
+}
