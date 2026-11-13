@@ -19,7 +19,17 @@ Not legal advice. This records facts measured in this repository and the decisio
 | H.264 encoder | libx264 (GPL) |
 | VP9 encoder | libvpx-vp9 (BSD) inside the same GPL build |
 
-So the H.264 path that is tested here is **libx264 in a GPL build**. That is fine for local development and for users who supply their own FFmpeg. It is **not** cleared for bundling inside a closed-source installer.
+The same dependency installs a **different binary on each OS**. In CI on 2026-11-13 the licence check reported:
+
+| OS (GitHub Actions runner) | Binary source per ffmpeg-static | Derived licence |
+|---|---|---|
+| Linux x64 | johnvansickle.com static build | GPL-3.0-or-later |
+| Windows x64 | gyan.dev / BtbN build | GPL (export test passed with libx264) |
+| macOS | evermeet.cx / osxexperts.net build | **non-free** (`--enable-nonfree`): must not be redistributed at all |
+
+This is exactly why the licence is read from each binary's configure flags at export time rather than assumed.
+
+So the H.264 path that is tested here is **libx264 in a GPL or non-free build**. That is fine for local development and for users who supply their own FFmpeg. It is **not** cleared for bundling inside a closed-source installer.
 
 ## Options for a distributable build (to decide before any release)
 

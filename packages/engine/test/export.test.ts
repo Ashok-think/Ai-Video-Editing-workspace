@@ -76,7 +76,10 @@ describe("video export", () => {
     await exportVideo(dir, store.project, "reel", b, { format: "mp4" });
     expect(report.frames).toBe(240);
     expect(report.encoder).toBe("libx264");
-    expect(report.licensing_note).toMatch(/GPL|LGPL/);
+    // Every export states the licence of the exact FFmpeg build. The ffmpeg-static
+    // macOS build is configured with --enable-nonfree, so "non-free" is a valid result.
+    expect(report.licensing_note).toMatch(/GPL|LGPL|non-free/);
+    expect(report.ffmpeg?.configuration.length).toBeGreaterThan(0);
     const da = await decodeVideoFrames(a);
     const db = await decodeVideoFrames(b);
     expect(da.frames).toBe(240);

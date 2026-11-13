@@ -17,9 +17,13 @@ const service = new ProjectService(
   (progress) => mainWindow?.webContents.send(IPC.exportProgress, progress),
 );
 
-/** In development the example lives in the repository; packaged builds ship it as an extra resource. */
+/**
+ * In development the example lives in the repository; packaged builds ship it
+ * as an extra resource. Resolved from this file (apps/desktop/out/main/index.js),
+ * not from app.getAppPath(), which depends on how Electron was launched.
+ */
 function exampleSource(): string {
-  return app.isPackaged ? path.join(process.resourcesPath, "examples", "launch-kit") : path.resolve(app.getAppPath(), "../../examples/launch-kit");
+  return app.isPackaged ? path.join(process.resourcesPath, "examples", "launch-kit") : path.resolve(import.meta.dirname, "../../../../examples/launch-kit");
 }
 
 /** Only our own window may call the bridge. */
