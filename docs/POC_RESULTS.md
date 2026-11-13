@@ -17,16 +17,26 @@ Measured 2026-11-13. Everything below was run, not estimated, unless marked othe
 | Export a tested H.264 MP4, or label the alternative | **Pass with caveat** | H.264 via libx264 in a GPL dev build; VP9 WebM also works. Distribution path still open (see `specs/ENCODING_AND_LICENSING.md`) |
 | Security tests pass | **Pass for what exists** | Path escape, symlink escape, code smuggling and asset tampering tests pass. Electron window hardening reviewed, not executed |
 
+## Update 2026-11-13: professional workspace, agents, generated video
+
+- The workspace was rebuilt as a full editor: a left rail with Media, Text, Shapes, Brand and Scenes; a viewer with handles, snapping guides and inline text editing; a sectioned inspector with keyframes; a multi-track timeline with split, trim, snapping and zoom; and an agent chat panel.
+- **Agents:** the chat panel drives the person's own agent over ACP with the bundled MCP server. This is verified with a scripted ACP agent in unit tests and in the Electron smoke test. Real Claude Code, Codex, Gemini CLI and Copilot have not been run here.
+- **Generated video:** `storyboard_create` builds an editable video as native layers. `pnpm demo:agent` measured the full flow on the same server: generate, then preview 5 scenes, then edit one layer, then export 270 frames (9 s, 1080×1920) with libx264 in 2.0 s.
+- **Bug found by the new tests and fixed:** splitting a clip during a fade re-eased the cut curve. The cut segment is now sampled per frame, and a test checks that every frame is identical before and after a split.
+
 ## Test counts
 
 | Suite | Tests | Command |
 |---|---|---|
-| core | 40 | `pnpm --filter @layerstage/core test` |
+| core | 42 | `pnpm --filter @layerstage/core test` |
+| edits (operations, storyboard) | 10 | `pnpm --filter @layerstage/edits test` |
+| agents (ACP session with a real ACP process) | 4 | `pnpm --filter @layerstage/agents test` |
 | render | 4 | `pnpm --filter @layerstage/render test` |
 | engine (store, export) | 16 | `pnpm --filter @layerstage/engine test` |
 | desktop store | 6 | `pnpm --filter @layerstage/desktop test` |
-| mcp-server | 7 | `pnpm --filter @layerstage/mcp-server test` |
-| editor UI end to end (Playwright, Chromium) | 10 | `pnpm test:e2e` |
+| mcp-server | 8 | `pnpm --filter @layerstage/mcp-server test` |
+| editor UI end to end (Playwright, Chromium) | 17 | `pnpm test:e2e` |
+| Electron app smoke (real app, CI) | 6 | `pnpm --filter @layerstage/desktop test:electron` |
 
 ## Performance (CLI export, `pnpm bench`, 3 runs each)
 

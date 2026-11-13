@@ -1,5 +1,7 @@
 # Connect an agent to a project (stdio MCP)
 
+This page covers running LayerStage's tools inside your agent. To run your agent inside LayerStage's chat panel instead, see [AGENTS.md](AGENTS.md).
+
 Build once:
 
 ```bash
@@ -71,10 +73,12 @@ args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/
 | `variable_set` | Change shared copy, for example `headline`; every composition updates |
 | `token_set` | Change a brand colour (`#rrggbb`) or font token (font `asset_id`) |
 | `project_apply_patch` | Any atomic, revision-checked patch; returns `inverse_patch` for undo |
+| `storyboard_create` | Generate a new editable video from a title, up to 5 points and a call to action, using the brand kit |
+| `composition_create` | Add an empty still or video composition (9:16, 4:5, 1:1 or 16:9) |
 | `project_validate` | Validate the project and check asset hashes |
 | `render_preview` | PNG of one frame (≤ 720 px wide) returned to the agent |
 | `export_composition` | Local PNG, MP4 (H.264) or WebM (VP9) into `exports/` |
 
-Try it: ask the agent to "change the headline to *Launch day* and make brand.primary #2255ff, then show me a preview of the reel at 6 seconds". If the desktop app has the same folder open, the change appears in the editor within a moment.
+Try it: ask the agent to "change the headline to *Launch day* and make brand.primary #2255ff, then show me a preview of the reel at 6 seconds", or "make a 9 second teaser video for our beta launch". If the desktop app has the same folder open, the change appears in the editor within a moment.
 
 Install the agent skill from `skills/layerstage/SKILL.md` where your agent supports skills, so it knows the project contract.

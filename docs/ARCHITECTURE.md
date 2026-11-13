@@ -43,7 +43,9 @@ The **project folder is the source of truth**. Everything else (the desktop edit
 | `@layerstage/core` | anywhere | Schema (Zod), semantic validation, `applyPatch` (atomic, inverse, diff), `evaluateComposition` (display list at a tick), `computeEditability`, tick timebase |
 | `@layerstage/render` | browser and Node | `paintDisplayList`, text layout, image fit, hit testing |
 | `@layerstage/engine` | Node | `ProjectStore` (lock, atomic write, path confinement, content-addressed asset import), `LocalRenderer` (Skia), `exportPng`, `exportVideo`, FFmpeg discovery and licence report, CLI |
-| `@layerstage/mcp-server` | Node | MCP tools over stdio, scoped to one folder |
+| `@layerstage/edits` | anywhere | Editing operations (add, duplicate, split with exact animation cuts, presets, new compositions) and the storyboard generator, shared by the UI and the MCP server |
+| `@layerstage/mcp-server` | Node | MCP tools over stdio, scoped to one folder; also bundled into the desktop app for its own agents |
+| `@layerstage/agents` | Node | ACP client: starts Claude Code, Codex, Gemini CLI or Copilot with the MCP server attached, streams steps and replies, refuses direct file writes |
 | `@layerstage/desktop` | Electron | Main (project service, watcher, protocol, IPC), preload (bridge), renderer (editor UI), export worker |
 
 ## Data model in one paragraph
@@ -65,6 +67,18 @@ A project has `compositions[]`, each with `kind` (`image` or `video`), its own s
 ## Process and security model
 
 See [specs/SECURITY.md](specs/SECURITY.md). In short: the renderer is sandboxed with no Node access, assets are served only from the open project's `assets/` folder, exports run in a separate utility process, the MCP server accepts no file paths, and the project format contains no executable code.
+
+## Agent flow (chat panel)
+
+```
+ chat panel ──IPC──▶ main: AgentService ──ACP (stdio)──▶ person's agent (Claude Code / Codex / …)
+                                                             │ MCP (stdio), started by the agent
+                                                             ▼
+                                         bundled layerstage MCP server ──▶ ProjectStore ──▶ project.json
+ editor ◀── folder watcher ◀──────────────────────────────────────────────────────────────┘
+```
+
+Details and permissions: [AGENTS.md](AGENTS.md).
 
 ## What is intentionally missing
 
