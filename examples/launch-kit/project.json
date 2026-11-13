@@ -1,0 +1,587 @@
+{
+  "format": "aivw.project",
+  "schema_version": 1,
+  "project_id": "launch-kit",
+  "name": "Launch kit",
+  "revision": 0,
+  "assets": {
+    "font-anton": {
+      "kind": "font",
+      "path": "assets/Anton-Regular.ttf",
+      "mime": "font/ttf",
+      "sha256": "a4ba3a92350ebb031da0cb47630ac49eb265082ca1bc0450442f4a83ab947cab",
+      "bytes": 170812,
+      "family": "Anton",
+      "license": {
+        "name": "SIL Open Font License 1.1",
+        "notice_path": "assets/Anton-OFL.txt",
+        "source_url": "https://github.com/google/fonts/tree/main/ofl/anton"
+      }
+    },
+    "font-archivo-black": {
+      "kind": "font",
+      "path": "assets/ArchivoBlack-Regular.ttf",
+      "mime": "font/ttf",
+      "sha256": "dd9a89a019b4849f66ab75455fe7bdf931311042cbb0f0f97acc061539703180",
+      "bytes": 90988,
+      "family": "Archivo Black",
+      "license": {
+        "name": "SIL Open Font License 1.1",
+        "notice_path": "assets/ArchivoBlack-OFL.txt",
+        "source_url": "https://github.com/google/fonts/tree/main/ofl/archivoblack"
+      }
+    },
+    "font-inter": {
+      "kind": "font",
+      "path": "assets/Inter-Variable.ttf",
+      "mime": "font/ttf",
+      "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+      "bytes": 876576,
+      "family": "Inter",
+      "license": {
+        "name": "SIL Open Font License 1.1",
+        "notice_path": "assets/Inter-OFL.txt",
+        "source_url": "https://github.com/google/fonts/tree/main/ofl/inter"
+      }
+    },
+    "logo-mark": {
+      "kind": "image",
+      "path": "assets/logo-mark.png",
+      "mime": "image/png",
+      "sha256": "1e0411e8a95cc5f49d5ef37950148adfd40fc15ccf8d39ab292d2d2e7f613a84",
+      "bytes": 13341,
+      "width": 512,
+      "height": 512,
+      "license": {
+        "name": "Generated for this repository by scripts/create-example.ts"
+      }
+    }
+  },
+  "tokens": {
+    "brand.primary": {
+      "type": "color",
+      "value": "#ff5a36"
+    },
+    "brand.ink": {
+      "type": "color",
+      "value": "#111111"
+    },
+    "brand.paper": {
+      "type": "color",
+      "value": "#f6f1e7"
+    },
+    "font.heading": {
+      "type": "font",
+      "asset_id": "font-anton"
+    },
+    "font.body": {
+      "type": "font",
+      "asset_id": "font-inter"
+    }
+  },
+  "variables": {
+    "headline": {
+      "type": "text",
+      "value": "Edit every layer",
+      "description": "Main headline, shared by the poster and the reel"
+    },
+    "subhead": {
+      "type": "text",
+      "value": "One project for your images and your video."
+    },
+    "cta": {
+      "type": "text",
+      "value": "Try the beta"
+    }
+  },
+  "compositions": [
+    {
+      "composition_id": "poster",
+      "name": "Poster 4:5",
+      "stage": {
+        "width": 1080,
+        "height": 1350,
+        "background": {
+          "token": "brand.paper"
+        }
+      },
+      "nodes": [
+        {
+          "node_id": "poster-band",
+          "name": "Brand band",
+          "transform": {
+            "x": 0,
+            "y": 0,
+            "width": 1080,
+            "height": 520,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "rect",
+          "fill": {
+            "token": "brand.primary"
+          },
+          "radius": 0
+        },
+        {
+          "node_id": "poster-logo",
+          "name": "Logo",
+          "transform": {
+            "x": 80,
+            "y": 80,
+            "width": 150,
+            "height": 150,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "component_id": "logo-mark",
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "image",
+          "asset_id": "logo-mark",
+          "fit": "contain"
+        },
+        {
+          "node_id": "poster-headline",
+          "name": "Headline",
+          "transform": {
+            "x": 80,
+            "y": 560,
+            "width": 920,
+            "height": 400,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "text",
+          "text": {
+            "variable": "headline"
+          },
+          "style": {
+            "font": {
+              "token": "font.heading"
+            },
+            "size": 168,
+            "color": {
+              "token": "brand.ink"
+            },
+            "align": "left",
+            "vertical_align": "top",
+            "line_height": 0.95,
+            "letter_spacing": 0
+          }
+        },
+        {
+          "node_id": "poster-subhead",
+          "name": "Subhead",
+          "transform": {
+            "x": 80,
+            "y": 980,
+            "width": 900,
+            "height": 130,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "text",
+          "text": {
+            "variable": "subhead"
+          },
+          "style": {
+            "font": {
+              "token": "font.body"
+            },
+            "size": 44,
+            "color": {
+              "token": "brand.ink"
+            },
+            "align": "left",
+            "vertical_align": "top",
+            "line_height": 1.25,
+            "letter_spacing": 0
+          }
+        },
+        {
+          "node_id": "poster-cta-bg",
+          "name": "CTA button",
+          "transform": {
+            "x": 80,
+            "y": 1160,
+            "width": 440,
+            "height": 110,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "rect",
+          "fill": {
+            "token": "brand.ink"
+          },
+          "radius": 55
+        },
+        {
+          "node_id": "poster-cta",
+          "name": "CTA label",
+          "transform": {
+            "x": 80,
+            "y": 1160,
+            "width": 440,
+            "height": 110,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "text",
+          "text": {
+            "variable": "cta"
+          },
+          "style": {
+            "font": {
+              "token": "font.heading"
+            },
+            "size": 54,
+            "color": {
+              "token": "brand.paper"
+            },
+            "align": "center",
+            "vertical_align": "middle",
+            "line_height": 1,
+            "letter_spacing": 1
+          }
+        }
+      ],
+      "kind": "image"
+    },
+    {
+      "composition_id": "reel",
+      "name": "Reel 9:16",
+      "stage": {
+        "width": 1080,
+        "height": 1920,
+        "background": {
+          "token": "brand.ink"
+        }
+      },
+      "nodes": [
+        {
+          "node_id": "reel-accent",
+          "name": "Accent block",
+          "transform": {
+            "x": 0,
+            "y": 1260,
+            "width": 1080,
+            "height": 660,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "animations": [
+            {
+              "property": "y",
+              "keys": [
+                {
+                  "at": 0,
+                  "value": 1920,
+                  "easing": "ease-out"
+                },
+                {
+                  "at": 423360000,
+                  "value": 1260,
+                  "easing": "linear"
+                }
+              ]
+            }
+          ],
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "rect",
+          "fill": {
+            "token": "brand.primary"
+          },
+          "radius": 0
+        },
+        {
+          "node_id": "reel-logo",
+          "name": "Logo",
+          "transform": {
+            "x": 440,
+            "y": 220,
+            "width": 200,
+            "height": 200,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "animations": [
+            {
+              "property": "opacity",
+              "keys": [
+                {
+                  "at": 0,
+                  "value": 0,
+                  "easing": "ease-out"
+                },
+                {
+                  "at": 352800000,
+                  "value": 1,
+                  "easing": "linear"
+                }
+              ]
+            }
+          ],
+          "component_id": "logo-mark",
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "image",
+          "asset_id": "logo-mark",
+          "fit": "contain"
+        },
+        {
+          "node_id": "reel-headline",
+          "name": "Headline",
+          "transform": {
+            "x": 80,
+            "y": 520,
+            "width": 920,
+            "height": 560,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "timing": {
+            "start": 352800000,
+            "duration": 5292000000
+          },
+          "animations": [
+            {
+              "property": "opacity",
+              "keys": [
+                {
+                  "at": 0,
+                  "value": 0,
+                  "easing": "ease-out"
+                },
+                {
+                  "at": 352800000,
+                  "value": 1,
+                  "easing": "linear"
+                }
+              ]
+            },
+            {
+              "property": "y",
+              "keys": [
+                {
+                  "at": 0,
+                  "value": 600,
+                  "easing": "ease-out"
+                },
+                {
+                  "at": 423360000,
+                  "value": 520,
+                  "easing": "linear"
+                }
+              ]
+            }
+          ],
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "text",
+          "text": {
+            "variable": "headline"
+          },
+          "style": {
+            "font": {
+              "token": "font.heading"
+            },
+            "size": 190,
+            "color": {
+              "token": "brand.paper"
+            },
+            "align": "center",
+            "vertical_align": "middle",
+            "line_height": 0.95,
+            "letter_spacing": 0
+          }
+        },
+        {
+          "node_id": "reel-subhead",
+          "name": "Subhead",
+          "transform": {
+            "x": 120,
+            "y": 1090,
+            "width": 840,
+            "height": 150,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "timing": {
+            "start": 1058400000,
+            "duration": 4586400000
+          },
+          "animations": [
+            {
+              "property": "opacity",
+              "keys": [
+                {
+                  "at": 0,
+                  "value": 0,
+                  "easing": "ease-out"
+                },
+                {
+                  "at": 282240000,
+                  "value": 1,
+                  "easing": "linear"
+                }
+              ]
+            }
+          ],
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "text",
+          "text": {
+            "variable": "subhead"
+          },
+          "style": {
+            "font": {
+              "token": "font.body"
+            },
+            "size": 48,
+            "color": {
+              "token": "brand.paper"
+            },
+            "align": "center",
+            "vertical_align": "top",
+            "line_height": 1.25,
+            "letter_spacing": 0
+          }
+        },
+        {
+          "node_id": "reel-cta-bg",
+          "name": "CTA button",
+          "transform": {
+            "x": 290,
+            "y": 1540,
+            "width": 500,
+            "height": 130,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "timing": {
+            "start": 3175200000,
+            "duration": 2469600000
+          },
+          "animations": [
+            {
+              "property": "scale",
+              "keys": [
+                {
+                  "at": 0,
+                  "value": 0.6,
+                  "easing": "ease-out"
+                },
+                {
+                  "at": 282240000,
+                  "value": 1,
+                  "easing": "linear"
+                }
+              ]
+            }
+          ],
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "rect",
+          "fill": {
+            "token": "brand.ink"
+          },
+          "radius": 65
+        },
+        {
+          "node_id": "reel-cta",
+          "name": "CTA label",
+          "transform": {
+            "x": 290,
+            "y": 1540,
+            "width": 500,
+            "height": 130,
+            "rotation": 0,
+            "opacity": 1
+          },
+          "timing": {
+            "start": 3175200000,
+            "duration": 2469600000
+          },
+          "animations": [
+            {
+              "property": "scale",
+              "keys": [
+                {
+                  "at": 0,
+                  "value": 0.6,
+                  "easing": "ease-out"
+                },
+                {
+                  "at": 282240000,
+                  "value": 1,
+                  "easing": "linear"
+                }
+              ]
+            }
+          ],
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "type": "text",
+          "text": {
+            "variable": "cta"
+          },
+          "style": {
+            "font": {
+              "token": "font.heading"
+            },
+            "size": 62,
+            "color": {
+              "token": "brand.paper"
+            },
+            "align": "center",
+            "vertical_align": "middle",
+            "line_height": 1,
+            "letter_spacing": 1
+          }
+        }
+      ],
+      "kind": "video",
+      "fps": {
+        "num": 30,
+        "den": 1
+      },
+      "duration": 5644800000
+    }
+  ]
+}
