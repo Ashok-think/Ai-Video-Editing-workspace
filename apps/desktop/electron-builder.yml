@@ -1,0 +1,66 @@
+# Installers for Windows, macOS and Linux. Build on the target OS:
+#   pnpm --filter @layerstage/desktop dist
+# Output goes to apps/desktop/release/.
+appId: dev.layerstage.app
+productName: LayerStage
+copyright: Copyright © 2026 LayerStage contributors
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - out/main/**
+  - out/preload/**
+  - out/renderer/**
+  - package.json
+
+# The Skia native binding must live outside the asar archive.
+asarUnpack:
+  - "**/*.node"
+
+extraResources:
+  - from: ../../examples/launch-kit
+    to: examples/launch-kit
+    filter:
+      - "**/*"
+      - "!exports/**"
+      - "!project.lock"
+  - from: ../../THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+
+# FFmpeg is NOT bundled (licensing, see docs/specs/ENCODING_AND_LICENSING.md).
+# PNG export always works. Video export uses LAYERSTAGE_FFMPEG or ffmpeg on PATH.
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: LayerStage-${version}-windows-${arch}-setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+mac:
+  category: public.app-category.video
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  artifactName: LayerStage-${version}-macos-${arch}.${ext}
+  # Unsigned preview builds. macOS will ask the user to allow the app the first time.
+  identity: null
+
+linux:
+  executableName: layerstage
+  category: AudioVideo
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  artifactName: LayerStage-${version}-linux-${arch}.${ext}
+  maintainer: LayerStage contributors
+
+publish: null

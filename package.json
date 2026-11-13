@@ -1,0 +1,33 @@
+{
+  "name": "layerstage",
+  "private": true,
+  "description": "Local-first editable image and video workspace: thin proof of concept.",
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "pnpm -r run build",
+    "typecheck": "pnpm -r run typecheck && tsc -p tsconfig.scripts.json",
+    "test": "pnpm -r --workspace-concurrency=1 run test",
+    "test:e2e": "pnpm --filter @layerstage/desktop run test:e2e",
+    "dev": "pnpm --filter @layerstage/desktop run dev",
+    "dev:web": "pnpm --filter @layerstage/desktop run dev:web",
+    "example": "tsx scripts/create-example.ts",
+    "layerstage": "node packages/engine/dist/cli.js",
+    "mcp": "node packages/mcp-server/dist/server.js",
+    "bench": "node packages/engine/dist/cli.js bench examples/launch-kit",
+    "icon": "tsx scripts/create-icon.ts",
+    "dist": "pnpm --filter @layerstage/desktop run dist",
+    "preview": "pnpm --filter @layerstage/desktop exec vite build --config vite.web.config.ts && node scripts/serve-preview.mjs"
+  },
+  "devDependencies": {
+    "@layerstage/core": "workspace:*",
+    "@layerstage/engine": "workspace:*",
+    "@napi-rs/canvas": "1.1.1",
+    "@types/node": "26.6.6",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}

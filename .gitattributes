@@ -1,0 +1,11 @@
+# Keep text files LF everywhere so project.json and docs are identical on every OS.
+* text=auto eol=lf
+
+# Asset files are hashed (sha256) in project.json: never convert them.
+*.ttf binary
+*.otf binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.mp4 binary
+*.webm binary

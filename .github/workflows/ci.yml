@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
+
+      - name: Unit and integration tests
+        run: pnpm test
+
+      - name: Install Playwright Chromium
+        working-directory: apps/desktop
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Editor UI end-to-end tests
+        run: pnpm test:e2e
+
+      - name: Electron app smoke test (Linux, virtual display)
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        run: xvfb-run --auto-servernum pnpm test:electron
+
+      - name: Electron app smoke test (Windows, macOS)
+        if: runner.os != 'Linux'
+        working-directory: apps/desktop
+        run: pnpm test:electron
+
+      - name: Benchmark
+        run: pnpm bench
+
+      - name: Upload benchmark and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.os }}
+          path: |
+            bench-results/
+            examples/launch-kit/exports/*.report.json
+            apps/desktop/test-results/
+          if-no-files-found: ignore

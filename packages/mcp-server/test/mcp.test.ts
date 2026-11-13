@@ -1,0 +1,153 @@
+import { cp, mkdtemp, readFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const serverJs = path.resolve(here, "../dist/server.js");
+const exampleDir = path.resolve(here, "../../../examples/launch-kit");
+
+async function tempProject() {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "layerstage-mcp-"));
+  await cp(exampleDir, dir, { recursive: true, filter: (src) => !src.includes(`${path.sep}exports`) });
+  return dir;
+}
+
+const clients: Client[] = [];
+afterEach(async () => {
+  await Promise.all(clients.splice(0).map((c) => c.close()));
+});
+
+async function connect(dir: string, mode: "legacy" | "auto" = "legacy") {
+  const client = new Client({ name: "layerstage-test", version: "0.0.0" }, mode === "auto" ? { versionNegotiation: { mode: "auto" } } : {});
+  const transport = new StdioClientTransport({ command: process.execPath, args: [serverJs, "--project", dir], stderr: "pipe" });
+  await client.connect(transport);
+  clients.push(client);
+  return client;
+}
+
+function data(result: unknown): any {
+  const content = (result as { content: { type: string; text?: string }[] }).content;
+  return JSON.parse(content.find((c) => c.type === "text")!.text!);
+}
+
+async function readProject(dir: string) {
+  return JSON.parse(await readFile(path.join(dir, "project.json"), "utf8"));
+}
+
+describe("Video Director MCP over stdio", () => {
+  it("lists the tool catalogue", async () => {
+    const client = await connect(await tempProject());
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "export_composition",
+      "node_get",
+      "project_apply_patch",
+      "project_summary",
+      "project_validate",
+      "render_preview",
+      "token_set",
+      "variable_set",
+    ]);
+  });
+
+  it("serves both a 2025-era client and a 2026-07-28 client (C8)", async () => {
+    const dir = await tempProject();
+    const legacy = await connect(dir, "legacy");
+    const modern = await connect(dir, "auto");
+    expect(legacy.getProtocolEra()).toBe("legacy");
+    expect(modern.getProtocolEra()).toBe("modern");
+    expect(modern.getNegotiatedProtocolVersion()).toBe("2026-07-28");
+    for (const client of [legacy, modern]) {
+      expect(data(await client.callTool({ name: "project_summary", arguments: {} })).revision).toBe(0);
+    }
+  }, 30000);
+
+  it("changes the headline and brand colour in both compositions (audit section 5)", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+
+    const headline = data(await client.callTool({ name: "variable_set", arguments: { name: "headline", value: "Ship it today" } }));
+    expect(headline.ok).toBe(true);
+    expect(headline.used_in).toEqual(["poster", "reel"]);
+    expect(headline.diff.affected_compositions).toEqual(["poster", "reel"]);
+
+    const color = data(await client.callTool({ name: "token_set", arguments: { name: "brand.primary", value: "#22aa66" } }));
+    expect(color.ok).toBe(true);
+    expect(color.revision).toBe(2);
+
+    const onDisk = await readProject(dir);
+    expect(onDisk.revision).toBe(2);
+    expect(onDisk.variables.headline.value).toBe("Ship it today");
+    expect(onDisk.tokens["brand.primary"].value).toBe("#22aa66");
+
+    const summary = data(await client.callTool({ name: "project_summary", arguments: {} }));
+    const texts = summary.compositions.flatMap((c: any) => c.nodes.filter((n: any) => n.bound_variable === "headline").map((n: any) => [c.composition_id, n.text]));
+    expect(texts).toEqual([
+      ["poster", "Ship it today"],
+      ["reel", "Ship it today"],
+    ]);
+  }, 30000);
+
+  it("returns structured errors for stale or invalid patches and changes nothing", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    const stale = await client.callTool({
+      name: "project_apply_patch",
+      arguments: { base_revision: 7, ops: [{ op: "update_node", node_id: "poster-band", set: { hidden: true } }] },
+    });
+    expect((stale as { isError?: boolean }).isError).toBe(true);
+    expect(data(stale).reason).toBe("conflict");
+
+    const invalid = await client.callTool({
+      name: "project_apply_patch",
+      arguments: { base_revision: 0, ops: [{ op: "update_node", node_id: "poster-headline", set: { style: { color: { token: "brand.missing" } } } }] },
+    });
+    expect(data(invalid).reason).toBe("invalid_result");
+    expect(data(invalid).issues[0].code).toBe("unknown_token");
+    expect((await readProject(dir)).revision).toBe(0);
+  }, 30000);
+
+  it("applies a patch and undoes it with the returned inverse", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    const before = await readProject(dir);
+    const forward = data(
+      await client.callTool({
+        name: "project_apply_patch",
+        arguments: { base_revision: 0, ops: [{ op: "update_node", node_id: "poster-headline", set: { transform: { x: 200 }, style: { size: 120 } } }] },
+      }),
+    );
+    expect(forward.diff.nodes.changed).toEqual(["poster-headline"]);
+    expect(forward.diff.affected_compositions).toEqual(["poster"]);
+    const back = data(await client.callTool({ name: "project_apply_patch", arguments: forward.inverse_patch }));
+    expect(back.ok).toBe(true);
+    const after = await readProject(dir);
+    expect({ ...after, revision: 0 }).toEqual({ ...before, revision: 0 });
+  }, 30000);
+
+  it("renders a preview image without touching the project", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    const result = (await client.callTool({ name: "render_preview", arguments: { composition_id: "reel", time_seconds: 6 } })) as { content: { type: string; mimeType?: string; data?: string }[] };
+    const image = result.content.find((c) => c.type === "image");
+    expect(image?.mimeType).toBe("image/png");
+    expect(Buffer.from(image!.data!, "base64").subarray(1, 4).toString()).toBe("PNG");
+  }, 30000);
+
+  it("exports into the project's exports folder only", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    const exported = data(await client.callTool({ name: "export_composition", arguments: { composition_id: "poster" } }));
+    expect(exported.ok).toBe(true);
+    expect(path.dirname(exported.output)).toBe(path.join(await import("node:fs/promises").then((fs) => fs.realpath(dir)), "exports"));
+    // No tool takes a filesystem path as an argument. (Asset records inside a
+    // patch carry an assets/<name> path, which the schema confines to assets/.)
+    const { tools } = await client.listTools();
+    const argNames = tools.flatMap((t) => Object.keys((t.inputSchema as { properties?: object }).properties ?? {}));
+    expect(argNames.filter((n) => /path|file|dir|output|out/i.test(n))).toEqual([]);
+  }, 30000);
+});

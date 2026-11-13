@@ -1,0 +1,33 @@
+{
+  "name": "@layerstage/mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local stdio MCP server that lets AI agents edit one project folder through id-addressed, revision-checked patches.",
+  "type": "module",
+  "exports": {
+    ".": "./src/tools.ts"
+  },
+  "bin": {
+    "layerstage-mcp": "./dist/server.js"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node build.mjs && vitest run"
+  },
+  "dependencies": {
+    "@layerstage/core": "workspace:*",
+    "@layerstage/engine": "workspace:*",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@napi-rs/canvas": "1.1.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/node": "26.6.6",
+    "esbuild": "0.28.2",
+    "ffmpeg-static": "5.3.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
+}

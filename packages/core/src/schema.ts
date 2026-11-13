@@ -1,0 +1,263 @@
+/**
+ * Project format, schema version 1 (audit corrections C1, C2, C5, C6).
+ *
+ * - One project holds several compositions (C1). Each composition has its own
+ *   kind (image or video), stage, frame rate and duration.
+ * - Copy text lives in project-level content variables and colours and fonts
+ *   live in project-level style tokens, so one edit can update every
+ *   composition that references them (C1).
+ * - Editability is not stored. It is computed per node from type and
+ *   provenance, and reported separately for the container, the inner content
+ *   and each property (C2). See editability.ts.
+ * - There are no code islands and no scripts in v1. Every node is declarative
+ *   data (C5).
+ * - All times are integer ticks (C6). See time.ts.
+ *
+ * Objects are strict: unknown or misspelled keys are validation errors, not
+ * silently ignored.
+ */
+import { z } from "zod";
+import { MAX_DURATION_TICKS } from "./time.ts";
+
+export const PROJECT_FORMAT = "layerstage.project";
+export const SCHEMA_VERSION = 1;
+
+export const MAX_STAGE_SIZE = 8192;
+export const MAX_NODES_PER_COMPOSITION = 2000;
+export const MAX_TEXT_LENGTH = 4000;
+
+/** Lowercase identifier used for project, composition, node, asset and component ids. */
+export const Id = z
+  .string()
+  .regex(/^[a-z][a-z0-9_-]{0,63}$/, "must be lowercase letters, digits, '_' or '-', starting with a letter, max 64 chars");
+
+/** Dotted name such as "brand.primary" or "headline". */
+export const DottedName = z
+  .string()
+  .regex(/^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)*$/, "must be dotted lowercase words, for example brand.primary")
+  .max(96);
+
+export const HexColor = z
+  .string()
+  .regex(/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/, "must be #rrggbb or #rrggbbaa");
+
+const Finite = z.number().refine(Number.isFinite, "must be a finite number");
+const Ticks = z.number().int().nonnegative().max(MAX_DURATION_TICKS);
+const PositiveTicks = z.number().int().positive().max(MAX_DURATION_TICKS);
+
+export const TokenRef = z.strictObject({ token: DottedName });
+
+/** A colour value: a literal hex colour or a reference to a colour token. */
+export const Paint = z.union([HexColor, TokenRef]);
+
+/** A font: a reference to a font token or directly to a font asset. System fonts are not allowed. */
+export const FontRef = z.union([TokenRef, z.strictObject({ asset_id: Id })]);
+
+export const TextContent = z.union([
+  z.strictObject({ literal: z.string().max(MAX_TEXT_LENGTH) }),
+  z.strictObject({ variable: DottedName }),
+]);
+
+/** Asset files live directly inside the project's assets/ folder. No subfolders, no traversal. */
+export const AssetPath = z
+  .string()
+  .regex(/^assets\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/, "must be assets/<file name> with no subfolders");
+
+export const AssetLicense = z.strictObject({
+  name: z.string().min(1).max(200),
+  notice_path: AssetPath.optional(),
+  source_url: z.string().url().optional(),
+});
+
+export const Asset = z.strictObject({
+  kind: z.enum(["image", "font", "audio"]),
+  path: AssetPath,
+  mime: z.string().min(1).max(100),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  bytes: z.number().int().nonnegative(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  family: z.string().min(1).max(100).optional(),
+  license: AssetLicense.optional(),
+});
+
+export const Token = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("color"), value: HexColor }),
+  z.strictObject({ type: z.literal("font"), asset_id: Id }),
+  z.strictObject({ type: z.literal("number"), value: Finite }),
+]);
+
+export const Variable = z.strictObject({
+  type: z.literal("text"),
+  value: z.string().max(MAX_TEXT_LENGTH),
+  description: z.string().max(300).optional(),
+});
+
+export const Transform = z.strictObject({
+  x: Finite,
+  y: Finite,
+  width: Finite.refine((v) => v > 0, "must be > 0"),
+  height: Finite.refine((v) => v > 0, "must be > 0"),
+  rotation: Finite,
+  opacity: z.number().min(0).max(1),
+});
+
+/** Where a node came from. Drives the computed editability levels. */
+export const Provenance = z.strictObject({
+  source: z.enum(["authored", "agent", "imported", "ai_reconstructed"]),
+  actor: z.string().max(100).optional(),
+  tool: z.string().max(100).optional(),
+  model: z.string().max(200).optional(),
+  confidence: z.number().min(0).max(1).optional(),
+});
+
+export const Timing = z.strictObject({
+  start: Ticks,
+  duration: PositiveTicks,
+});
+
+export const Easing = z.enum(["linear", "ease-in", "ease-out", "ease-in-out", "hold"]);
+export const AnimatedProperty = z.enum(["opacity", "x", "y", "rotation", "scale"]);
+
+export const Keyframe = z.strictObject({
+  /** Ticks relative to the node's start, so moving a node moves its animation. */
+  at: Ticks,
+  value: Finite,
+  /** Easing used from this key to the next one. */
+  easing: Easing,
+});
+
+export const Animation = z.strictObject({
+  property: AnimatedProperty,
+  keys: z.array(Keyframe).min(2).max(200),
+});
+
+const nodeBase = {
+  node_id: Id,
+  name: z.string().min(1).max(120),
+  transform: Transform,
+  /** Video compositions only. If absent, the node spans the whole composition. */
+  timing: Timing.optional(),
+  /** Video compositions only. */
+  animations: z.array(Animation).max(5).optional(),
+  hidden: z.boolean().optional(),
+  locked: z.boolean().optional(),
+  /** Reusable component this node is an instance of (for example one logo lockup used in two compositions). */
+  component_id: Id.optional(),
+  provenance: Provenance,
+};
+
+export const TextStyle = z.strictObject({
+  font: FontRef,
+  size: z.number().positive().max(2000),
+  color: Paint,
+  align: z.enum(["left", "center", "right"]),
+  vertical_align: z.enum(["top", "middle", "bottom"]),
+  line_height: z.number().positive().max(10),
+  letter_spacing: Finite,
+});
+
+export const TextNode = z.strictObject({
+  ...nodeBase,
+  type: z.literal("text"),
+  text: TextContent,
+  style: TextStyle,
+});
+
+export const ImageNode = z.strictObject({
+  ...nodeBase,
+  type: z.literal("image"),
+  asset_id: Id,
+  fit: z.enum(["contain", "cover", "fill"]),
+});
+
+export const Stroke = z.strictObject({
+  paint: Paint,
+  width: z.number().positive().max(500),
+});
+
+export const RectNode = z.strictObject({
+  ...nodeBase,
+  type: z.literal("rect"),
+  fill: Paint,
+  radius: z.number().nonnegative().max(10000),
+  stroke: Stroke.optional(),
+});
+
+export const Node = z.discriminatedUnion("type", [TextNode, ImageNode, RectNode]);
+
+export const Stage = z.strictObject({
+  width: z.number().int().min(16).max(MAX_STAGE_SIZE),
+  height: z.number().int().min(16).max(MAX_STAGE_SIZE),
+  background: Paint,
+});
+
+export const FrameRate = z.strictObject({
+  num: z.number().int().positive().max(1_000_000),
+  den: z.number().int().positive().max(1_000_000),
+});
+
+const compositionBase = {
+  composition_id: Id,
+  name: z.string().min(1).max(120),
+  stage: Stage,
+  /** Bottom to top: the first node is drawn first. */
+  nodes: z.array(Node).max(MAX_NODES_PER_COMPOSITION),
+};
+
+export const ImageComposition = z.strictObject({
+  ...compositionBase,
+  kind: z.literal("image"),
+});
+
+export const VideoComposition = z.strictObject({
+  ...compositionBase,
+  kind: z.literal("video"),
+  fps: FrameRate,
+  duration: PositiveTicks,
+});
+
+export const Composition = z.discriminatedUnion("kind", [ImageComposition, VideoComposition]);
+
+export const Project = z.strictObject({
+  format: z.literal(PROJECT_FORMAT),
+  schema_version: z.literal(SCHEMA_VERSION),
+  project_id: Id,
+  name: z.string().min(1).max(200),
+  /** Incremented by exactly one on every accepted patch. Used for optimistic concurrency. */
+  revision: z.number().int().nonnegative(),
+  assets: z.record(Id, Asset),
+  tokens: z.record(DottedName, Token),
+  variables: z.record(DottedName, Variable),
+  compositions: z.array(Composition).min(1).max(100),
+});
+
+export type TokenRef = z.infer<typeof TokenRef>;
+export type Paint = z.infer<typeof Paint>;
+export type FontRef = z.infer<typeof FontRef>;
+export type TextContent = z.infer<typeof TextContent>;
+export type Asset = z.infer<typeof Asset>;
+export type Token = z.infer<typeof Token>;
+export type Variable = z.infer<typeof Variable>;
+export type Transform = z.infer<typeof Transform>;
+export type Provenance = z.infer<typeof Provenance>;
+export type Timing = z.infer<typeof Timing>;
+export type Easing = z.infer<typeof Easing>;
+export type AnimatedProperty = z.infer<typeof AnimatedProperty>;
+export type Keyframe = z.infer<typeof Keyframe>;
+export type Animation = z.infer<typeof Animation>;
+export type TextStyle = z.infer<typeof TextStyle>;
+export type TextNode = z.infer<typeof TextNode>;
+export type ImageNode = z.infer<typeof ImageNode>;
+export type RectNode = z.infer<typeof RectNode>;
+export type Node = z.infer<typeof Node>;
+export type NodeType = Node["type"];
+export type Stage = z.infer<typeof Stage>;
+export type ImageComposition = z.infer<typeof ImageComposition>;
+export type VideoComposition = z.infer<typeof VideoComposition>;
+export type Composition = z.infer<typeof Composition>;
+export type Project = z.infer<typeof Project>;
+
+export function isTokenRef(value: unknown): value is TokenRef {
+  return typeof value === "object" && value !== null && "token" in value;
+}

@@ -16,3 +16,6 @@ bench-results/*.local.json
 .DS_Store
 Thumbs.db
 *.log
+
+# Desktop installers
+apps/desktop/release/
