@@ -1,0 +1,239 @@
+/**
+ * The Video Director MCP tool surface, scoped to ONE project folder.
+ *
+ * Security model (audit C5 and C8):
+ * - The server is started with a single project folder. No tool accepts a
+ *   file path, so an agent cannot read or write anything else on disk.
+ * - Exports go only to <project>/exports/ with server-chosen file names.
+ * - The project is data: no tool executes project code, and the schema has no
+ *   code nodes.
+ * - Every edit is an atomic, validated, revision-checked patch, the same one
+ *   the desktop editor uses, so agent and human edits cannot corrupt each other.
+ */
+import { Canvas } from "@napi-rs/canvas";
+import { z } from "zod";
+import { McpServer } from "@modelcontextprotocol/server";
+import {
+  DottedName,
+  HexColor,
+  Id,
+  Patch,
+  computeEditability,
+  findComposition,
+  findNode,
+  nodeDependencies,
+  secondsToTicks,
+  summarizeProject,
+  usageOf,
+  type PatchResult,
+} from "@aivw/core";
+import { LocalRenderer, ProjectStore, exportPng, exportVideo } from "@aivw/engine";
+
+export const SERVER_NAME = "aivw-video-director";
+export const SERVER_VERSION = "0.1.0";
+
+export const INSTRUCTIONS = `You are editing one local editable media project (format aivw.project v1).
+
+How the project works:
+- A project holds several compositions. "image" compositions are stills; "video" compositions have fps and a duration. Times are integer ticks (705,600,000 per second); use the seconds fields in summaries for reasoning.
+- Copy text that appears in several compositions lives in content variables (for example "headline"). Colours and fonts live in style tokens (for example "brand.primary", "font.heading"). Change the variable or token to update every composition at once; summaries list where each one is used.
+- Every node has a stable node_id. Address edits by id, never by position.
+- Editability is reported per node: container (move, resize, time) and inner_content (characters, pixels). An image layer is a native container with flattened pixels: you cannot edit text drawn inside a picture.
+
+How to edit safely:
+1. Call project_summary to get the current revision and ids.
+2. For shared copy or brand changes, prefer variable_set and token_set.
+3. For anything else, call project_apply_patch with base_revision set to the revision you read. If you get reason "conflict", someone else edited the project: re-read and retry.
+4. A successful patch returns the new revision, a diff (including affected_compositions) and an inverse_patch you can apply to undo.
+5. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
+
+There is no code execution: do not try to add scripts, HTML or code to the project.`;
+
+type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+
+function json(value: unknown, isError = false): ToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }], ...(isError ? { isError: true } : {}) };
+}
+
+function patchResponse(result: PatchResult) {
+  if (!result.ok) return json({ ok: false, reason: result.reason, current_revision: result.current_revision, issues: result.issues }, true);
+  return json({ ok: true, revision: result.revision, diff: result.diff, inverse_patch: result.inverse });
+}
+
+async function guard(fn: () => Promise<ToolResult>): Promise<ToolResult> {
+  try {
+    return await fn();
+  } catch (error) {
+    return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, true);
+  }
+}
+
+const PREVIEW_MAX = 720;
+
+export function createServer(store: ProjectStore): McpServer {
+  const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+
+  server.registerTool(
+    "project_summary",
+    {
+      title: "Read project summary",
+      description: "Current revision, compositions, nodes (ids, boxes, text, timing, editability), content variables and style tokens with where each is used.",
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true },
+    },
+    () => guard(async () => json(summarizeProject(await store.reload()))),
+  );
+
+  server.registerTool(
+    "node_get",
+    {
+      title: "Read one node",
+      description: "Full JSON of one node, its editability per property, and the variables, tokens and assets it depends on.",
+      inputSchema: z.object({ node_id: Id }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ node_id }) =>
+      guard(async () => {
+        const project = await store.reload();
+        const loc = findNode(project, node_id);
+        if (!loc) return json({ ok: false, error: `Unknown node "${node_id}"` }, true);
+        const deps = nodeDependencies(project, loc.node);
+        return json({
+          revision: project.revision,
+          composition_id: loc.composition.composition_id,
+          index: loc.nodeIndex,
+          node: loc.node,
+          editability: computeEditability(loc.node),
+          depends_on: { variables: [...deps.variables], tokens: [...deps.tokens], assets: [...deps.assets] },
+        });
+      }),
+  );
+
+  server.registerTool(
+    "project_apply_patch",
+    {
+      title: "Apply an atomic patch",
+      description:
+        "Apply id-addressed operations atomically. base_revision must equal the current revision. Ops: set_variable, remove_variable, set_token, remove_token, add_node, remove_node, reorder_node, update_node (set/unset), set_animations, update_composition, add_asset, remove_asset. All ops apply or none do. Times are integer ticks (705600000 per second).",
+      inputSchema: Patch,
+    },
+    (patch) => guard(async () => patchResponse(await store.apply({ ...patch, actor: patch.actor ?? "mcp-agent" }))),
+  );
+
+  server.registerTool(
+    "variable_set",
+    {
+      title: "Change shared copy",
+      description: "Set the text of a content variable (for example the headline). Every composition that uses it updates. Creates the variable if it does not exist.",
+      inputSchema: z.object({ name: DottedName, value: z.string().max(4000) }),
+      annotations: { idempotentHint: true },
+    },
+    ({ name, value }) =>
+      guard(async () => {
+        const result = await store.update(
+          (p) => [{ op: "set_variable", name, variable: { ...(p.variables[name] ?? {}), type: "text", value } }],
+          { actor: "mcp-agent", message: `Set ${name}` },
+        );
+        if (result.ok) return json({ ok: true, revision: result.revision, used_in: usageOf(result.project, "variable", name), diff: result.diff, inverse_patch: result.inverse });
+        return patchResponse(result);
+      }),
+  );
+
+  server.registerTool(
+    "token_set",
+    {
+      title: "Change a brand colour or font",
+      description: "Set a style token. Colour tokens take a hex colour (#rrggbb). Font tokens take the asset_id of a font asset in the project (see project_summary assets).",
+      inputSchema: z.object({ name: DottedName, value: z.string().min(1).max(100) }),
+      annotations: { idempotentHint: true },
+    },
+    ({ name, value }) =>
+      guard(async () => {
+        const result = await store.update(
+          (p) => {
+            const existing = p.tokens[name];
+            const isColor = existing ? existing.type === "color" : value.startsWith("#");
+            if (isColor) return [{ op: "set_token", name, token: { type: "color", value: HexColor.parse(value) } }];
+            if (existing && existing.type !== "font") throw new Error(`Token "${name}" is a ${existing.type} token`);
+            return [{ op: "set_token", name, token: { type: "font", asset_id: Id.parse(value) } }];
+          },
+          { actor: "mcp-agent", message: `Set ${name}` },
+        );
+        if (result.ok) return json({ ok: true, revision: result.revision, used_in: usageOf(result.project, "token", name), diff: result.diff, inverse_patch: result.inverse });
+        return patchResponse(result);
+      }),
+  );
+
+  server.registerTool(
+    "project_validate",
+    {
+      title: "Validate project",
+      description: "Re-validate project.json and check every asset file against its recorded sha256.",
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true },
+    },
+    () =>
+      guard(async () => {
+        await store.reload();
+        const issues = await store.verifyAssets();
+        return json({ ok: issues.length === 0, revision: store.project.revision, issues }, issues.length > 0);
+      }),
+  );
+
+  server.registerTool(
+    "render_preview",
+    {
+      title: "Render a preview frame",
+      description: `Render one frame of a composition locally and return it as a PNG (at most ${PREVIEW_MAX}px wide). For video compositions pass time_seconds.`,
+      inputSchema: z.object({ composition_id: Id, time_seconds: z.number().min(0).max(3600).optional() }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ composition_id, time_seconds }) =>
+      guard(async () => {
+        const project = await store.reload();
+        const comp = findComposition(project, composition_id);
+        if (!comp) return json({ ok: false, error: `Unknown composition "${composition_id}"` }, true);
+        const renderer = new LocalRenderer(store.dir);
+        await renderer.prepare(project);
+        const frame = renderer.renderFrame(project, composition_id, secondsToTicks(time_seconds ?? 0));
+        const scale = Math.min(1, PREVIEW_MAX / frame.width);
+        const small = new Canvas(Math.round(frame.width * scale), Math.round(frame.height * scale));
+        small.getContext("2d").drawImage(frame, 0, 0, small.width, small.height);
+        const png = await small.encode("png");
+        return {
+          content: [
+            { type: "text" as const, text: `${composition_id} at ${time_seconds ?? 0}s, revision ${project.revision}, ${small.width}x${small.height}` },
+            { type: "image" as const, data: png.toString("base64"), mimeType: "image/png" },
+          ],
+        } as unknown as ToolResult;
+      }),
+  );
+
+  server.registerTool(
+    "export_composition",
+    {
+      title: "Export locally",
+      description: "Render a composition on this computer into the project's exports/ folder. Image compositions export PNG; video compositions export mp4 (H.264) or webm (VP9). Returns the file path and an export report.",
+      inputSchema: z.object({ composition_id: Id, format: z.enum(["png", "mp4", "webm"]).optional() }),
+    },
+    ({ composition_id, format }) =>
+      guard(async () => {
+        const project = await store.reload();
+        const comp = findComposition(project, composition_id);
+        if (!comp) return json({ ok: false, error: `Unknown composition "${composition_id}"` }, true);
+        const fmt = format ?? (comp.kind === "image" ? "png" : "mp4");
+        const out = await store.exportPath(`${composition_id}-r${project.revision}.${fmt}`);
+        const report = fmt === "png" ? await exportPng(store.dir, project, composition_id, out) : await exportVideo(store.dir, project, composition_id, out, { format: fmt });
+        return json({
+          ok: true,
+          output: report.output,
+          frames: report.frames,
+          seconds: Math.round(report.timings_ms.total) / 1000,
+          encoder: report.encoder,
+          licensing_note: report.licensing_note,
+        });
+      }),
+  );
+
+  return server;
+}
