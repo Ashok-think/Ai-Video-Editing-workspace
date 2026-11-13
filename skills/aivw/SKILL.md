@@ -1,0 +1,56 @@
+---
+name: aivw-editable-media
+description: Create and edit structured, editable image and video projects (aivw.project) instead of flat MP4 or PNG files. Use when the user wants a poster, social post, reel or short video they can keep editing, or wants to change copy, brand colours, fonts, layout or timing in an existing aivw project.
+---
+
+# Editable media projects (aivw.project v1)
+
+You work on a project folder through the `aivw` MCP tools. Never write rendered pixels when an editable project can express the result.
+
+## Rules
+
+1. Start with `project_summary`. Note the `revision` and the node ids.
+2. Shared things belong in shared places:
+   - Copy that appears in more than one composition goes in a **variable** (`variable_set`). Text nodes bind to it with `{"variable": "headline"}`.
+   - Colours and fonts go in **tokens** (`token_set`), for example `brand.primary` or `font.heading`. Styles reference them with `{"token": "brand.primary"}`.
+   - Layout (position, size, timing) is per composition. Do not try to sync layout between compositions.
+3. Edit by `node_id` with `project_apply_patch`. Always pass the `base_revision` you read. On `reason: "conflict"`, call `project_summary` again and redo the edit against the new revision. Never retry blindly.
+4. Every patch is all-or-nothing. If it fails, read `issues[].code` and `issues[].path`, fix the patch, and retry.
+5. Keep `inverse_patch` from each result if the user may want to undo.
+6. After visual changes, call `render_preview` and check: text fits its box, nothing is cut off, colours are right. For video compositions check several times (start, middle, end).
+7. Export only when the user asks, with `export_composition`.
+
+## Time
+
+Times are integer ticks: 705,600,000 per second. At 30 fps one frame is 23,520,000 ticks. Keep `timing.start`, `timing.duration` and keyframe `at` on whole frames. Keyframe `at` is relative to the node's start.
+
+## Do not
+
+- Do not add code, HTML, scripts or URLs to a project. The format has no place for them and validation will reject them.
+- Do not claim that text inside an image layer is editable. Image layers are native containers with flattened pixels.
+- Do not invent asset files. Use assets listed in `project_summary`.
+
+## Patch examples
+
+Move and resize the poster headline only:
+
+```json
+{ "base_revision": 3, "ops": [ { "op": "update_node", "node_id": "poster-headline", "set": { "transform": { "x": 120, "y": 600 }, "style": { "size": 140 } } } ] }
+```
+
+Fade a reel node in over half a second (15 frames at 30 fps):
+
+```json
+{ "base_revision": 4, "ops": [ { "op": "set_animations", "node_id": "reel-subhead", "animations": [ { "property": "opacity", "keys": [ { "at": 0, "value": 0, "easing": "ease-out" }, { "at": 352800000, "value": 1, "easing": "linear" } ] } ] } ] }
+```
+
+Add a text layer bound to shared copy:
+
+```json
+{ "base_revision": 5, "ops": [ { "op": "add_node", "composition_id": "poster", "node": {
+  "node_id": "poster-footer", "name": "Footer", "type": "text",
+  "transform": { "x": 80, "y": 1290, "width": 920, "height": 40, "rotation": 0, "opacity": 1 },
+  "text": { "variable": "cta" },
+  "style": { "font": { "token": "font.body" }, "size": 28, "color": { "token": "brand.ink" }, "align": "left", "vertical_align": "top", "line_height": 1.2, "letter_spacing": 0 },
+  "provenance": { "source": "agent" } } } ] }
+```
