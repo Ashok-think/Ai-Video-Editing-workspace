@@ -1,6 +1,6 @@
 // Smoke test of the real Electron app: main process, preload bridge,
-// aivw-asset:// protocol, folder watcher and export utility process.
-// Needs a display (use xvfb-run on Linux CI). Run: pnpm --filter @aivw/desktop test:electron
+// layerstage-asset:// protocol, folder watcher and export utility process.
+// Needs a display (use xvfb-run on Linux CI). Run: pnpm --filter @layerstage/desktop test:electron
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, stat } from "node:fs/promises";
 import os from "node:os";
@@ -19,9 +19,15 @@ const projectDir = () => path.join(userData, "projects", "launch-kit");
 const readProject = async () => JSON.parse(await readFile(path.join(projectDir(), "project.json"), "utf8"));
 
 test.beforeAll(async () => {
-  userData = await mkdtemp(path.join(os.tmpdir(), "aivw-electron-"));
+  userData = await mkdtemp(path.join(os.tmpdir(), "layerstage-electron-"));
   const started = Date.now();
-  app = await electron.launch({ args: [path.join(appDir, "out/main/index.js")], env: { ...process.env, AIVW_USER_DATA: userData } });
+  const env = { ...process.env, LAYERSTAGE_USER_DATA: userData } as Record<string, string>;
+  // LAYERSTAGE_APP_EXECUTABLE points at an installed or unpacked build (for example
+  // release/linux-unpacked/layerstage) to smoke-test the packaged app instead of out/.
+  const executable = process.env.LAYERSTAGE_APP_EXECUTABLE;
+  app = executable
+    ? await electron.launch({ executablePath: executable, args: [], env })
+    : await electron.launch({ args: [path.join(appDir, "out/main/index.js")], env });
   page = await app.firstWindow();
   await expect(page.getByTestId("project-name")).toHaveText("Launch kit", { timeout: 20_000 });
   test.info().annotations.push({ type: "startup_ms", description: String(Date.now() - started) });
@@ -38,16 +44,13 @@ test.afterAll(async () => {
 });
 
 test("renderer is sandboxed and has no Node access", async () => {
-  const exposed = await page.evaluate(() => ({ require: typeof (globalThis as { require?: unknown }).require, process: typeof (globalThis as { process?: unknown }).process, bridge: typeof window.aivw }));
+  const exposed = await page.evaluate(() => ({ require: typeof (globalThis as { require?: unknown }).require, process: typeof (globalThis as { process?: unknown }).process, bridge: typeof window.layerstage }));
   expect(exposed).toEqual({ require: "undefined", process: "undefined", bridge: "object" });
 });
 
-test("project fonts load through the aivw-asset protocol", async () => {
-  const families = await page.evaluate(async () => {
-    await document.fonts.ready;
-    return [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, ""));
-  });
-  expect(families.some((f) => f.startsWith("aivw-font-anton"))).toBe(true);
+test("project fonts load through the layerstage-asset protocol", async () => {
+  const loaded = () => page.evaluate(() => [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, "")));
+  await expect.poll(async () => (await loaded()).some((f) => f.startsWith("layerstage-font-anton")), { timeout: 15_000 }).toBe(true);
 });
 
 test("an editor edit is saved to project.json", async () => {

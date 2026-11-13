@@ -2,9 +2,9 @@ import { cp, stat } from "node:fs/promises";
 import { watch, type FSWatcher } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { net, utilityProcess } from "electron";
-import type { PatchResult, Project } from "@aivw/core";
-import { PROJECT_FILE, ProjectStore, resolveInside } from "@aivw/engine";
+import { net, utilityProcess, type UtilityProcess } from "electron";
+import type { PatchResult, Project } from "@layerstage/core";
+import { PROJECT_FILE, ProjectStore, resolveInside } from "@layerstage/engine";
 import type { ExportOutcome, ExportProgress, ExportRequest, OpenedProject } from "../shared/api.ts";
 import type { ExportJob, WorkerMessage } from "./export-worker.ts";
 import exportWorkerPath from "./export-worker.ts?modulePath";
@@ -19,6 +19,7 @@ export class ProjectService {
   private watcher: FSWatcher | undefined;
   private lastRevision = -1;
   private debounce: NodeJS.Timeout | undefined;
+  private readonly workers = new Set<UtilityProcess>();
 
   constructor(
     private readonly onExternalChange: (project: Project) => void,
@@ -82,7 +83,7 @@ export class ProjectService {
     return project;
   }
 
-  /** Serves aivw-asset://project/assets/<file> from the open project's assets folder only. */
+  /** Serves layerstage-asset://project/assets/<file> from the open project's assets folder only. */
   async serveAsset(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url);
@@ -103,11 +104,16 @@ export class ProjectService {
     const store = this.requireStore();
     const job: ExportJob = { dir: store.dir, composition_id: request.composition_id, format: request.format, ...(request.tick ? { tick: request.tick } : {}) };
     return new Promise((resolve) => {
-      const child = utilityProcess.fork(exportWorkerPath, [], { serviceName: "aivw-export", stdio: "inherit" });
+      // Piped, not inherited: an inherited stdio would keep the parent's pipes open after quit.
+      const child = utilityProcess.fork(exportWorkerPath, [], { serviceName: "layerstage-export", stdio: "pipe" });
+      child.stdout?.on("data", (d: Buffer) => process.stdout.write(`[export] ${d}`));
+      child.stderr?.on("data", (d: Buffer) => process.stderr.write(`[export] ${d}`));
+      this.workers.add(child);
       let settled = false;
       const finish = (outcome: ExportOutcome) => {
         if (settled) return;
         settled = true;
+        this.workers.delete(child);
         resolve(outcome);
         child.kill();
       };
@@ -123,7 +129,12 @@ export class ProjectService {
     });
   }
 
+  /** Stops the watcher and any running export so the app can exit promptly. */
   close() {
+    clearTimeout(this.debounce);
     this.watcher?.close();
+    this.watcher = undefined;
+    for (const worker of this.workers) worker.kill();
+    this.workers.clear();
   }
 }

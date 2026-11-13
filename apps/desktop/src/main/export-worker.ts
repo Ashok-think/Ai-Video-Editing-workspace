@@ -2,7 +2,7 @@
  * Runs exports in an Electron utility process so rendering hundreds of frames
  * never blocks the main process or the editor UI.
  */
-import { ProjectStore, exportPng, exportVideo } from "@aivw/engine";
+import { ProjectStore, exportPng, exportVideo } from "@layerstage/engine";
 
 export interface ExportJob {
   dir: string;

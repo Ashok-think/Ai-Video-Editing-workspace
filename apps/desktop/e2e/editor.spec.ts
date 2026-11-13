@@ -9,7 +9,7 @@ async function clickStage(page: Page, x: number, y: number, stageWidth: number) 
 }
 
 async function project(page: Page) {
-  return page.evaluate(() => window.__aivwWeb!.current()!);
+  return page.evaluate(() => window.__layerstageWeb!.current()!);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -119,7 +119,7 @@ test("invalid numbers in the inspector are ignored and change nothing", async ({
 test("an external agent edit appears live in the open editor", async ({ page }) => {
   await page.getByTestId("layer-poster-headline").click();
   const result = await page.evaluate(() =>
-    window.__aivwWeb!.externalPatch({ base_revision: 0, ops: [{ op: "set_variable", name: "headline", variable: { type: "text", value: "From the agent" } }] }),
+    window.__layerstageWeb!.externalPatch({ base_revision: 0, ops: [{ op: "set_variable", name: "headline", variable: { type: "text", value: "From the agent" } }] }),
   );
   expect(result.ok).toBe(true);
   await expect(page.getByTestId("notice")).toContainText("outside the editor");
@@ -152,10 +152,8 @@ test("the reel timeline scrubs, shows keyframes and moves clips in whole frames"
 
 test("the canvas paints with the project's own fonts", async ({ page }) => {
   // Fonts are loaded from project assets under deterministic aliases, never system fonts.
-  const families = await page.evaluate(async () => {
-    await document.fonts.ready;
-    return [...document.fonts].map((f) => f.family.replace(/"/g, ""));
-  });
-  expect(families.some((f) => f.startsWith("aivw-font-anton"))).toBe(true);
-  expect(families.some((f) => f.startsWith("aivw-font-inter"))).toBe(true);
+  // They are added to document.fonts only once each file has loaded, so poll.
+  const loaded = () => page.evaluate(() => [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, "")));
+  await expect.poll(async () => (await loaded()).some((f) => f.startsWith("layerstage-font-anton")), { timeout: 15_000 }).toBe(true);
+  await expect.poll(async () => (await loaded()).some((f) => f.startsWith("layerstage-font-inter")), { timeout: 15_000 }).toBe(true);
 });

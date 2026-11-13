@@ -4,7 +4,7 @@ import { ASSET_SCHEME, IPC, type ExportRequest } from "../shared/api.ts";
 import { ProjectService } from "./project-service.ts";
 
 // Lets tests and portable setups keep app data in a chosen folder.
-if (process.env.AIVW_USER_DATA) app.setPath("userData", path.resolve(process.env.AIVW_USER_DATA));
+if (process.env.LAYERSTAGE_USER_DATA) app.setPath("userData", path.resolve(process.env.LAYERSTAGE_USER_DATA));
 
 protocol.registerSchemesAsPrivileged([
   { scheme: ASSET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
@@ -66,7 +66,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 680,
     backgroundColor: "#16171b",
-    title: "AIVW",
+    title: "LayerStage",
     show: false,
     webPreferences: {
       preload: path.join(import.meta.dirname, "../preload/index.cjs"),
@@ -102,4 +102,11 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => {
   service.close();
   if (process.platform !== "darwin") app.quit();
+});
+
+// Release file watchers and export workers on every quit path. If shutdown
+// still stalls (seen on Linux under a virtual display), force the exit.
+app.on("before-quit", () => {
+  service.close();
+  setTimeout(() => app.exit(0), 3000).unref();
 });
