@@ -43,12 +43,14 @@ describe("Video Director MCP over stdio", () => {
     const client = await connect(await tempProject());
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "composition_create",
       "export_composition",
       "node_get",
       "project_apply_patch",
       "project_summary",
       "project_validate",
       "render_preview",
+      "storyboard_create",
       "token_set",
       "variable_set",
     ]);
@@ -128,6 +130,26 @@ describe("Video Director MCP over stdio", () => {
     const after = await readProject(dir);
     expect({ ...after, revision: 0 }).toEqual({ ...before, revision: 0 });
   }, 30000);
+
+  it("generates an editable video with storyboard_create and exports it", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    const made = data(
+      await client.callTool({
+        name: "storyboard_create",
+        arguments: { title: "Edit every layer", points: ["Images and video in one project", "Agents and people edit together"], cta: "Try the beta", seconds: 6 },
+      }),
+    );
+    expect(made.ok).toBe(true);
+    expect(made.scenes.map((s: { label: string }) => s.label)).toEqual(["Title", "Point 1", "Point 2", "Call to action"]);
+    const onDisk = await readProject(dir);
+    const comp = onDisk.compositions.find((c: { composition_id: string }) => c.composition_id === made.composition_id);
+    expect(comp.kind).toBe("video");
+    expect(comp.nodes.length).toBeGreaterThanOrEqual(8);
+    const exported = data(await client.callTool({ name: "export_composition", arguments: { composition_id: made.composition_id, format: "mp4" } }));
+    expect(exported.ok).toBe(true);
+    expect(exported.frames).toBe(180);
+  }, 60000);
 
   it("renders a preview image without touching the project", async () => {
     const dir = await tempProject();
