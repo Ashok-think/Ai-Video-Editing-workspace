@@ -1,0 +1,30 @@
+{
+  "name": "ai-video-editing-workspace",
+  "private": true,
+  "description": "Local-first editable image and video workspace: thin proof of concept.",
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "pnpm -r run build",
+    "typecheck": "pnpm -r run typecheck && tsc -p tsconfig.scripts.json",
+    "test": "pnpm -r --workspace-concurrency=1 run test",
+    "test:e2e": "pnpm --filter @aivw/desktop run test:e2e",
+    "dev": "pnpm --filter @aivw/desktop run dev",
+    "dev:web": "pnpm --filter @aivw/desktop run dev:web",
+    "example": "tsx scripts/create-example.ts",
+    "aivw": "node packages/engine/dist/cli.js",
+    "mcp": "node packages/mcp-server/dist/server.js",
+    "bench": "node packages/engine/dist/cli.js bench examples/launch-kit"
+  },
+  "devDependencies": {
+    "@aivw/core": "workspace:*",
+    "@aivw/engine": "workspace:*",
+    "@napi-rs/canvas": "1.1.1",
+    "@types/node": "26.6.6",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}
