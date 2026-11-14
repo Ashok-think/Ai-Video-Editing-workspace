@@ -25,7 +25,7 @@ const readProject = async () => JSON.parse(await readFile(path.join(projectDir()
 test.beforeAll(async () => {
   userData = await mkdtemp(path.join(os.tmpdir(), "layerstage-electron-"));
   const started = Date.now();
-  const env = { ...process.env, LAYERSTAGE_USER_DATA: userData, LAYERSTAGE_AGENT_CLAUDE: mockAgent } as Record<string, string>;
+  const env = { ...process.env, LAYERSTAGE_USER_DATA: userData, LAYERSTAGE_PROJECTS_DIR: path.join(userData, "Documents"), LAYERSTAGE_AGENT_CLAUDE: mockAgent } as Record<string, string>;
   // LAYERSTAGE_APP_EXECUTABLE points at an installed or unpacked build (for example
   // release/linux-unpacked/layerstage) to smoke-test the packaged app instead of out/.
   const executable = process.env.LAYERSTAGE_APP_EXECUTABLE;
@@ -33,8 +33,11 @@ test.beforeAll(async () => {
     ? await electron.launch({ executablePath: executable, args: [], env })
     : await electron.launch({ args: [path.join(appDir, "out/main/index.js")], env });
   page = await app.firstWindow();
-  await expect(page.getByTestId("project-name")).toHaveText("Launch kit", { timeout: 20_000 });
+  // The app opens on the home screen; the example is always listed.
+  await expect(page.getByTestId("home")).toBeVisible({ timeout: 20_000 });
   test.info().annotations.push({ type: "startup_ms", description: String(Date.now() - started) });
+  await page.getByTestId("project-Launch kit").getByRole("button").first().click();
+  await expect(page.getByTestId("project-name")).toHaveText("Launch kit", { timeout: 20_000 });
 });
 
 test.afterAll(async () => {
@@ -143,4 +146,59 @@ test("exports the reel as MP4 through the export utility process", async () => {
   expect(report.frames).toBe(240);
   // The background video is decoded and the music bed and whoosh are mixed in.
   expect(report.audio).toEqual({ clips: 2, encoder: "aac" });
+  // Earlier tests let agents edit the shared headline, so the reel is disclosed as AI-assisted and labelled.
+  expect(report.credits.ai_involved).toBe(true);
+  expect(report.credits.text).toMatch(/^Created with LayerStage\. AI-assisted by /);
+  expect(report.credits.label).toBe("Made with AI · LayerStage");
+  const history = (await readFile(path.join(projectDir(), "history.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l).actor);
+  expect(history).toContain("desktop-editor");
+  expect(history.some((a: string) => a.startsWith("mcp:"))).toBe(true);
+});
+
+test("the background video is painted in the desktop app", async () => {
+  const dismiss = page.getByTestId("notice").getByRole("button", { name: "Dismiss" });
+  if (await dismiss.isVisible()) await dismiss.click();
+  await page.getByTestId("comp-reel").click();
+  const image = () => page.getByTestId("stage-canvas").evaluate((c: HTMLCanvasElement) => c.toDataURL());
+  // Scrub to 5 s and wait for the decoded frame to settle.
+  const ruler = (await page.getByTestId("ruler").boundingBox())!;
+  const accent = (await page.getByTestId("clip-reel-accent").boundingBox())!;
+  await page.mouse.click(accent.x + (accent.width / 8) * 5 + 1, ruler.y + ruler.height / 2);
+  let last = "";
+  await expect.poll(async () => {
+    const now = await image();
+    const same = now === last;
+    last = now;
+    return same;
+  }, { timeout: 15_000 }).toBe(true);
+  await page.getByTestId("clip-reel-background").scrollIntoViewIfNeeded();
+  await page.getByTestId("layer-reel-background").hover();
+  await page.getByTestId("layer-reel-background").getByRole("button", { name: "Hide layer" }).click();
+  await expect.poll(image, { timeout: 10_000 }).not.toBe(last);
+});
+
+test("the Connections page shows each agent and the MCP command for this project", async () => {
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings-tab-connections").click();
+  // The scripted agent stands in for Claude Code (LAYERSTAGE_AGENT_CLAUDE), so it counts as ready.
+  await expect(page.getByTestId("connection-claude")).toContainText("Ready");
+  const snippet = await page.getByTestId("snippet-claude-desktop").locator("pre").textContent();
+  const config = JSON.parse(snippet!);
+  expect(config.mcpServers.layerstage.env).toEqual({ ELECTRON_RUN_AS_NODE: "1" });
+  expect(config.mcpServers.layerstage.args).toContain(projectDir());
+  await page.keyboard.press("Escape");
+});
+
+test("New video on the home screen creates a project folder and opens it", async () => {
+  await page.getByTestId("go-home").click();
+  await expect(page.getByTestId("project-Launch kit")).toBeVisible();
+  await page.getByTestId("new-video-16:9").click();
+  await expect(page.getByTestId("project-name")).toHaveText("Untitled video");
+  const dir = path.join(userData, "Documents", "untitled-video");
+  const created = JSON.parse(await readFile(path.join(dir, "project.json"), "utf8"));
+  expect([created.compositions[0].kind, created.compositions[0].stage.width]).toEqual(["video", 1920]);
+  expect((await stat(path.join(dir, "assets", "Anton-Regular.ttf"))).size).toBeGreaterThan(1000);
+  // Back on home, it is listed first with its size.
+  await page.getByTestId("go-home").click();
+  await expect(page.getByTestId("project-Untitled video")).toContainText(/\d(\.\d)? (KB|MB)/);
 });

@@ -150,6 +150,14 @@ export class LocalRenderer {
     return canvas;
   }
 
+  /** Registered family name of the project's body font (for labels drawn over a frame), if it has one. Call after prepare(). */
+  labelFont(project: Project): string | undefined {
+    const body = project.tokens["font.body"];
+    const preferred = body?.type === "font" ? body.asset_id : undefined;
+    const id = preferred && this.fonts.has(preferred) ? preferred : [...this.fonts.keys()][0];
+    return id ? this.fonts.get(id) : undefined;
+  }
+
   /** Stops every video decoder. Call when an export or preview is done. */
   dispose() {
     for (const v of this.videos.values()) v.decoder.close();

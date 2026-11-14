@@ -23,6 +23,8 @@ async function loadFont(alias: string, url: string) {
 async function loadImage(url: string): Promise<HTMLImageElement> {
   const img = new Image();
   img.decoding = "async";
+  // CORS mode (the asset protocol allows it), so canvases that draw it stay readable for thumbnails and PNG export.
+  img.crossOrigin = "anonymous";
   img.src = url;
   await img.decode();
   return img;

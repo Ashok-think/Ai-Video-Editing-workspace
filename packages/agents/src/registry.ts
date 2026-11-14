@@ -91,6 +91,58 @@ export async function resolveLaunch(id: AgentId): Promise<LaunchSpec | undefined
   return undefined;
 }
 
+/** Steps to get each agent working in LayerStage, in order, in plain words. */
+export const SETUP_STEPS: Record<AgentId, string[]> = {
+  claude: [
+    "Install Claude Code from claude.com/download.",
+    "Open a terminal, run `claude` once and sign in with your Claude account.",
+    "Install Node.js 22 or newer from nodejs.org. LayerStage starts Claude Code through its ACP adapter with npx.",
+    "Restart LayerStage, open a project and choose Claude Code at the top of the chat panel.",
+  ],
+  codex: [
+    "Install Codex: `npm install -g @openai/codex` (needs Node.js 22 or newer from nodejs.org).",
+    "Run `codex` once in a terminal and sign in with your ChatGPT account.",
+    "Restart LayerStage and choose Codex in the chat panel.",
+  ],
+  gemini: [
+    "Install Gemini CLI: `npm install -g @google/gemini-cli` (needs Node.js from nodejs.org).",
+    "Run `gemini` once in a terminal and sign in with your Google account.",
+    "Restart LayerStage and choose Gemini CLI in the chat panel.",
+  ],
+  copilot: [
+    "Install GitHub Copilot CLI: `npm install -g @github/copilot` (needs Node.js from nodejs.org and a Copilot plan).",
+    "Run `copilot` once in a terminal and sign in with GitHub.",
+    "Restart LayerStage and choose GitHub Copilot CLI in the chat panel.",
+  ],
+};
+
+export interface ConnectionCheckResult {
+  label: string;
+  ok: boolean;
+  fix?: string;
+}
+
+/** What LayerStage needs to find on this computer to run an agent, and whether it does. */
+export async function connectionChecks(id: AgentId): Promise<ConnectionCheckResult[]> {
+  const def = AGENTS[id];
+  const forced = override(id);
+  if (forced) return [{ label: `Using LAYERSTAGE_AGENT_${id.toUpperCase()}: ${forced.command}`, ok: true }];
+  const checks: ConnectionCheckResult[] = [];
+  if (def.native) {
+    const found = await which(def.native.command);
+    checks.push({ label: `${def.name} program (${def.native.command})`, ok: Boolean(found), ...(found ? {} : { fix: `Install ${def.name}, then restart LayerStage` }) });
+  }
+  if (def.adapter) {
+    if (def.requires) {
+      const found = await which(def.requires);
+      checks.push({ label: `${def.name} program (${def.requires})`, ok: Boolean(found), ...(found ? {} : { fix: `Install ${def.name} and run \`${def.requires}\` once to sign in` }) });
+    }
+    const adapter = (await which(def.adapter.command)) ?? (await which(isWindows ? "npx.cmd" : "npx"));
+    checks.push({ label: "Node.js (npx) to start the ACP adapter", ok: Boolean(adapter), ...(adapter ? {} : { fix: "Install Node.js 22 or newer from nodejs.org, then restart LayerStage" }) });
+  }
+  return checks;
+}
+
 export async function listAgents(): Promise<AgentInfo[]> {
   return Promise.all(
     (Object.keys(AGENTS) as AgentId[]).map(async (id) => {

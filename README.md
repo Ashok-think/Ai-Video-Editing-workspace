@@ -8,20 +8,28 @@ A local-first desktop app for Windows, macOS and Linux where an AI agent and a p
 
 This repository is the **thin proof of concept** defined in section 5 of the independent audit ([docs/research/INDEPENDENT_AUDIT.md](docs/research/INDEPENDENT_AUDIT.md)). It is not the full product. AI decomposition of flat images and videos is deliberately **not** included yet.
 
+![Home: new video, new poster, recent projects](docs/images/home.png)
 ![Reel on the timeline with the agent chat](docs/images/editor-reel.png)
 ![Background video, music bed and sound effect with waveforms on the timeline](docs/images/editor-media.png)
 ![A video generated from the chat, editable on the timeline](docs/images/editor-generated-video.png)
 ![Poster with the brand kit](docs/images/editor-poster.png)
+![Light theme with a blue accent](docs/images/editor-light.png)
+![Connections: set up Claude Code and other agents](docs/images/settings-connections.png)
 
 ## The workspace
 
+- **Home** (opens first): **New video** or **New poster** in 9:16, 16:9, 1:1 or 4:5, which opens straight into the editor; recent projects with thumbnail, size and length; open a folder; connect an agent. New projects go to `Documents/LayerStage`.
 - **Left rail:** Media (import video, audio, images and fonts; drag onto the canvas or add at the playhead), Text presets, Shapes, Brand kit (colours, fonts, shared copy) and Scenes (compositions with live thumbnails; new 9:16, 4:5, 1:1 or 16:9 still or video).
 - **Viewer:** composition tabs and click-to-select. Move, resize and rotate handles with snapping guides; double-click text to type on the canvas; drag media in; safe-area guides; frame-accurate transport.
 - **Inspector:** per-axis editability badges; text and shared copy; typography; brand swatches; position and size with alignment; drag-to-scrub number fields; timing; animation presets and keyframes at the playhead; for video and audio clips: source file, in-point, volume (0 to 200%), fit, and for audio the role (music, effect, voice) and fade in and out.
 - **Timeline:** a track per layer, with drag to reorder, hide, lock, move, trim at either edge, and split at the playhead (S). Also duplicate, delete, snapping to the playhead and clip edges (N), zoom, keyframe markers and image filmstrips. Audio tracks sit under the picture tracks with waveforms shaped by volume and fades, and a mute button. Trimming the start of a video or audio clip moves its in-point in the file, and a clip cannot be stretched past the end of its file. Still compositions show a layer stack instead.
 - **Agent chat:** your own Claude Code, Codex, Gemini CLI or Copilot over ACP, with the LayerStage MCP server attached. It shows steps live, takes `@` mentions, and opens agent-generated videos automatically. See [docs/AGENTS.md](docs/AGENTS.md).
 
-Shortcuts: Space play, ←/→ frame (Shift ×10), Home/End, Ctrl+Z / Ctrl+Shift+Z, Ctrl+D duplicate, Del delete, S split, N snapping, Enter edit text, arrow keys nudge (Shift ×10), Esc deselect.
+- **Settings** (gear, Ctrl+,): themes (Graphite, Midnight, Slate, Light, or follow the system) and seven accent colours; the shortcut list; **Connections** for Claude Code, Codex, Gemini CLI and Copilot with a check of what is installed, setup steps, and copy-paste MCP commands for Claude Desktop, Claude Code, Codex and VS Code; AI disclosure.
+- **Full screen:** the whole app (F11, or the button in the title bar) or only the preview (the "Full screen" button under the player, or Ctrl+Shift+F). Esc or the "Exit full screen" button leaves it.
+- **AI disclosure:** every change is recorded with who made it (you, or an agent by name) in `history.jsonl`. Exports say so in their metadata, for example "Created with LayerStage. AI-assisted by Claude Code (5 layers generated)", and by default carry a small visible "Made with AI · LayerStage" label when an AI was involved. AI-made layers show an **AI** badge.
+
+Shortcuts follow CapCut's desktop defaults where the same action exists: Space play, Ctrl+B split, Q/W delete left/right of the playhead, A select tool, B split tool, V clip on/off, ←/→ frame, ↑/↓ cut points, J/K/L, Ctrl+= / Ctrl+- zoom, Shift+Z fit, Ctrl+C/X/V layers, Ctrl+D duplicate, Delete, Alt+arrows nudge, Ctrl+Z / Ctrl+Shift+Z, Esc. The full list is under Settings → Shortcuts (Ctrl+/).
 
 ## What works today
 
@@ -42,6 +50,8 @@ Shortcuts: Space play, ←/→ frame (Shift ×10), Home/End, Ctrl+Z / Ctrl+Shift
 | Split, duplicate, trim from both edges, animation presets, keyframe at the playhead, new compositions | Done | `packages/edits/test/operations.test.ts`, e2e |
 | Video and audio layers: import (probed with FFmpeg), video drawn on the stage, music and sound effects with volume and fades, waveforms, in-point trim, split; preview sound via WebAudio; export decodes the video and mixes the sound (AAC in MP4, Opus in WebM) | Done | `packages/engine/test/media.test.ts`, `packages/core/test/media.test.ts`, `apps/desktop/e2e/media.spec.ts`, Electron smoke test |
 | Agents place media (`media_add`) and generated videos get the project's music bed | Done | `mcp.test.ts`, `storyboard.test.ts` |
+| Home screen, new video and poster, recent projects; settings with themes; CapCut-style shortcuts; full screen with Esc | Done | `apps/desktop/e2e/workspace.spec.ts`, Electron smoke test |
+| AI disclosure: history of who changed what, metadata in PNG/MP4/WebM, optional visible label, AI badges | Done | `packages/core/test/credits.test.ts`, `packages/engine/test/disclosure.test.ts`, `mcp.test.ts`, e2e |
 | Image-to-layers, OCR, object cut-outs, video decomposition | **Not started** (next stage per the audit) | |
 | Electron app launched and driven end to end (edit, agent edit, MP4 export) | Done in CI on macOS and Linux; Windows in progress | `apps/desktop/e2e-electron/app.spec.ts` |
 | Installers for Windows (.exe), macOS (.dmg) and Linux (.AppImage, .deb) | Linux AppImage built locally; all three built by the *Desktop installers* workflow | [docs/PLATFORMS.md](docs/PLATFORMS.md) |
@@ -58,7 +68,7 @@ Shortcuts: Space play, ←/→ frame (Shift ×10), Home/End, Ctrl+Z / Ctrl+Shift
 | Local engine | `@layerstage/engine`: Skia via `@napi-rs/canvas` (MIT, prebuilt for Win/macOS/Linux) plus FFmpeg as a child process | Fast CPU rendering with no browser or GPU needed; ~3.8 ms per 1080×1920 frame measured |
 | Desktop shell | Electron 45 + electron-vite + React 19 + Zustand; installers by electron-builder | One code base for Windows, macOS and Linux with the same Chromium everywhere; sandboxed renderer; utility process for exports. Plain-language explanation in [docs/PLATFORMS.md](docs/PLATFORMS.md) |
 | Agent integration | `@layerstage/mcp-server` on the official MCP TypeScript SDK v2 (stdio) | Negotiates 2026-07-28 and still serves 2025-era clients |
-| Tests | Vitest (unit and integration), Playwright (UI end to end, Electron smoke) | 110 unit and integration tests, 24 UI end-to-end tests, 7 Electron app tests |
+| Tests | Vitest (unit and integration), Playwright (UI end to end, Electron smoke) | 127 unit and integration tests, 36 UI end-to-end tests, 10 Electron app tests |
 | Package manager | pnpm workspaces | Strict, fast, monorepo friendly |
 
 ## Quick start
@@ -91,6 +101,10 @@ pnpm bench                                                # timings and memory
 Exports go to `<project>/exports/` with a `.report.json` next to each file. The report records frame count, timings, peak memory and the FFmpeg build's version, configure flags and licence.
 
 ## Connect an AI agent
+
+**In the installed app:** open **Settings → Connections** (or **Connect Claude** on the home screen). It checks what is installed, lists the setup steps, and gives copy-paste commands for Claude Desktop, Claude Code, Codex and VS Code that point at the open project. Step-by-step guide: [docs/AGENTS.md](docs/AGENTS.md#connect-claude-step-by-step).
+
+**From a checkout of this repository:**
 
 ```bash
 pnpm build

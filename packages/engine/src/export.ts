@@ -3,11 +3,84 @@ import { once } from "node:events";
 import { mkdir, writeFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { TICKS_PER_SECOND, audioClips, findComposition, frameCount, ticksPerFrame, ticksToSeconds, type AudioClip, type Project } from "@layerstage/core";
+import { crc32 } from "node:zlib";
+import type { Canvas } from "@napi-rs/canvas";
+import { TICKS_PER_SECOND, audioClips, creditsFor, findComposition, frameCount, ticksPerFrame, ticksToSeconds, type AudioClip, type Credits, type Project } from "@layerstage/core";
+import { CREDIT_LABEL, CREDIT_LABEL_AI, paintCreditLabel, type Ctx2D } from "@layerstage/render";
 import { licensingNote, resolveFfmpeg, type FfmpegInfo } from "./ffmpeg.ts";
 import { probeMedia } from "./media.ts";
 import { resolveInside } from "./paths.ts";
 import { LocalRenderer } from "./renderer.ts";
+import { readHistory } from "./store.ts";
+
+/** Name written into exported files as the creating software. */
+export const SOFTWARE = "LayerStage";
+
+/** How exports disclose AI involvement. Metadata is always written; the visible label is optional. */
+export interface DisclosureOptions {
+  /** Paint a small "Made with AI · LayerStage" label on every frame: never, only when an AI was involved, or always. Default "never". */
+  label?: "never" | "ai" | "always";
+}
+
+async function creditsOf(projectDir: string, project: Project, compositionId: string): Promise<Credits> {
+  return creditsFor(project, compositionId, await readHistory(projectDir));
+}
+
+function labelText(credits: Credits, mode: DisclosureOptions["label"]): string | undefined {
+  if (mode === "always") return credits.ai_involved ? CREDIT_LABEL_AI : CREDIT_LABEL;
+  if (mode === "ai" && credits.ai_involved) return CREDIT_LABEL_AI;
+  return undefined;
+}
+
+function paintLabel(canvas: Canvas, text: string | undefined, family: string | undefined) {
+  if (!text || !family) return;
+  paintCreditLabel(canvas.getContext("2d") as unknown as Ctx2D, canvas.width, canvas.height, text, family);
+}
+
+/**
+ * Adds UTF-8 text (iTXt) chunks right after the IHDR chunk of a PNG, for
+ * example Software and Comment, so viewers and tools can read who made it.
+ * Exported for tests.
+ */
+export function withPngText(png: Buffer, entries: Record<string, string>): Buffer {
+  const ihdrEnd = 8 + 4 + 4 + 13 + 4; // signature, then IHDR length, type, data and CRC
+  if (png.subarray(12, 16).toString("latin1") !== "IHDR") throw new Error("Not a PNG");
+  const chunks = Object.entries(entries).map(([keyword, text]) => {
+    const data = Buffer.concat([Buffer.from(keyword.slice(0, 79), "latin1"), Buffer.from([0, 0, 0, 0, 0]), Buffer.from(text, "utf8")]);
+    const type = Buffer.from("iTXt", "latin1");
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([type, data])) >>> 0);
+    return Buffer.concat([length, type, data, crc]);
+  });
+  return Buffer.concat([png.subarray(0, ihdrEnd), ...chunks, png.subarray(ihdrEnd)]);
+}
+
+/** Reads the iTXt and tEXt chunks of a PNG. Exported for tests. */
+export function readPngText(png: Buffer): Record<string, string> {
+  const out: Record<string, string> = {};
+  let offset = 8;
+  while (offset + 8 <= png.length) {
+    const length = png.readUInt32BE(offset);
+    const type = png.subarray(offset + 4, offset + 8).toString("latin1");
+    const data = png.subarray(offset + 8, offset + 8 + length);
+    if (type === "tEXt" || type === "iTXt") {
+      const zero = data.indexOf(0);
+      const key = data.subarray(0, zero).toString("latin1");
+      if (type === "tEXt") out[key] = data.subarray(zero + 1).toString("latin1");
+      else {
+        // compression flag, method, then language and translated keyword, each zero-terminated
+        const lang = data.indexOf(0, zero + 3);
+        const translated = data.indexOf(0, lang + 1);
+        out[key] = data.subarray(translated + 1).toString("utf8");
+      }
+    }
+    if (type === "IEND") break;
+    offset += 12 + length;
+  }
+  return out;
+}
 
 export type VideoFormat = "mp4" | "webm";
 
@@ -32,6 +105,8 @@ export interface ExportReport {
   peak_rss_mib: number;
   ffmpeg?: Pick<FfmpegInfo, "path" | "source" | "version" | "license" | "configuration">;
   licensing_note?: string;
+  /** AI disclosure written into the file's metadata, and the visible label if one was painted. */
+  credits: Credits & { label?: string };
   created_at: string;
 }
 
@@ -44,17 +119,20 @@ async function writeReport(output: string, report: ExportReport) {
 }
 
 /** Exports one frame of a composition as PNG. For video compositions, `tick` picks the frame. */
-export async function exportPng(projectDir: string, project: Project, compositionId: string, output: string, tick = 0, ffmpegPath?: string): Promise<ExportReport> {
+export async function exportPng(projectDir: string, project: Project, compositionId: string, output: string, tick = 0, ffmpegPath?: string, disclosure: DisclosureOptions = {}): Promise<ExportReport> {
   const t0 = performance.now();
   let peak = rssMib();
   const renderer = new LocalRenderer(projectDir, ffmpegPath);
   await renderer.prepare(project);
+  const credits = await creditsOf(projectDir, project, compositionId);
+  const label = labelText(credits, disclosure.label);
   const t1 = performance.now();
   let png: Buffer;
   let size: { width: number; height: number };
   try {
     const canvas = await renderer.renderFrame(project, compositionId, tick);
-    png = await canvas.encode("png");
+    paintLabel(canvas, label, renderer.labelFont(project));
+    png = withPngText(await canvas.encode("png"), { Software: SOFTWARE, Comment: credits.text, ...(credits.ai_involved ? { "AI-Assisted": credits.agents.join(", ") || "yes" } : {}) });
     size = { width: canvas.width, height: canvas.height };
   } finally {
     renderer.dispose();
@@ -75,13 +153,14 @@ export async function exportPng(projectDir: string, project: Project, compositio
     timings_ms: { prepare: t1 - t0, render: t2 - t1, encode_wait: 0, total: performance.now() - t0 },
     ms_per_frame: t2 - t1,
     peak_rss_mib: Math.round(peak),
+    credits: { ...credits, ...(label ? { label } : {}) },
     created_at: new Date().toISOString(),
   };
   await writeReport(output, report);
   return report;
 }
 
-export interface VideoExportOptions {
+export interface VideoExportOptions extends DisclosureOptions {
   format?: VideoFormat;
   ffmpegPath?: string;
   /** Called after each frame is handed to the encoder. */
@@ -153,6 +232,9 @@ export async function exportVideo(projectDir: string, project: Project, composit
   const video = videoCodec(format, info);
   const renderer = new LocalRenderer(projectDir, options.ffmpegPath);
   await renderer.prepare(project);
+  const credits = await creditsOf(projectDir, project, compositionId);
+  const label = labelText(credits, options.label);
+  const labelFamily = renderer.labelFont(project);
 
   // Audio: every audible clip, with video files checked for a real audio stream.
   const audible: (AudioClip & { file: string })[] = [];
@@ -185,6 +267,13 @@ export async function exportVideo(projectDir: string, project: Project, composit
     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
     "-t", seconds(comp.duration),
     "-map_metadata", "-1",
+    // Who made it, readable by players and by tools that check for AI-generated media.
+    "-metadata", `title=${comp.name}`,
+    "-metadata", `comment=${credits.text}`,
+    "-metadata", `description=${credits.text}`,
+    // MP4 keeps only its standard tags (title, comment, description); WebM keeps these too.
+    "-metadata", `software=${SOFTWARE}`,
+    ...(credits.ai_involved ? ["-metadata", `ai_assisted=${credits.agents.join(", ") || "yes"}`] : []),
     output,
   ];
   const child = spawn(info.path, ffmpegArgs, { stdio: ["pipe", "ignore", "pipe"] });
@@ -206,6 +295,7 @@ export async function exportVideo(projectDir: string, project: Project, composit
       if (options.signal?.aborted) throw new Error("Export cancelled");
       const fStart = performance.now();
       const canvas = await renderer.renderFrame(project, compositionId, frame * tpf);
+      paintLabel(canvas, label, labelFamily);
       const pixels = canvas.data();
       renderMs += performance.now() - fStart;
       if (child.exitCode !== null) break;
@@ -245,6 +335,7 @@ export async function exportVideo(projectDir: string, project: Project, composit
     peak_rss_mib: Math.round(Math.max(peak, rssMib())),
     ffmpeg: { path: info.path, source: info.source, version: info.version, license: info.license, configuration: info.configuration },
     licensing_note: licensingNote(info, video.encoder),
+    credits: { ...credits, ...(label ? { label } : {}) },
     created_at: new Date().toISOString(),
   };
   await writeReport(output, report);

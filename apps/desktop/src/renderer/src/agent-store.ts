@@ -53,7 +53,10 @@ export const useAgent = create<AgentState>((set, get) => ({
     const backend = useEditor.getState().backend;
     if (!backend) return;
     const agents = await backend.listAgents();
-    const preferred = (["claude", "codex", "gemini", "copilot", "demo"] as AgentChoice[]).find((id) => agents.some((a) => a.id === id && a.available)) ?? "demo";
+    const ready = (id: AgentChoice) => agents.some((a) => a.id === id && a.available);
+    // Keep the person's choice if it still works; otherwise pick the first agent that does.
+    const current = get().agent;
+    const preferred = current !== "demo" && ready(current) ? current : ((["claude", "codex", "gemini", "copilot", "demo"] as AgentChoice[]).find(ready) ?? "demo");
     set({ agents, agent: preferred });
   },
 

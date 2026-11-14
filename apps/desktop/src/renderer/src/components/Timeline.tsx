@@ -20,9 +20,11 @@ import {
   Music,
   Volume2,
   VolumeX,
+  SquareSplitHorizontal,
 } from "lucide-react";
 import {
   TICKS_PER_SECOND,
+  agentName,
   computeEditability,
   formatTimecode,
   isMediaNode,
@@ -57,6 +59,9 @@ const TYPE_ICON: Record<Node["type"], React.ReactNode> = {
   video: <Film size={13} />,
   audio: <Music size={13} />,
 };
+
+/** Made by an AI agent (generated, or reconstructed from a flat file). */
+export const isAiMade = (node: Node) => node.provenance.source === "agent" || node.provenance.source === "ai_reconstructed";
 
 function nodeLabel(project: Project, node: Node) {
   if (node.type === "text") {
@@ -143,6 +148,11 @@ function LayerHeader({ project, comp, node, index, selected, onSelect, dragState
       <span className={`track-icon t-${node.type}`}>{TYPE_ICON[node.type]}</span>
       <span className="track-name">
         <span className="track-title">{node.name}</span>
+        {isAiMade(node) && (
+          <span className="ai-badge" data-testid={`ai-${node.node_id}`} title={`Made by ${agentName(node.provenance.actor ?? node.provenance.model)}. Exports say this was AI-assisted.`}>
+            AI
+          </span>
+        )}
         {shared && <span className="shared-chip" title={`Shared copy: ${shared}`}>{shared}</span>}
       </span>
       {showBadges ? (
@@ -277,6 +287,8 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
   const edit = useEditor((s) => s.edit);
   const setZoom = useEditor((s) => s.setZoom);
   const setSnapping = useEditor((s) => s.setSnapping);
+  const tool = useEditor((s) => s.tool);
+  const setTool = useEditor((s) => s.setTool);
   const actions = useLayerActions();
   const [drag, setDrag] = useState<ClipDrag>();
   const [snapLine, setSnapLine] = useState<number>();
@@ -331,7 +343,14 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
   const beginClip = (e: RPointerEvent, node: Node, mode: ClipDrag["mode"]) => {
     e.stopPropagation();
     select(node.node_id);
-    if (node.locked || e.button !== 0) return;
+    if (e.button !== 0) return;
+    // Split tool: cut the clip where it was clicked.
+    if (tool === "blade" && mode === "move" && !node.locked) {
+      const r = splitNode(project, node.node_id, tickAt(e.clientX));
+      if (r) void edit("Split", r.ops).then((ok) => ok && select(r.id));
+      return;
+    }
+    if (node.locked) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     const start = node.timing?.start ?? 0;
     const duration = node.timing?.duration ?? comp.duration;
@@ -369,11 +388,17 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
     }
   };
 
-  const endClip = () => {
+  const endClip = (e?: RPointerEvent) => {
     const d = drag;
     setDrag(undefined);
     setSnapLine(undefined);
-    if (!d || (d.start === d.origStart && d.duration === d.origDuration)) return;
+    if (!d) return;
+    if (d.start === d.origStart && d.duration === d.origDuration) {
+      // A plain click on a clip the playhead is not over: bring the playhead there, so the layer shows on the canvas and can be edited.
+      const t = useEditor.getState().tick;
+      if (e && d.mode === "move" && (t < d.origStart || t >= d.origStart + d.origDuration)) setTick(tickAt(e.clientX));
+      return;
+    }
     const node = comp.nodes.find((n) => n.node_id === d.nodeId);
     const sourceStart = d.mode === "trim-start" && d.origSourceStart !== undefined ? { source_start: d.origSourceStart + (d.start - d.origStart) } : {};
     void edit(`${d.mode === "move" ? "Move in time" : "Trim"} (${node?.name ?? d.nodeId})`, [{ op: "update_node", node_id: d.nodeId, set: { timing: { start: d.start, duration: d.duration }, ...sourceStart } }]);
@@ -403,8 +428,10 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
   return (
     <div className="timeline" data-testid="timeline" ref={bodyRef}>
       <div className="tl-toolbar">
-        <IconButton icon={<MousePointer2 size={14} />} label="Select" active />
-        <IconButton icon={<Scissors size={14} />} label="Split at playhead" shortcut="S" testId="split" disabled={!selectedNodeId} onClick={split} />
+        <IconButton icon={<MousePointer2 size={14} />} label="Select tool" shortcut="A" testId="tool-select" active={tool === "select"} onClick={() => setTool("select")} />
+        <IconButton icon={<SquareSplitHorizontal size={14} />} label="Split tool: click a clip to cut it there" shortcut="B" testId="tool-blade" active={tool === "blade"} onClick={() => setTool(tool === "blade" ? "select" : "blade")} />
+        <span className="vsep" />
+        <IconButton icon={<Scissors size={14} />} label="Split at playhead" shortcut="Ctrl+B" testId="split" disabled={!selectedNodeId} onClick={split} />
         <IconButton icon={<Copy size={14} />} label="Duplicate" shortcut="Ctrl+D" disabled={!selectedNodeId} onClick={() => selectedNodeId && actions.duplicate(selectedNodeId)} />
         <IconButton icon={<Trash2 size={14} />} label="Delete" shortcut="Del" testId="delete" disabled={!selectedNodeId} onClick={() => selectedNodeId && actions.remove(selectedNodeId)} />
         <span className="vsep" />
@@ -417,7 +444,7 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
         <IconButton icon={<ZoomOut size={14} />} label="Zoom out" onClick={() => setZoom(pxPerSecond / 1.4)} />
         <input className="zoom" type="range" min={20} max={800} value={Math.round(pxPerSecond)} aria-label="Timeline zoom" onChange={(e) => setZoom(Number(e.target.value))} />
         <IconButton icon={<ZoomIn size={14} />} label="Zoom in" onClick={() => setZoom(pxPerSecond * 1.4)} />
-        <IconButton icon={<Maximize2 size={14} />} label="Fit timeline" onClick={() => setZoom(((body.width - HEAD_W - 60) / comp.duration) * TICKS_PER_SECOND)} />
+        <IconButton icon={<Maximize2 size={14} />} label="Fit timeline" shortcut="Shift+Z" testId="fit-timeline" onClick={() => setZoom(((body.width - HEAD_W - 60) / comp.duration) * TICKS_PER_SECOND)} />
       </div>
       <div className="tl-scroll" ref={scrollRef} onWheel={onWheel}>
         <div className="tl-content" style={{ width: HEAD_W + contentWidth }}>
@@ -466,18 +493,23 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
                 </div>
                 <div className="tl-lane" style={{ width: contentWidth }} onPointerDown={() => select(undefined)}>
                   <div
-                    className={`clip t-${node.type}${node.locked ? " locked" : ""}${node.hidden ? " is-hidden" : ""}${selected ? " selected" : ""}`}
+                    className={`clip t-${node.type}${node.locked ? " locked" : ""}${node.hidden ? " is-hidden" : ""}${selected ? " selected" : ""}${tool === "blade" ? " blade" : ""}`}
                     data-testid={`clip-${node.node_id}`}
                     style={{ left: x(start), width: Math.max(6, x(duration)) }}
                     onPointerDown={(e) => beginClip(e, node, "move")}
                     onPointerMove={moveClip}
-                    onPointerUp={endClip}
+                    onPointerUp={(e) => endClip(e)}
                     title={`${node.name}: ${ticksToSeconds(start).toFixed(2)}s to ${ticksToSeconds(start + duration).toFixed(2)}s`}
                   >
                     {node.type === "image" && <ImageStrip project={project} assetId={node.asset_id} />}
                     {isMediaNode(node) && audible && <ClipWaveform project={project} node={node} sourceStart={sourceStart} duration={duration} width={Math.max(6, x(duration))} />}
                     <span className="clip-label">
                       {TYPE_ICON[node.type]}
+                      {isAiMade(node) && (
+                        <span className="ai-badge" title={`Made by ${agentName(node.provenance.actor ?? node.provenance.model)}`}>
+                          AI
+                        </span>
+                      )}
                       <span>{nodeLabel(project, node)}</span>
                       {isMediaNode(node) && node.volume !== 1 && <span className="clip-dur">{node.volume === 0 ? "muted" : `${Math.round(node.volume * 100)}%`}</span>}
                       <span className="clip-dur">{ticksToSeconds(duration).toFixed(1)}s</span>
@@ -485,8 +517,8 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
                     {node.type === "audio" && node.fade_in > 0 && <span className="fade fade-in" style={{ width: x(Math.min(node.fade_in, duration)) }} />}
                     {node.type === "audio" && node.fade_out > 0 && <span className="fade fade-out" style={{ width: x(Math.min(node.fade_out, duration)) }} />}
                     {isVisualNode(node) && node.animations?.flatMap((a) => a.keys.map((k, ki) => <span key={`${a.property}-${ki}`} className="keyframe" style={{ left: x(k.at) }} title={`${a.property} = ${Math.round(k.value * 100) / 100}`} />))}
-                    <span className="trim trim-start" data-testid={`trim-start-${node.node_id}`} onPointerDown={(e) => beginClip(e, node, "trim-start")} onPointerMove={moveClip} onPointerUp={endClip} />
-                    <span className="trim trim-end" data-testid={`trim-end-${node.node_id}`} onPointerDown={(e) => beginClip(e, node, "trim-end")} onPointerMove={moveClip} onPointerUp={endClip} />
+                    <span className="trim trim-start" data-testid={`trim-start-${node.node_id}`} onPointerDown={(e) => beginClip(e, node, "trim-start")} onPointerMove={moveClip} onPointerUp={() => endClip()} />
+                    <span className="trim trim-end" data-testid={`trim-end-${node.node_id}`} onPointerDown={(e) => beginClip(e, node, "trim-end")} onPointerMove={moveClip} onPointerUp={() => endClip()} />
                   </div>
                 </div>
               </div>

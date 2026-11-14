@@ -8,8 +8,11 @@ Source of truth: `packages/core/src/schema.ts` (Zod) and `packages/core/src/vali
 <project>/
   project.json
   assets/<file>      flat folder; names are content-addressed on import (<id>-<sha12>.<ext>)
+  history.jsonl      one line per accepted patch: {revision, actor, message?, at, nodes, compositions}
   exports/           generated; safe to delete
 ```
+
+`history.jsonl` is written by the app, not part of the validated format, and safe to delete (exports then only know about AI-made layers from their provenance). `actor` is `desktop-editor`, `import`, `mcp:<client name>` or `demo-assistant`; `creditsFor()` in `@layerstage/core` turns it into the AI disclosure that exports carry.
 
 ## Top level
 

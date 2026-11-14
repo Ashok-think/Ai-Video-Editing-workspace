@@ -19,3 +19,5 @@ Thumbs.db
 
 # Desktop installers
 apps/desktop/release/
+
+examples/*/history.jsonl

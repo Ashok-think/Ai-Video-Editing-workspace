@@ -1,11 +1,12 @@
-import { cp, stat } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, stat } from "node:fs/promises";
 import { createReadStream, watch, type FSWatcher } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { utilityProcess, type UtilityProcess } from "electron";
-import type { PatchResult, Project } from "@layerstage/core";
+import { creditsFor, parseProject, type Asset, type PatchResult, type Project } from "@layerstage/core";
+import { FORMAT_IDS, newProject, slugify } from "@layerstage/edits";
 import { PROJECT_FILE, ProjectStore, importMediaFile, resolveInside } from "@layerstage/engine";
-import type { ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, OpenedProject } from "../shared/api.ts";
+import type { CreditsSummary, ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, NewProjectRequest, OpenedProject } from "../shared/api.ts";
 import type { ExportJob, WorkerMessage } from "./export-worker.ts";
 import { parseRange } from "./range.ts";
 import exportWorkerPath from "./export-worker.ts?modulePath";
@@ -52,6 +53,42 @@ export class ProjectService {
       }
     }
     return { imported, errors, project: store.project };
+  }
+
+  /**
+   * Creates a new project folder under `parentDir` with one empty composition
+   * and the example's open-licence fonts, then opens it.
+   */
+  async create(request: NewProjectRequest, exampleSource: string, parentDir: string): Promise<OpenedProject> {
+    if (!request || (request.kind !== "video" && request.kind !== "image") || !(request.format in FORMAT_IDS)) throw new Error("Invalid new project request");
+    const name = (typeof request.name === "string" && request.name.trim()) || (request.kind === "video" ? "Untitled video" : "Untitled poster");
+    const slug = slugify(name);
+    await mkdir(parentDir, { recursive: true });
+    let dir = path.join(parentDir, slug);
+    for (let i = 2; await stat(dir).then(() => true, () => false); i++) dir = path.join(parentDir, `${slug}-${i}`);
+    const example = parseProject(JSON.parse(await readFile(path.join(exampleSource, PROJECT_FILE), "utf8")));
+    const font = (id: string): [string, Asset] => {
+      const asset = example.assets[id];
+      if (!asset || asset.kind !== "font") throw new Error(`The bundled example is missing font ${id}`);
+      return [id, asset];
+    };
+    const fonts = { heading: font("font-anton"), body: font("font-inter") };
+    await mkdir(path.join(dir, "assets"), { recursive: true });
+    for (const [, asset] of [fonts.heading, fonts.body]) {
+      for (const rel of [asset.path, asset.license?.notice_path].filter((p): p is string => Boolean(p))) {
+        await copyFile(await resolveInside(exampleSource, rel), await resolveInside(dir, rel));
+      }
+    }
+    const project = newProject({ kind: request.kind, format: request.format, name, fonts, project_id: slug });
+    await ProjectStore.create(dir, project);
+    return this.open(dir);
+  }
+
+  /** What exports of a composition will say about AI involvement. */
+  async credits(compositionId: string): Promise<CreditsSummary> {
+    const store = this.requireStore();
+    const c = creditsFor(store.project, compositionId, await store.history());
+    return { ai_involved: c.ai_involved, agents: c.agents, ai_created: c.ai_created.length, ai_edited: c.ai_edited.length, text: c.text };
   }
 
   async open(dir: string): Promise<OpenedProject> {
@@ -145,7 +182,8 @@ export class ProjectService {
 
   exportComposition(request: ExportRequest): Promise<ExportOutcome> {
     const store = this.requireStore();
-    const job: ExportJob = { dir: store.dir, composition_id: request.composition_id, format: request.format, ...(request.tick ? { tick: request.tick } : {}) };
+    const label = request.label && ["never", "ai", "always"].includes(request.label) ? request.label : "ai";
+    const job: ExportJob = { dir: store.dir, composition_id: request.composition_id, format: request.format, label, ...(request.tick ? { tick: request.tick } : {}) };
     return new Promise((resolve) => {
       // Piped, not inherited: an inherited stdio would keep the parent's pipes open after quit.
       const child = utilityProcess.fork(exportWorkerPath, [], { serviceName: "layerstage-export", stdio: "pipe" });

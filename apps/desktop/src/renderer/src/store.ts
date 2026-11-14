@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { findComposition, type Composition, type PatchOp, type Project, type ValidationIssue } from "@layerstage/core";
+import { findComposition, type Composition, type Node, type PatchOp, type Project, type ValidationIssue } from "@layerstage/core";
 import type { Backend } from "./backend.ts";
 import type { ExportFormat } from "../../shared/api.ts";
 
@@ -68,9 +68,21 @@ interface EditorState {
   safeArea: boolean;
   /** Node whose text is being edited in place on the canvas. */
   editingTextId: string | undefined;
+  /** Home screen (project list, new video, new poster) or the editor. */
+  screen: "home" | "editor";
+  /** Timeline tool: select clips, or split them where clicked (CapCut's B). */
+  tool: "select" | "blade";
+  /** Layer copied with Ctrl+C, pasted with Ctrl+V. */
+  copied: Node | undefined;
 
-  init(backend: Backend): Promise<void>;
+  /** Stores the backend. Opens the example straight away when asked (tests and links), otherwise shows the home screen. */
+  init(backend: Backend, options?: { openExample?: boolean }): Promise<void>;
   setProject(project: Project, dir?: string): void;
+  /** Opens a project in the editor. */
+  openProject(opened: { project: Project; dir: string }): void;
+  goHome(): void;
+  setTool(tool: "select" | "blade"): void;
+  setCopied(node: Node | undefined): void;
   selectComposition(id: string): void;
   select(nodeId: string | undefined): void;
   setTick(tick: number): void;
@@ -157,16 +169,31 @@ export const useEditor = create<EditorState>((set, get) => {
     snapping: true,
     safeArea: false,
     editingTextId: undefined,
+    screen: "home",
+    tool: "select",
+    copied: undefined,
 
-    async init(backend) {
-      set({ backend });
+    async init(backend, options = {}) {
+      set({ backend, screen: "home" });
+      if (!options.openExample) return;
       try {
-        const opened = await backend.open();
-        get().setProject(opened.project, opened.dir);
+        get().openProject(await backend.open());
       } catch (error) {
         set({ notice: { kind: "error", text: `Could not open the project: ${(error as Error).message}` } });
       }
     },
+
+    openProject(opened) {
+      get().setProject(opened.project, opened.dir);
+      set({ screen: "editor", playing: false });
+    },
+
+    goHome() {
+      set({ screen: "home", playing: false, selectedNodeId: undefined, editingTextId: undefined, notice: undefined });
+    },
+
+    setTool: (tool) => set({ tool }),
+    setCopied: (copied) => set({ copied }),
 
     setProject(project, dir) {
       const first = project.compositions[0];

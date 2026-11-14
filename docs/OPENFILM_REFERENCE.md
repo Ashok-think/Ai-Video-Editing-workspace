@@ -19,6 +19,20 @@
 | Track heights 56 px visual and 44 px audio, plus a toolbar, ruler and markers | Rows of 40 px for every track, audio included (with a waveform drawn inside the clip), a 26 px ruler, and a 38 px toolbar. Audio tracks are grouped under the picture tracks |
 | Strict project format with undo from edits | Strict schema and inverse patches |
 
+## What LayerStage takes from CapCut (conventions a user sees)
+
+Taken from screenshots of CapCut's home screen and editor shared by the project owner, and from CapCut's published shortcut list:
+
+| CapCut convention | LayerStage |
+|---|---|
+| A home screen first, with a large "create" action and a grid of projects showing size and length | Home with **New video** and **New poster** (each with format chips) and project cards showing thumbnail, size, length and when last opened |
+| Creating a project goes straight into the editor | Same: one click, no dialog; renamed later |
+| Track controls (lock, hide, mute) at the left of each row | Same, with a mute button on audio rows |
+| Split, delete-left and delete-right at the playhead | Ctrl+B, Q and W, with the same keys |
+| Timeline keys: ←/→ frames, ↑/↓ cut points, Home/End, J/K/L, Ctrl+= / Ctrl+-, Shift+Z, N, A/B tools, V on/off | Same keys (J steps back 1 s; there is no reverse playback yet) |
+
+Only the conventions are used. The layout of each screen, the colours, icons and wording are LayerStage's own.
+
 ## What LayerStage deliberately does not copy
 
 - **No OpenFilm name, logo or look-alike branding.** OpenFilm's `TRADEMARK.md` excludes them from the MIT grant. LayerStage has its own graphite and violet palette, its own icon and its own copy. The UI icons are Lucide (ISC).

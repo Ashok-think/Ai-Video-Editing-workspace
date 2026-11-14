@@ -4,8 +4,11 @@
  * LayerStage MCP server, started from this app's own copy and scoped to the
  * open project folder.
  */
-import { AgentSession, agentInstructions, listAgents, resolveLaunch, type AgentEvent, type AgentId, type AgentInfo, type TurnRequest } from "@layerstage/agents";
+import os from "node:os";
+import path from "node:path";
+import { AGENTS, AgentSession, SETUP_STEPS, agentInstructions, connectionChecks, listAgents, resolveLaunch, type AgentEvent, type AgentId, type AgentInfo, type TurnRequest } from "@layerstage/agents";
 import mcpServerPath from "../../../../packages/mcp-server/src/server.ts?modulePath";
+import type { ConnectionInfo, McpLaunch } from "../shared/api.ts";
 
 const AGENT_IDS: AgentId[] = ["claude", "codex", "gemini", "copilot"];
 
@@ -21,6 +24,34 @@ export class AgentService {
     return listAgents();
   }
 
+  /** Command that runs the open project's MCP server, for agents outside LayerStage (Claude Desktop, Claude Code, Codex, Cursor). */
+  mcpLaunch(): McpLaunch | undefined {
+    const open = this.project();
+    if (!open) return undefined;
+    return { command: process.execPath, args: [mcpServerPath, "--project", open.dir], env: { ELECTRON_RUN_AS_NODE: "1" }, project_dir: open.dir };
+  }
+
+  /** Everything the Connections page shows: each agent's setup state, and how to reach the MCP server from outside. */
+  async connections(): Promise<ConnectionInfo> {
+    const infos = await listAgents();
+    const agents = await Promise.all(
+      infos.map(async (info) => {
+        const id = info.id as AgentId;
+        return { id, name: info.name, available: info.available, detail: info.detail, install_url: info.install_url ?? AGENTS[id].install_url, setup: SETUP_STEPS[id], checks: await connectionChecks(id) };
+      }),
+    );
+    const home = os.homedir();
+    const claude_desktop_config =
+      process.platform === "win32"
+        ? path.join(process.env.APPDATA ?? path.join(home, "AppData", "Roaming"), "Claude", "claude_desktop_config.json")
+        : process.platform === "darwin"
+          ? path.join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
+          : path.join(home, ".config", "Claude", "claude_desktop_config.json");
+    const mcp = this.mcpLaunch();
+    const platform = process.platform === "win32" || process.platform === "darwin" ? process.platform : "linux";
+    return { agents, ...(mcp ? { mcp } : {}), claude_desktop_config, platform };
+  }
+
   private async sessionFor(agent: AgentId): Promise<AgentSession> {
     const open = this.project();
     if (!open) throw new Error("Open a project first");
@@ -33,7 +64,7 @@ export class AgentService {
       launch,
       cwd: open.dir,
       // The MCP server runs as plain Node inside this app's own binary.
-      mcp: { name: "layerstage", command: process.execPath, args: [mcpServerPath, "--project", open.dir], env: { ELECTRON_RUN_AS_NODE: "1" } },
+      mcp: { name: "layerstage", ...this.mcpLaunch()! },
       instructions: agentInstructions(open.name),
       onEvent: (event) => this.emit({ ...event, agent }),
     });

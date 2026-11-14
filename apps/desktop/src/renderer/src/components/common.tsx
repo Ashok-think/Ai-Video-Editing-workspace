@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent as RPointerEvent } from "react";
+import { X as XIcon } from "lucide-react";
 import { evaluateComposition, type Composition, type Project } from "@layerstage/core";
 import { paintDisplayList, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "../assets.ts";
@@ -117,5 +118,45 @@ export function IconButton({ icon, label, onClick, disabled, active, testId, sho
     >
       {icon}
     </button>
+  );
+}
+
+/** The LayerStage mark: three stacked layers. */
+export function AppMark({ size = 18 }: { size?: number }) {
+  return (
+    <span className="app-mark" aria-hidden style={{ width: size + 8, height: size + 8 }}>
+      <svg viewBox="0 0 24 24" width={size} height={size}>
+        <path d="M12 3 21 7.5 12 12 3 7.5Z" fill="#ffffff" opacity=".95" />
+        <path d="M12 8.2 21 12.7 12 17.2 3 12.7Z" fill="var(--accent-2)" opacity=".85" />
+        <path d="M12 13.4 21 17.9 12 22.4 3 17.9Z" fill="var(--accent)" />
+      </svg>
+    </span>
+  );
+}
+
+/** A centred dialog over a dimmed page. Closes on Escape and on a click outside. */
+export function Modal({ title, onClose, children, testId, wide }: { title: string; onClose(): void; children: ReactNode; testId?: string; wide?: boolean }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} data-testid={testId}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button className="icon-button" aria-label="Close" title="Close (Esc)" data-testid="modal-close" onClick={onClose}>
+            <XIcon size={15} />
+          </button>
+        </div>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
   );
 }

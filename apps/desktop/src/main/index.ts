@@ -2,9 +2,11 @@ import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type IpcMainInvokeEvent } from "electron";
 import type { AgentId, TurnRequest } from "@layerstage/agents/types";
 import { AUDIO_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_EXTENSIONS, VIDEO_EXTENSIONS } from "@layerstage/engine";
-import { ASSET_SCHEME, IPC, type ExportRequest } from "../shared/api.ts";
+import { ASSET_SCHEME, IPC, type ExportRequest, type NewProjectRequest, type OpenedProject } from "../shared/api.ts";
 import { AgentService } from "./agent-service.ts";
+import { buildMenu } from "./menu.ts";
 import { ProjectService } from "./project-service.ts";
+import { RecentProjects } from "./recent.ts";
 
 // Lets tests and portable setups keep app data in a chosen folder.
 if (process.env.LAYERSTAGE_USER_DATA) app.setPath("userData", path.resolve(process.env.LAYERSTAGE_USER_DATA));
@@ -47,12 +49,45 @@ function handle<A extends unknown[], R>(channel: string, fn: (...args: A) => Pro
   });
 }
 
+/** The example's working copy in app data (copied from the bundled one on first open). */
+const exampleTarget = () => path.join(app.getPath("userData"), "projects", "launch-kit");
+let recent: RecentProjects;
+
+/** Opens a project and puts it at the top of the home screen's list. */
+async function opened(open: Promise<OpenedProject>): Promise<OpenedProject> {
+  const result = await open;
+  await recent.touch(result.dir).catch(() => undefined);
+  return result;
+}
+
 function registerIpc() {
-  handle(IPC.openExample, () => service.openExample(exampleSource(), app.getPath("userData")));
+  handle(IPC.openExample, () => opened(service.openExample(exampleSource(), app.getPath("userData"))));
   handle(IPC.openDialog, async () => {
     const result = await dialog.showOpenDialog(mainWindow!, { title: "Open project folder", properties: ["openDirectory"] });
     const dir = result.filePaths[0];
-    return result.canceled || !dir ? null : service.open(dir);
+    return result.canceled || !dir ? null : opened(service.open(dir));
+  });
+  handle(IPC.listRecent, () => recent.list(exampleSource()));
+  handle(IPC.openRecent, async (dir: string) => {
+    if (typeof dir !== "string") throw new Error("Invalid folder");
+    // The renderer may only reopen folders the person opened before, never an arbitrary path.
+    if (!(await recent.allowed(dir))) throw new Error("That folder is not in the recent projects list");
+    const isExample = path.resolve(dir).toLowerCase() === exampleTarget().toLowerCase();
+    return opened(isExample ? service.openExample(exampleSource(), app.getPath("userData")) : service.open(dir));
+  });
+  // New projects go to Documents/LayerStage (LAYERSTAGE_PROJECTS_DIR overrides it, for tests and portable setups).
+  const projectsDir = () => (process.env.LAYERSTAGE_PROJECTS_DIR ? path.resolve(process.env.LAYERSTAGE_PROJECTS_DIR) : path.join(app.getPath("documents"), "LayerStage"));
+  handle(IPC.createProject, (request: NewProjectRequest) => opened(service.create(request, exampleSource(), projectsDir())));
+  handle(IPC.removeRecent, async (dir: string) => {
+    if (typeof dir === "string") await recent.remove(dir);
+  });
+  handle(IPC.saveThumbnail, async (dataUrl: string) => {
+    if (service.dir && typeof dataUrl === "string") await recent.saveThumbnail(service.dir, dataUrl);
+  });
+  handle(IPC.connectionInfo, () => agents.connections());
+  handle(IPC.credits, async (compositionId: string) => {
+    if (typeof compositionId !== "string") throw new Error("Invalid composition");
+    return service.credits(compositionId);
   });
   // The patch engine validates untrusted input itself and answers with structured issues.
   handle(IPC.apply, async (patch: unknown) => service.apply(patch));
@@ -111,7 +146,11 @@ function createWindow() {
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   // The editor is a single page: block navigation and new windows.
   mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // Links (install pages for agents) open in the system browser; no new app windows.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\/[^\s]+$/.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
   mainWindow.on("closed", () => {
     mainWindow = undefined;
   });
@@ -122,8 +161,10 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  recent = new RecentProjects(app.getPath("userData"), exampleTarget());
   protocol.handle(ASSET_SCHEME, (request) => service.serveAsset(request));
   registerIpc();
+  buildMenu(() => mainWindow);
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

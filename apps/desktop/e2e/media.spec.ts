@@ -22,7 +22,7 @@ async function seek(page: Page, seconds: number) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?project=example");
   await expect(page.getByTestId("revision")).toContainText("r0");
   await page.getByTestId("comp-reel").click();
   await expect(page.getByTestId("timeline")).toBeVisible();

@@ -1,10 +1,47 @@
-import { Download, FolderOpen, PanelBottom, PanelLeft, PanelRight, MessageSquare, Redo2, Undo2, ChevronDown, Image as ImageIcon, Film } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Download, FolderOpen, House, Maximize2, Minimize2, PanelBottom, PanelLeft, PanelRight, MessageSquare, Redo2, Settings, ShieldCheck, Undo2, ChevronDown, Image as ImageIcon, Film } from "lucide-react";
 import { evaluateComposition } from "@layerstage/core";
-import { paintDisplayList, type Ctx2D } from "@layerstage/render";
+import { CREDIT_LABEL, CREDIT_LABEL_AI, paintCreditLabel, paintDisplayList, type Ctx2D } from "@layerstage/render";
+import { goHome } from "../actions.ts";
 import { paintResources } from "../assets.ts";
+import { toggleFullscreen, useFullscreen } from "../fullscreen.ts";
+import { useSettings, type LabelMode } from "../settings.ts";
+import { MOD } from "../shortcuts.ts";
 import { useComposition, useEditor } from "../store.ts";
-import type { ExportFormat } from "../../../shared/api.ts";
-import { IconButton, MenuButton } from "./common.tsx";
+import type { CreditsSummary, ExportFormat } from "../../../shared/api.ts";
+import { AppMark, IconButton, MenuButton } from "./common.tsx";
+
+/** In the export menu: what the file will say about AI involvement, and the visible label choice. */
+function ExportCredits({ compositionId }: { compositionId: string }) {
+  const backend = useEditor((s) => s.backend);
+  const revision = useEditor((s) => s.project?.revision);
+  const label = useSettings((s) => s.label);
+  const setLabel = useSettings((s) => s.setLabel);
+  const [credits, setCredits] = useState<CreditsSummary>();
+  useEffect(() => {
+    void backend?.credits(compositionId).then(setCredits, () => setCredits(undefined));
+  }, [backend, compositionId, revision]);
+  const labels: { id: LabelMode; text: string }[] = [
+    { id: "ai", text: "Label if AI helped" },
+    { id: "always", text: "Always label" },
+    { id: "never", text: "No label" },
+  ];
+  return (
+    <div className="export-credits" data-testid="export-credits">
+      <div className="credit-line">
+        <ShieldCheck size={13} />
+        <span>{credits ? credits.text : "Checking who made this…"}</span>
+      </div>
+      <div className="segmented small" role="radiogroup" aria-label="Visible label">
+        {labels.map((l) => (
+          <button key={l.id} role="radio" aria-checked={label === l.id} data-testid={`export-label-${l.id}`} className={label === l.id ? "on" : ""} onClick={() => setLabel(l.id)}>
+            {l.text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function TitleBar() {
   const project = useEditor((s) => s.project);
@@ -22,26 +59,36 @@ export function TitleBar() {
   const setProject = useEditor((s) => s.setProject);
   const layout = useEditor((s) => s.layout);
   const setLayout = useEditor((s) => s.setLayout);
+  const openSettings = useSettings((s) => s.openSettings);
+  const fullscreen = useFullscreen();
 
   if (!project || !backend || !comp) return <header className="titlebar" />;
 
   /** PNG rendered in the page with the shared painter (used by the browser build). */
-  const renderPng = async (): Promise<Blob> => {
+  const renderPng = async (label?: string): Promise<Blob> => {
     const canvas = document.createElement("canvas");
     canvas.width = comp.stage.width;
     canvas.height = comp.stage.height;
     const list = evaluateComposition(project, comp.composition_id, comp.kind === "video" ? tick : 0);
-    paintDisplayList(canvas.getContext("2d") as unknown as Ctx2D, list, paintResources(project));
+    const resources = paintResources(project);
+    const ctx = canvas.getContext("2d") as unknown as Ctx2D;
+    paintDisplayList(ctx, list, resources);
+    const body = project.tokens["font.body"];
+    if (label && body?.type === "font") paintCreditLabel(ctx, canvas.width, canvas.height, label, resources.fontFamily!(body.asset_id));
     return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("PNG encoding failed"))), "image/png"));
   };
 
   const runExport = async (format: ExportFormat) => {
     setExporting({ composition_id: comp.composition_id, format });
-    const outcome = await backend.exportComposition({ composition_id: comp.composition_id, format, ...(format === "png" && comp.kind === "video" ? { tick } : {}) }, renderPng);
+    const label = useSettings.getState().label;
+    // The browser build renders PNGs in the page, so it paints the same label itself.
+    const credits = format === "png" && backend.kind === "web" ? await backend.credits(comp.composition_id) : undefined;
+    const labelText = credits && (label === "always" ? (credits.ai_involved ? CREDIT_LABEL_AI : CREDIT_LABEL) : label === "ai" && credits.ai_involved ? CREDIT_LABEL_AI : undefined);
+    const outcome = await backend.exportComposition({ composition_id: comp.composition_id, format, label, ...(format === "png" && comp.kind === "video" ? { tick } : {}) }, () => renderPng(labelText));
     setExporting(undefined);
     setNotice(
       outcome.ok
-        ? { kind: "info", text: `Exported ${outcome.output}${outcome.frames > 1 ? ` (${outcome.frames} frames in ${outcome.seconds}s${outcome.encoder ? `, ${outcome.encoder}` : ""})` : ""}.${outcome.licensing_note ? ` ${outcome.licensing_note}` : ""}` }
+        ? { kind: "info", text: `Exported ${outcome.output}${outcome.frames > 1 ? ` (${outcome.frames} frames in ${outcome.seconds}s${outcome.encoder ? `, ${outcome.encoder}` : ""})` : ""}.${outcome.credits ? ` ${outcome.credits}` : ""}${outcome.licensing_note ? ` ${outcome.licensing_note}` : ""}` }
         : { kind: "error", text: outcome.error },
     );
     if (outcome.ok && backend.revealInFolder && backend.kind === "desktop") void backend.revealInFolder(outcome.output);
@@ -53,15 +100,10 @@ export function TitleBar() {
   return (
     <header className="titlebar">
       <div className="tb-left">
-        <span className="app-mark" aria-hidden>
-          <svg viewBox="0 0 24 24" width="18" height="18">
-            <path d="M12 3 21 7.5 12 12 3 7.5Z" fill="#ffffff" opacity=".95" />
-            <path d="M12 8.2 21 12.7 12 17.2 3 12.7Z" fill="var(--accent-2)" opacity=".85" />
-            <path d="M12 13.4 21 17.9 12 22.4 3 17.9Z" fill="var(--accent)" />
-          </svg>
-        </span>
+        <AppMark />
         <span className="app-name">LayerStage</span>
         <span className="tb-sep" />
+        <IconButton icon={<House size={15} />} label="Home: all projects, new video, new poster" shortcut={`${MOD}+Shift+H`} testId="go-home" onClick={() => void goHome()} />
         {backend.openOther && (
           <IconButton
             icon={<FolderOpen size={15} />}
@@ -91,6 +133,9 @@ export function TitleBar() {
         <IconButton icon={<PanelRight size={15} />} label="Toggle inspector" active={layout.showInspector} onClick={() => setLayout({ showInspector: !layout.showInspector })} />
         <IconButton icon={<MessageSquare size={15} />} label="Toggle agent chat" testId="toggle-agent" active={layout.showAgent} onClick={() => setLayout({ showAgent: !layout.showAgent })} />
         {isVideo && <IconButton icon={<PanelBottom size={15} />} label="Timeline" active onClick={() => setLayout({ timeline: layout.timeline < 120 ? 260 : 96 })} />}
+        <span className="tb-sep" />
+        <IconButton icon={fullscreen === "app" ? <Minimize2 size={15} /> : <Maximize2 size={15} />} label={fullscreen === "app" ? "Exit full screen (Esc)" : "Full screen"} shortcut="F11" testId="app-fullscreen" active={fullscreen === "app"} onClick={() => void toggleFullscreen("app")} />
+        <IconButton icon={<Settings size={15} />} label="Settings, themes and connections" shortcut={`${MOD}+,`} testId="open-settings" onClick={() => openSettings("appearance")} />
         <span className="tb-sep" />
         <MenuButton
           align="right"
@@ -149,6 +194,7 @@ export function TitleBar() {
                   </button>
                 </>
               )}
+              <ExportCredits compositionId={comp.composition_id} />
               <div className="menu-foot">Rendered on this computer. Nothing is uploaded.</div>
             </>
           )}
