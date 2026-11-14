@@ -4,15 +4,20 @@
  */
 import {
   findNode,
+  isMediaNode,
+  isVisualNode,
   sampleAnimation,
   secondsToTicks,
   ticksPerFrame,
   type Animation,
+  type AudioNode,
+  type AudioRole,
   type Composition,
   type Node,
   type PatchOp,
   type Project,
   type TextNode,
+  type VideoNode,
 } from "@layerstage/core";
 
 export function uniqueId(project: Project, base: string): string {
@@ -136,7 +141,7 @@ export function duplicateNode(project: Project, nodeId: string): { ops: PatchOp[
   const copy = JSON.parse(JSON.stringify(loc.node)) as Node;
   copy.node_id = id;
   copy.name = `${loc.node.name} copy`;
-  copy.transform = { ...copy.transform, x: copy.transform.x + 24, y: copy.transform.y + 24 };
+  if (isVisualNode(copy)) copy.transform = { ...copy.transform, x: copy.transform.x + 24, y: copy.transform.y + 24 };
   delete copy.component_id;
   copy.provenance = authored;
   return { ops: [{ op: "add_node", composition_id: loc.composition.composition_id, node: copy, index: loc.nodeIndex + 1 }], id };
@@ -205,21 +210,97 @@ export function splitNode(project: Project, nodeId: string, tick: number): { ops
   second.timing = { start: at, duration: secondLen };
   delete second.component_id;
   const tpf = ticksPerFrame(comp.fps);
-  if (node.animations?.length) second.animations = node.animations.map((a) => cutAnimation(a, firstLen, duration, tpf));
-  return {
-    id,
-    ops: [
+  // The second half of a media clip continues where the first half stops in the source file.
+  if (isMediaNode(second) && isMediaNode(node)) {
+    second.source_start = node.source_start + firstLen;
+    if (second.type === "audio" && node.type === "audio") {
+      // Fade in stays on the first half, fade out moves to the second half.
+      second.fade_in = 0;
+      second.fade_out = Math.min(node.fade_out, secondLen);
+    }
+  }
+  const ops: PatchOp[] = [];
+  if (node.type === "audio") {
+    ops.push({ op: "update_node", node_id: nodeId, set: { timing: { start, duration: firstLen }, fade_in: Math.min(node.fade_in, firstLen), fade_out: 0 } });
+  } else {
+    if (node.animations?.length && isVisualNode(second)) second.animations = node.animations.map((a) => cutAnimation(a, firstLen, duration, tpf));
+    ops.push(
       { op: "update_node", node_id: nodeId, set: { timing: { start, duration: firstLen } } },
       { op: "set_animations", node_id: nodeId, animations: (node.animations ?? []).map((a) => cutAnimation(a, 0, firstLen, tpf)) },
-      { op: "add_node", composition_id: comp.composition_id, node: second, index: loc.nodeIndex + 1 },
-    ],
+    );
+  }
+  ops.push({ op: "add_node", composition_id: comp.composition_id, node: second, index: loc.nodeIndex + 1 });
+  return { id, ops };
+}
+
+/** Largest timing a media clip may have: it cannot play past the end of its source file or the composition. */
+export function mediaMaxDuration(project: Project, comp: Composition, node: Node, start: number): number {
+  const limit = comp.kind === "video" ? comp.duration - start : Infinity;
+  if (!isMediaNode(node)) return limit;
+  const source = project.assets[node.asset_id]?.duration;
+  return source === undefined ? limit : Math.min(limit, source - node.source_start);
+}
+
+/** Adds a video clip that fills the stage, from the playhead, as long as the source allows. */
+export function addVideo(project: Project, comp: Composition, assetId: string, tick: number): { ops: PatchOp[]; id: string } {
+  const asset = project.assets[assetId];
+  if (!asset || asset.kind !== "video") throw new Error(`"${assetId}" is not a video`);
+  if (comp.kind !== "video") throw new Error("Video clips can only be added to video compositions.");
+  const id = uniqueId(project, `${comp.composition_id}-${assetId}`);
+  const node: VideoNode = {
+    node_id: id,
+    name: assetId.replace(/[-_]+/g, " "),
+    type: "video",
+    transform: { x: 0, y: 0, width: comp.stage.width, height: comp.stage.height, rotation: 0, opacity: 1 },
+    asset_id: assetId,
+    source_start: 0,
+    volume: 1,
+    fit: "cover",
+    provenance: authored,
   };
+  node.timing = mediaTiming(comp, tick, asset.duration);
+  // A full-stage clip goes under the existing layers.
+  return { ops: [{ op: "add_node", composition_id: comp.composition_id, node, index: 0 }], id };
+}
+
+/** Adds an audio clip (music, sound effect or voice) from the playhead. */
+export function addAudio(project: Project, comp: Composition, assetId: string, tick: number, role?: AudioRole): { ops: PatchOp[]; id: string } {
+  const asset = project.assets[assetId];
+  if (!asset || asset.kind !== "audio") throw new Error(`"${assetId}" is not an audio file`);
+  if (comp.kind !== "video") throw new Error("Audio can only be added to video compositions.");
+  const id = uniqueId(project, `${comp.composition_id}-${assetId}`);
+  const timing = mediaTiming(comp, tick, asset.duration);
+  const guessed: AudioRole = role ?? (/music|bed|song|track/i.test(assetId) ? "music" : /\b(voice|vo|voiceover|narration|narrator)\b/i.test(assetId) ? "voice" : timing.duration <= secondsToTicks(3) ? "sfx" : "music");
+  const fade = guessed === "music" ? Math.min(secondsToTicks(0.5), Math.floor(timing.duration / 4)) : 0;
+  const node: AudioNode = {
+    node_id: id,
+    name: assetId.replace(/[-_]+/g, " "),
+    type: "audio",
+    timing,
+    asset_id: assetId,
+    source_start: 0,
+    volume: guessed === "music" ? 0.7 : 1,
+    role: guessed,
+    fade_in: fade,
+    fade_out: fade,
+    provenance: authored,
+  };
+  return { ops: [{ op: "add_node", composition_id: comp.composition_id, node }], id };
+}
+
+function mediaTiming(comp: Composition & { kind: "video" }, tick: number, sourceTicks: number | undefined) {
+  const tpf = ticksPerFrame(comp.fps);
+  const start = Math.min(Math.floor(tick / tpf) * tpf, comp.duration - tpf);
+  let duration = comp.duration - start;
+  if (sourceTicks !== undefined) duration = Math.min(duration, sourceTicks);
+  duration = Math.max(tpf, duration - (duration % tpf));
+  return { start, duration };
 }
 
 export type AnimationPreset = "fade-in" | "fade-out" | "slide-up" | "pop" | "none";
 
 export function animationPreset(comp: Composition, node: Node, preset: AnimationPreset): PatchOp[] {
-  if (comp.kind !== "video") return [];
+  if (comp.kind !== "video" || !isVisualNode(node)) return [];
   const tpf = ticksPerFrame(comp.fps);
   const duration = node.timing?.duration ?? comp.duration;
   const len = Math.min(Math.round(secondsToTicks(0.5) / tpf) * tpf, duration);

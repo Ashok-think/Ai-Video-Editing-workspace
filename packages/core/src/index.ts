@@ -6,4 +6,5 @@ export * from "./query.ts";
 export * from "./editability.ts";
 export * from "./evaluate.ts";
 export * from "./patch.ts";
+export * from "./media.ts";
 export { summarizeProject, type ProjectSummary, type NodeSummary } from "./summary.ts";

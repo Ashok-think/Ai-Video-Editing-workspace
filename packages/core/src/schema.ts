@@ -69,8 +69,10 @@ export const AssetLicense = z.strictObject({
   source_url: z.string().url().optional(),
 });
 
+export const AssetKind = z.enum(["image", "font", "audio", "video"]);
+
 export const Asset = z.strictObject({
-  kind: z.enum(["image", "font", "audio"]),
+  kind: AssetKind,
   path: AssetPath,
   mime: z.string().min(1).max(100),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -78,6 +80,10 @@ export const Asset = z.strictObject({
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
   family: z.string().min(1).max(100).optional(),
+  /** Audio and video assets: length of the media in ticks. */
+  duration: PositiveTicks.optional(),
+  /** Video assets: whether the file has an audio stream (as probed on import). */
+  has_audio: z.boolean().optional(),
   license: AssetLicense.optional(),
 });
 
@@ -132,19 +138,35 @@ export const Animation = z.strictObject({
   keys: z.array(Keyframe).min(2).max(200),
 });
 
-const nodeBase = {
+/** Fields every node has, visual or not. */
+const commonBase = {
   node_id: Id,
   name: z.string().min(1).max(120),
-  transform: Transform,
   /** Video compositions only. If absent, the node spans the whole composition. */
   timing: Timing.optional(),
-  /** Video compositions only. */
-  animations: z.array(Animation).max(5).optional(),
+  /** For audio nodes, hidden means muted. */
   hidden: z.boolean().optional(),
   locked: z.boolean().optional(),
   /** Reusable component this node is an instance of (for example one logo lockup used in two compositions). */
   component_id: Id.optional(),
   provenance: Provenance,
+};
+
+/** Fields of nodes that are drawn on the stage. */
+const nodeBase = {
+  ...commonBase,
+  transform: Transform,
+  /** Video compositions only. */
+  animations: z.array(Animation).max(5).optional(),
+};
+
+/** Fields of nodes that play a media file (video and audio). */
+const mediaFields = {
+  asset_id: Id,
+  /** Where in the source file playback starts, in ticks. Trimming the start of a clip moves this. */
+  source_start: Ticks,
+  /** Linear gain: 0 is silent, 1 is unchanged, up to 2 (+6 dB). */
+  volume: z.number().min(0).max(2),
 };
 
 export const TextStyle = z.strictObject({
@@ -184,7 +206,28 @@ export const RectNode = z.strictObject({
   stroke: Stroke.optional(),
 });
 
-export const Node = z.discriminatedUnion("type", [TextNode, ImageNode, RectNode]);
+/** A video clip drawn on the stage. Its pixels are flattened; its timing, trim, size and volume are native. */
+export const VideoNode = z.strictObject({
+  ...nodeBase,
+  ...mediaFields,
+  type: z.literal("video"),
+  fit: z.enum(["contain", "cover", "fill"]),
+});
+
+export const AudioRole = z.enum(["music", "sfx", "voice"]);
+
+/** Sound with no picture: music, sound effects or voice-over. Video compositions only. */
+export const AudioNode = z.strictObject({
+  ...commonBase,
+  ...mediaFields,
+  type: z.literal("audio"),
+  role: AudioRole,
+  /** Fade in and fade out lengths in ticks. */
+  fade_in: Ticks,
+  fade_out: Ticks,
+});
+
+export const Node = z.discriminatedUnion("type", [TextNode, ImageNode, RectNode, VideoNode, AudioNode]);
 
 export const Stage = z.strictObject({
   width: z.number().int().min(16).max(MAX_STAGE_SIZE),
@@ -250,6 +293,12 @@ export type TextStyle = z.infer<typeof TextStyle>;
 export type TextNode = z.infer<typeof TextNode>;
 export type ImageNode = z.infer<typeof ImageNode>;
 export type RectNode = z.infer<typeof RectNode>;
+export type VideoNode = z.infer<typeof VideoNode>;
+export type AudioNode = z.infer<typeof AudioNode>;
+export type AudioRole = z.infer<typeof AudioRole>;
+export type AssetKind = z.infer<typeof AssetKind>;
+/** Nodes drawn on the stage (everything except audio). */
+export type VisualNode = Exclude<Node, AudioNode>;
 export type Node = z.infer<typeof Node>;
 export type NodeType = Node["type"];
 export type Stage = z.infer<typeof Stage>;
@@ -257,6 +306,14 @@ export type ImageComposition = z.infer<typeof ImageComposition>;
 export type VideoComposition = z.infer<typeof VideoComposition>;
 export type Composition = z.infer<typeof Composition>;
 export type Project = z.infer<typeof Project>;
+
+export function isVisualNode(node: Node): node is VisualNode {
+  return node.type !== "audio";
+}
+
+export function isMediaNode(node: Node): node is VideoNode | AudioNode {
+  return node.type === "video" || node.type === "audio";
+}
 
 export function isTokenRef(value: unknown): value is TokenRef {
   return typeof value === "object" && value !== null && "token" in value;

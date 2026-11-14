@@ -5,13 +5,15 @@
  *
  * Run: pnpm example
  */
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { Canvas } from "@napi-rs/canvas";
 import { parseProject, secondsToTicks, type Asset, type Project } from "@layerstage/core";
-import { serializeProject } from "@layerstage/engine";
+import { probeMedia, resolveFfmpeg, serializeProject } from "@layerstage/engine";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dir = path.join(root, "examples", "launch-kit");
@@ -55,10 +57,70 @@ async function drawLogo(file: string) {
   return size;
 }
 
+const run = promisify(execFile);
+
+/**
+ * Example media, synthesised by FFmpeg from its built-in test sources, so the
+ * repository owns every byte. WebM/VP9 and Ogg/Opus play in every Chromium
+ * build, including the one Playwright uses. Files are only generated when
+ * missing (or with --regen-media), because encoder output can differ between
+ * FFmpeg builds and would change the recorded hashes.
+ */
+const MEDIA: { file: string; args: string[] }[] = [
+  {
+    file: "motion-loop.webm",
+    args: [
+      "-f", "lavfi", "-i", "gradients=s=720x1280:r=30:d=8:c0=0x2a1f6b:c1=0xff5a36:c2=0x111111:c3=0x8b7bff:n=4:speed=0.06:type=radial:seed=7",
+      "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "40", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-pix_fmt", "yuv420p", "-an",
+    ],
+  },
+  {
+    // A two-chord pad (A minor, F major) that swells every 2 s. Each swell starts and ends at zero, so the chord changes do not click.
+    file: "music-bed.ogg",
+    args: [
+      "-f", "lavfi", "-i",
+      "aevalsrc=exprs=" +
+        "(0.5-0.5*cos(PI*mod(t\\,2)))*(0.16*sin(2*PI*if(lt(mod(t\\,4)\\,2)\\,220\\,174.61)*t)+0.12*sin(2*PI*if(lt(mod(t\\,4)\\,2)\\,261.63\\,220)*t)+0.1*sin(2*PI*if(lt(mod(t\\,4)\\,2)\\,329.63\\,261.63)*t)+0.08*sin(2*PI*if(lt(mod(t\\,4)\\,2)\\,110\\,87.31)*t))" +
+        "|(0.5-0.5*cos(PI*mod(t\\,2)))*(0.16*sin(2*PI*if(lt(mod(t\\,4)\\,2)\\,220.6\\,175.1)*t)+0.12*sin(2*PI*if(lt(mod(t\\,4)\\,2)\\,262.3\\,220.6)*t)+0.1*sin(2*PI*if(lt(mod(t\\,4)\\,2)\\,330.4\\,262.3)*t)+0.08*sin(2*PI*if(lt(mod(t\\,4)\\,2)\\,110\\,87.31)*t))" +
+        ":s=48000:d=10",
+      "-c:a", "libopus", "-b:a", "64k", "-vn",
+    ],
+  },
+  {
+    file: "whoosh.ogg",
+    args: [
+      "-f", "lavfi", "-i", "anoisesrc=d=0.8:c=pink:r=48000:a=0.6:seed=11",
+      "-af", "highpass=f=300,lowpass=f=5000,afade=t=in:st=0:d=0.35,afade=t=out:st=0.35:d=0.45,aformat=channel_layouts=stereo",
+      "-c:a", "libopus", "-b:a", "64k", "-vn",
+    ],
+  },
+];
+
+async function ensureMedia(force: boolean) {
+  const ffmpeg = await resolveFfmpeg();
+  for (const item of MEDIA) {
+    const out = path.join(assetsDir, item.file);
+    const exists = await access(out).then(() => true, () => false);
+    if (exists && !force) continue;
+    await run(ffmpeg.path, ["-hide_banner", "-loglevel", "error", "-y", ...item.args, "-map_metadata", "-1", "-fflags", "+bitexact", out], { timeout: 120000 });
+    process.stdout.write(`Generated ${out}\n`);
+  }
+}
+
+async function mediaAsset(file: string, mime: string): Promise<Asset> {
+  const info = await probeMedia(path.join(assetsDir, file));
+  const license = { name: "Generated for this repository by scripts/create-example.ts (FFmpeg test sources)" };
+  if (info.video) {
+    return fileAsset(file, { kind: "video", mime, width: info.video.width, height: info.video.height, duration: info.duration, has_audio: Boolean(info.audio), license });
+  }
+  return fileAsset(file, { kind: "audio", mime, duration: info.duration, license });
+}
+
 const authored = { source: "authored" as const, actor: "example" };
 
 async function main() {
   const logoSize = await drawLogo("logo-mark.png");
+  await ensureMedia(process.argv.includes("--regen-media"));
 
   const project: Project = {
     format: "layerstage.project",
@@ -92,6 +154,9 @@ async function main() {
         height: logoSize,
         license: { name: "Generated for this repository by scripts/create-example.ts" },
       }),
+      "motion-loop": await mediaAsset("motion-loop.webm", "video/webm"),
+      "music-bed": await mediaAsset("music-bed.ogg", "audio/ogg"),
+      "sfx-whoosh": await mediaAsset("whoosh.ogg", "audio/ogg"),
     },
     tokens: {
       "brand.primary": { type: "color", value: "#ff5a36" },
@@ -177,6 +242,18 @@ async function main() {
         duration: s(8),
         stage: { width: 1080, height: 1920, background: { token: "brand.ink" } },
         nodes: [
+          {
+            node_id: "reel-background",
+            name: "Background loop",
+            type: "video",
+            transform: { x: 0, y: 0, width: 1080, height: 1920, rotation: 0, opacity: 0.45 },
+            timing: { start: 0, duration: s(8) },
+            asset_id: "motion-loop",
+            source_start: 0,
+            volume: 0,
+            fit: "cover",
+            provenance: authored,
+          },
           {
             node_id: "reel-accent",
             name: "Accent block",
@@ -295,6 +372,32 @@ async function main() {
                 ],
               },
             ],
+            provenance: authored,
+          },
+          {
+            node_id: "reel-music",
+            name: "Music bed",
+            type: "audio",
+            timing: { start: 0, duration: s(8) },
+            asset_id: "music-bed",
+            source_start: 0,
+            volume: 0.7,
+            role: "music",
+            fade_in: s(0.5),
+            fade_out: s(1.5),
+            provenance: authored,
+          },
+          {
+            node_id: "reel-whoosh",
+            name: "Whoosh",
+            type: "audio",
+            timing: { start: s(4.4), duration: s(0.8) },
+            asset_id: "sfx-whoosh",
+            source_start: 0,
+            volume: 1,
+            role: "sfx",
+            fade_in: 0,
+            fade_out: 0,
             provenance: authored,
           },
         ],

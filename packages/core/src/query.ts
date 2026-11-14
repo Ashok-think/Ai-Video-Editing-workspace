@@ -50,6 +50,8 @@ export function nodeDependencies(project: Project, node: Node): NodeDependencies
       break;
     }
     case "image":
+    case "video":
+    case "audio":
       deps.assets.add(node.asset_id);
       break;
     case "rect":

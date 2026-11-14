@@ -17,6 +17,7 @@ import { compositionDependencies, findComposition, findNode } from "./query.ts";
 import {
   Animation,
   Asset,
+  AudioRole,
   Composition as CompositionSchema,
   DottedName,
   HexColor,
@@ -55,6 +56,13 @@ const NodeSet = z.strictObject({
   fill: Paint.optional(),
   radius: z.number().nonnegative().max(10000).optional(),
   stroke: Stroke.optional(),
+  // video and audio
+  source_start: z.number().int().nonnegative().max(MAX_DURATION_TICKS).optional(),
+  volume: z.number().min(0).max(2).optional(),
+  // audio
+  role: AudioRole.optional(),
+  fade_in: z.number().int().nonnegative().max(MAX_DURATION_TICKS).optional(),
+  fade_out: z.number().int().nonnegative().max(MAX_DURATION_TICKS).optional(),
 });
 
 const UnsettableNodeKey = z.enum(["timing", "stroke", "component_id", "hidden", "locked"]);
@@ -126,9 +134,11 @@ class OpError extends Error {
 }
 
 const TYPE_KEYS: Record<NodeT["type"], readonly string[]> = {
-  text: ["text", "style"],
-  image: ["asset_id", "fit"],
-  rect: ["fill", "radius", "stroke"],
+  text: ["text", "style", "transform"],
+  image: ["asset_id", "fit", "transform"],
+  rect: ["fill", "radius", "stroke", "transform"],
+  video: ["asset_id", "fit", "source_start", "volume", "transform"],
+  audio: ["asset_id", "source_start", "volume", "role", "fade_in", "fade_out"],
 };
 const TYPE_SPECIFIC = new Set(Object.values(TYPE_KEYS).flat());
 
@@ -198,9 +208,11 @@ function applyOp(project: Project, op: PatchOp): PatchOp {
       return updateNode(project, op);
     case "set_animations": {
       const loc = requireNode(project, op.node_id);
-      const prev = loc.node.animations ?? [];
-      if (op.animations.length === 0) delete loc.node.animations;
-      else loc.node.animations = clone(op.animations);
+      const node = loc.node;
+      if (node.type === "audio") throw new OpError("property_not_applicable", `Audio node "${op.node_id}" has no visual animation`);
+      const prev = node.animations ?? [];
+      if (op.animations.length === 0) delete node.animations;
+      else node.animations = clone(op.animations);
       return { op: "set_animations", node_id: op.node_id, animations: clone(prev) };
     }
     case "add_composition": {

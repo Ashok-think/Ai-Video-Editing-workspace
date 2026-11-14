@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { probeMedia } from "@layerstage/engine";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverJs = path.resolve(here, "../dist/server.js");
@@ -45,6 +46,7 @@ describe("Video Director MCP over stdio", () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       "composition_create",
       "export_composition",
+      "media_add",
       "node_get",
       "project_apply_patch",
       "project_summary",
@@ -149,7 +151,29 @@ describe("Video Director MCP over stdio", () => {
     const exported = data(await client.callTool({ name: "export_composition", arguments: { composition_id: made.composition_id, format: "mp4" } }));
     expect(exported.ok).toBe(true);
     expect(exported.frames).toBe(180);
+    // The project's music bed is laid under the generated video and mixed into the file.
+    expect(comp.nodes.some((n: { type: string; asset_id?: string }) => n.type === "audio" && n.asset_id === "music-bed")).toBe(true);
+    expect(exported.audio).toEqual({ clips: 1, encoder: "aac" });
+    expect((await probeMedia(exported.output)).audio?.codec).toBe("aac");
   }, 60000);
+
+  it("places video and audio clips with media_add, inside the source length", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    const sfx = data(await client.callTool({ name: "media_add", arguments: { composition_id: "reel", asset_id: "sfx-whoosh", start_seconds: 1.5, duration_seconds: 5, volume: 0.5 } }));
+    expect(sfx.ok).toBe(true);
+    const video = data(await client.callTool({ name: "media_add", arguments: { composition_id: "reel", asset_id: "motion-loop", start_seconds: 6, source_start_seconds: 1 } }));
+    expect(video.ok).toBe(true);
+    const reel = (await readProject(dir)).compositions.find((c: { composition_id: string }) => c.composition_id === "reel");
+    const a = reel.nodes.find((n: { node_id: string }) => n.node_id === sfx.node_id);
+    // Asked for 5 s, but the whoosh file is 0.81 s: the clip stops at the last whole frame inside it.
+    expect([a.type, a.role, a.volume, a.timing.duration]).toEqual(["audio", "sfx", 0.5, 24 * (705_600_000 / 30)]);
+    expect(a.provenance).toEqual({ source: "agent", tool: "media_add" });
+    const v = reel.nodes[0];
+    expect([v.node_id, v.type, v.source_start, v.timing.start, v.timing.duration]).toEqual([video.node_id, "video", 705_600_000, 6 * 705_600_000, 2 * 705_600_000]);
+    const wrong = await client.callTool({ name: "media_add", arguments: { composition_id: "poster", asset_id: "sfx-whoosh", start_seconds: 0 } });
+    expect(wrong.isError).toBe(true);
+  }, 30000);
 
   it("renders a preview image without touching the project", async () => {
     const dir = await tempProject();

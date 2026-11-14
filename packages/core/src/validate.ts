@@ -57,6 +57,8 @@ export function semanticIssues(project: Project): ValidationIssue[] {
   for (const [assetId, asset] of Object.entries(project.assets)) {
     if (asset.kind === "font" && !asset.family) add("font_family_missing", ["assets", assetId, "family"], `Font asset "${assetId}" needs a family name`);
     if (asset.kind === "image" && (!asset.width || !asset.height)) add("image_size_missing", ["assets", assetId], `Image asset "${assetId}" needs width and height`);
+    if (asset.kind === "video" && (!asset.width || !asset.height)) add("video_size_missing", ["assets", assetId], `Video asset "${assetId}" needs width and height`);
+    if ((asset.kind === "video" || asset.kind === "audio") && !asset.duration) add("media_duration_missing", ["assets", assetId], `${asset.kind} asset "${assetId}" needs a duration`);
   }
 
   const checkPaint = (paint: Paint, path: IssuePath) => {
@@ -128,6 +130,22 @@ export function semanticIssues(project: Project): ValidationIssue[] {
           checkPaint(node.fill, [...nodePath, "fill"]);
           if (node.stroke) checkPaint(node.stroke.paint, [...nodePath, "stroke", "paint"]);
           break;
+        case "video":
+        case "audio": {
+          if (comp.kind !== "video") {
+            add("media_in_image", nodePath, `${node.type} layers belong in video compositions`);
+            break;
+          }
+          const asset = project.assets[node.asset_id];
+          if (!asset) add("unknown_asset", [...nodePath, "asset_id"], `Unknown asset "${node.asset_id}"`);
+          else if (asset.kind !== node.type) add("asset_kind_mismatch", [...nodePath, "asset_id"], `Asset "${node.asset_id}" is ${asset.kind}, expected ${node.type}`);
+          else if (asset.duration !== undefined && node.source_start >= asset.duration) add("source_out_of_range", [...nodePath, "source_start"], "Source start is after the end of the media file");
+          if (node.type === "audio") {
+            const length = node.timing?.duration ?? comp.duration;
+            if (node.fade_in + node.fade_out > length) add("fades_too_long", [...nodePath, "fade_in"], "Fade in plus fade out is longer than the clip");
+          }
+          break;
+        }
       }
     });
   });
@@ -141,9 +159,10 @@ function checkNodeTime(
   nodePath: IssuePath,
   add: (code: string, path: IssuePath, message: string) => void,
 ) {
+  const animations = node.type === "audio" ? undefined : node.animations;
   if (comp.kind === "image") {
     if (node.timing) add("timing_in_image", [...nodePath, "timing"], "Image compositions are still: nodes cannot have timing");
-    if (node.animations?.length) add("animation_in_image", [...nodePath, "animations"], "Image compositions are still: nodes cannot have animations");
+    if (animations?.length) add("animation_in_image", [...nodePath, "animations"], "Image compositions are still: nodes cannot have animations");
     return;
   }
 
@@ -153,7 +172,7 @@ function checkNodeTime(
   }
 
   const seenProps = new Set<string>();
-  node.animations?.forEach((anim, ai) => {
+  animations?.forEach((anim, ai) => {
     const animPath: IssuePath = [...nodePath, "animations", ai];
     if (seenProps.has(anim.property)) add("duplicate_animation", [...animPath, "property"], `Property "${anim.property}" is animated twice`);
     seenProps.add(anim.property);

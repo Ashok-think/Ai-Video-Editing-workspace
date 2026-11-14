@@ -55,6 +55,42 @@
       "license": {
         "name": "Generated for this repository by scripts/create-example.ts"
       }
+    },
+    "motion-loop": {
+      "kind": "video",
+      "path": "assets/motion-loop.webm",
+      "mime": "video/webm",
+      "sha256": "5d93ce6ff86ecf8db29285fb551f39737bf488e30a2f9daa340e7fc6d661d1a0",
+      "bytes": 18967,
+      "width": 720,
+      "height": 1280,
+      "duration": 5644800000,
+      "has_audio": false,
+      "license": {
+        "name": "Generated for this repository by scripts/create-example.ts (FFmpeg test sources)"
+      }
+    },
+    "music-bed": {
+      "kind": "audio",
+      "path": "assets/music-bed.ogg",
+      "mime": "audio/ogg",
+      "sha256": "6f0551553ee2d0eea1751b4833c37672b3143f7a71597217bcde2b095d2caa9c",
+      "bytes": 129870,
+      "duration": 7063056000,
+      "license": {
+        "name": "Generated for this repository by scripts/create-example.ts (FFmpeg test sources)"
+      }
+    },
+    "sfx-whoosh": {
+      "kind": "audio",
+      "path": "assets/whoosh.ogg",
+      "mime": "audio/ogg",
+      "sha256": "26f29bb45d14cf98c2c445b80d766f06dedbeab5dd73ce23b5571c7191dd2a1b",
+      "bytes": 5301,
+      "duration": 571536000,
+      "license": {
+        "name": "Generated for this repository by scripts/create-example.ts (FFmpeg test sources)"
+      }
     }
   },
   "tokens": {
@@ -109,6 +145,10 @@
         {
           "node_id": "poster-band",
           "name": "Brand band",
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 0,
             "y": 0,
@@ -116,10 +156,6 @@
             "height": 520,
             "rotation": 0,
             "opacity": 1
-          },
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
           },
           "type": "rect",
           "fill": {
@@ -130,6 +166,11 @@
         {
           "node_id": "poster-logo",
           "name": "Logo",
+          "component_id": "logo-mark",
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 80,
             "y": 80,
@@ -138,11 +179,6 @@
             "rotation": 0,
             "opacity": 1
           },
-          "component_id": "logo-mark",
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
-          },
           "type": "image",
           "asset_id": "logo-mark",
           "fit": "contain"
@@ -150,6 +186,10 @@
         {
           "node_id": "poster-headline",
           "name": "Headline",
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 80,
             "y": 560,
@@ -157,10 +197,6 @@
             "height": 400,
             "rotation": 0,
             "opacity": 1
-          },
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
           },
           "type": "text",
           "text": {
@@ -183,6 +219,10 @@
         {
           "node_id": "poster-subhead",
           "name": "Subhead",
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 80,
             "y": 980,
@@ -190,10 +230,6 @@
             "height": 130,
             "rotation": 0,
             "opacity": 1
-          },
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
           },
           "type": "text",
           "text": {
@@ -216,6 +252,10 @@
         {
           "node_id": "poster-cta-bg",
           "name": "CTA button",
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 80,
             "y": 1160,
@@ -223,10 +263,6 @@
             "height": 110,
             "rotation": 0,
             "opacity": 1
-          },
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
           },
           "type": "rect",
           "fill": {
@@ -237,6 +273,10 @@
         {
           "node_id": "poster-cta",
           "name": "CTA label",
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 80,
             "y": 1160,
@@ -244,10 +284,6 @@
             "height": 110,
             "rotation": 0,
             "opacity": 1
-          },
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
           },
           "type": "text",
           "text": {
@@ -282,8 +318,37 @@
       },
       "nodes": [
         {
+          "node_id": "reel-background",
+          "name": "Background loop",
+          "timing": {
+            "start": 0,
+            "duration": 5644800000
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "transform": {
+            "x": 0,
+            "y": 0,
+            "width": 1080,
+            "height": 1920,
+            "rotation": 0,
+            "opacity": 0.45
+          },
+          "asset_id": "motion-loop",
+          "source_start": 0,
+          "volume": 0,
+          "type": "video",
+          "fit": "cover"
+        },
+        {
           "node_id": "reel-accent",
           "name": "Accent block",
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 0,
             "y": 1260,
@@ -309,10 +374,6 @@
               ]
             }
           ],
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
-          },
           "type": "rect",
           "fill": {
             "token": "brand.primary"
@@ -322,6 +383,11 @@
         {
           "node_id": "reel-logo",
           "name": "Logo",
+          "component_id": "logo-mark",
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 440,
             "y": 220,
@@ -347,11 +413,6 @@
               ]
             }
           ],
-          "component_id": "logo-mark",
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
-          },
           "type": "image",
           "asset_id": "logo-mark",
           "fit": "contain"
@@ -359,6 +420,14 @@
         {
           "node_id": "reel-headline",
           "name": "Headline",
+          "timing": {
+            "start": 352800000,
+            "duration": 5292000000
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 80,
             "y": 520,
@@ -366,10 +435,6 @@
             "height": 560,
             "rotation": 0,
             "opacity": 1
-          },
-          "timing": {
-            "start": 352800000,
-            "duration": 5292000000
           },
           "animations": [
             {
@@ -403,10 +468,6 @@
               ]
             }
           ],
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
-          },
           "type": "text",
           "text": {
             "variable": "headline"
@@ -428,6 +489,14 @@
         {
           "node_id": "reel-subhead",
           "name": "Subhead",
+          "timing": {
+            "start": 1058400000,
+            "duration": 4586400000
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 120,
             "y": 1090,
@@ -435,10 +504,6 @@
             "height": 150,
             "rotation": 0,
             "opacity": 1
-          },
-          "timing": {
-            "start": 1058400000,
-            "duration": 4586400000
           },
           "animations": [
             {
@@ -457,10 +522,6 @@
               ]
             }
           ],
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
-          },
           "type": "text",
           "text": {
             "variable": "subhead"
@@ -482,6 +543,14 @@
         {
           "node_id": "reel-cta-bg",
           "name": "CTA button",
+          "timing": {
+            "start": 3175200000,
+            "duration": 2469600000
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 290,
             "y": 1540,
@@ -489,10 +558,6 @@
             "height": 130,
             "rotation": 0,
             "opacity": 1
-          },
-          "timing": {
-            "start": 3175200000,
-            "duration": 2469600000
           },
           "animations": [
             {
@@ -511,10 +576,6 @@
               ]
             }
           ],
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
-          },
           "type": "rect",
           "fill": {
             "token": "brand.ink"
@@ -524,6 +585,14 @@
         {
           "node_id": "reel-cta",
           "name": "CTA label",
+          "timing": {
+            "start": 3175200000,
+            "duration": 2469600000
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
           "transform": {
             "x": 290,
             "y": 1540,
@@ -531,10 +600,6 @@
             "height": 130,
             "rotation": 0,
             "opacity": 1
-          },
-          "timing": {
-            "start": 3175200000,
-            "duration": 2469600000
           },
           "animations": [
             {
@@ -553,10 +618,6 @@
               ]
             }
           ],
-          "provenance": {
-            "source": "authored",
-            "actor": "example"
-          },
           "type": "text",
           "text": {
             "variable": "cta"
@@ -574,6 +635,44 @@
             "line_height": 1,
             "letter_spacing": 1
           }
+        },
+        {
+          "node_id": "reel-music",
+          "name": "Music bed",
+          "timing": {
+            "start": 0,
+            "duration": 5644800000
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "asset_id": "music-bed",
+          "source_start": 0,
+          "volume": 0.7,
+          "type": "audio",
+          "role": "music",
+          "fade_in": 352800000,
+          "fade_out": 1058400000
+        },
+        {
+          "node_id": "reel-whoosh",
+          "name": "Whoosh",
+          "timing": {
+            "start": 3104640000,
+            "duration": 564480000
+          },
+          "provenance": {
+            "source": "authored",
+            "actor": "example"
+          },
+          "asset_id": "sfx-whoosh",
+          "source_start": 0,
+          "volume": 1,
+          "type": "audio",
+          "role": "sfx",
+          "fade_in": 0,
+          "fade_out": 0
         }
       ],
       "kind": "video",

@@ -78,5 +78,32 @@ export function computeEditability(node: Node): Editability {
           : "Image layer: it can be moved, resized or replaced, but anything drawn inside the picture is flattened.",
       };
     }
+    case "video": {
+      // The audit's own example (C2): trim, timing, size and volume are native,
+      // but text or objects burned into the footage are not selectable.
+      properties.asset_id = "native";
+      properties.fit = "native";
+      properties.source_start = "native";
+      properties.volume = "native";
+      properties.pixels = "flattened";
+      return {
+        container: "native",
+        inner_content: "flattened",
+        properties,
+        note: "Video clip: trim, timing, position, size and volume are editable. Anything inside the footage (people, burned-in titles) is flattened.",
+      };
+    }
+    case "audio": {
+      delete properties.transform;
+      delete properties.animations;
+      for (const p of ["asset_id", "source_start", "volume", "fade_in", "fade_out", "role"]) properties[p] = "native";
+      properties.samples = "flattened";
+      return {
+        container: "native",
+        inner_content: "flattened",
+        properties,
+        note: "Audio clip: timing, trim, volume and fades are editable. The recorded sound itself is flattened (separate stems would need AI separation).",
+      };
+    }
   }
 }
