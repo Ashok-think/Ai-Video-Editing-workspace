@@ -310,7 +310,10 @@ test("an added MCP server is tested, its key stays hidden, and the chat agent ge
   expect(await readFile(path.join(userData, "mcp-servers.json"), "utf8")).not.toContain("secret-123");
   await page.keyboard.press("Escape");
 
-  // Changing servers starts a new conversation that includes the server.
+  // Changing servers starts a new conversation that includes the server. An earlier test
+  // left an API model selected in the chat, so pick the scripted Claude Code agent again.
+  await page.getByTestId("agent-picker").click();
+  await page.getByTestId("agent-claude").click();
   await page.getByTestId("composer").fill("servers");
   await page.getByTestId("send").click();
   await expect(page.getByTestId("agent-reply").last()).toContainText("layerstage:stdio,voice:stdio", { timeout: 60_000 });

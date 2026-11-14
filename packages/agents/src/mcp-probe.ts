@@ -45,7 +45,7 @@ export function explainMcpError(error: unknown, http: boolean, stderr = ""): str
   if (http && (error instanceof UnauthorizedError || status === 401 || status === 403 || /\b401\b|unauthori[sz]ed|invalid_token|www-authenticate/i.test(message)))
     return "The server wants you to sign in (OAuth). LayerStage cannot sign in to web MCP servers for you. Add this server to Claude Code or Codex instead and sign in there (see the steps above); LayerStage's Claude Code and Codex chats can then use it. Or give it an API key header, if the service offers one.";
   if (http && typeof status === "number") return `The server answered HTTP ${status}. Check the URL (it usually ends in /mcp).`;
-  if (/ENOENT|not recognized|not found|spawn/i.test(message)) return `Could not start the program: ${message}. Check the command, or install it first.${tail ? `\n${tail}` : ""}`;
+  if (/ENOENT|not recognized|not found|spawn/i.test(`${message}\n${stderr}`)) return `Could not start the program: ${message}. Check the command, or install it first.${tail ? `\n${tail}` : ""}`;
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|fetch failed|getaddrinfo/i.test(message)) return `Could not reach the server: ${message}. Check the URL and your internet connection.`;
   return `${message}${tail ? `\n${tail}` : ""}`;
 }

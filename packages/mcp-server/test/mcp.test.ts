@@ -24,7 +24,9 @@ afterEach(async () => {
 
 async function connect(dir: string, mode: "legacy" | "auto" = "legacy") {
   const client = new Client({ name: "layerstage-test", version: "0.0.0" }, mode === "auto" ? { versionNegotiation: { mode: "auto" } } : {});
-  const transport = new StdioClientTransport({ command: process.execPath, args: [serverJs, "--project", dir], stderr: "pipe" });
+  // The full environment, as agents start servers: on macOS the temp folder comes from TMPDIR,
+  // which the transport would otherwise leave out.
+  const transport = new StdioClientTransport({ command: process.execPath, args: [serverJs, "--project", dir], env: process.env as Record<string, string>, stderr: "pipe" });
   await client.connect(transport);
   clients.push(client);
   return client;
