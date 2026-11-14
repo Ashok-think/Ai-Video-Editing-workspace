@@ -57,7 +57,7 @@ Nodes drawn on the stage (every type except `audio`) also have `transform {x, y,
 
 | Type | Fields |
 |---|---|
-| `text` | `text` (`{literal}` or `{variable}`), `style {font, size, color, align, vertical_align, line_height, letter_spacing}`; `font` is a font token or a font asset (never a system font) |
+| `text` | `text` (`{literal}` or `{variable}`), `style {font, size, color, align, vertical_align, line_height, letter_spacing, outline?, shadow?, box?, text_case?}`; `font` is a font token or a font asset (never a system font). Effects: `outline {paint, width}`, `shadow {paint, blur, x, y}` (a glow is a shadow with no offset), `box {paint, padding, radius}` behind each line, `text_case` "upper" or "lower" for display only. Remove an effect with `unset: ["style.outline"]` and so on |
 | `image` | `asset_id`, `fit` contain, cover or fill |
 | `rect` | `fill`, `radius`, optional `stroke {paint, width}` |
 | `video` | `asset_id` (a video asset), `source_start` (ticks into the file), `volume` 0..2 (linear gain), `fit` contain, cover or fill |

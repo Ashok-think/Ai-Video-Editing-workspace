@@ -10,6 +10,7 @@
  * that show up as clips on the timeline. Nothing is rendered to pixels.
  */
 import { secondsToTicks, ticksPerFrame, type Animation, type Composition, type Node, type PatchOp, type Project, type TextNode } from "@layerstage/core";
+import { STYLES, motionKeys, styleById, type StyleId } from "./creator.ts";
 import { FORMAT_PRESETS, uniqueId } from "./operations.ts";
 
 export interface StoryboardInput {
@@ -29,6 +30,8 @@ export interface StoryboardInput {
    * audio asset whose id mentions music is used, if the project has one.
    */
   music?: string | false;
+  /** Look for the title and points: bold captions, neon, explainer, minimal, retro, news or highlight. */
+  style?: StyleId;
 }
 
 export interface StoryboardResult {
@@ -246,6 +249,20 @@ export function buildStoryboard(project: Project, input: StoryboardInput): Story
         fade_out: Math.min(s(1.5), Math.floor(length / 3 / tpf) * tpf),
         provenance: authored,
       });
+    }
+  }
+
+  // A creator style: its text effects and entrance on the title and the points.
+  const style = input.style ? styleById(input.style) : undefined;
+  if (input.style && !style) throw new Error(`Unknown style "${input.style}". Use one of: ${STYLES.map((x) => x.id).join(", ")}`);
+  if (style) {
+    for (const n of nodes) {
+      if (n.type !== "text" || !(n.name === "Title" || /^Point \d+$/.test(n.name))) continue;
+      const e = style.effects(project, n.style.size);
+      n.style = { ...n.style, ...e };
+      const len = n.timing?.duration ?? duration;
+      const anim = motionKeys(style.entrance, n.transform, len, fps, { width: W, height: H }).filter((a) => a.keys.length >= 2);
+      if (anim.length) n.animations = anim;
     }
   }
 

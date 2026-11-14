@@ -86,6 +86,9 @@ args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/
 | `project_apply_patch` | Any atomic, revision-checked patch; returns `inverse_patch` for undo |
 | `storyboard_create` | Generate a new editable video from a title, up to 5 points and a call to action, using the brand kit |
 | `composition_create` | Add an empty still or video composition (9:16, 4:5, 1:1 or 16:9) |
+| `captions_add` | Word-by-word captions from a script as timed text clips, in a style, at the top, middle or bottom |
+| `style_apply` | Give text layers a look: bold captions, highlight box, neon, explainer, minimal, retro or news |
+| `motion_apply` | Entrance or exit animation for layers: pop, zoom-punch, slide-up, slide-left, drop, spin-in, bounce, shake, fades |
 | `media_add` | Place a video or audio file that is already in the project on a video composition's timeline (start, length, trim into the file, volume, role). Agents cannot import new files: no tool takes a path |
 | `project_validate` | Validate the project and check asset hashes |
 | `render_preview` | PNG of one frame (≤ 720 px wide) returned to the agent |

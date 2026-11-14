@@ -169,6 +169,27 @@ const mediaFields = {
   volume: z.number().min(0).max(2),
 };
 
+/** Outline drawn around each letter, behind the fill (captions, bold titles). */
+export const TextOutline = z.strictObject({
+  paint: Paint,
+  width: z.number().positive().max(200),
+});
+
+/** Drop shadow or glow (a glow is a shadow with no offset and a bright colour). */
+export const TextShadow = z.strictObject({
+  paint: Paint,
+  blur: z.number().min(0).max(200),
+  x: Finite,
+  y: Finite,
+});
+
+/** A filled box behind each line of text (caption boxes, labels, lower thirds). */
+export const TextBox = z.strictObject({
+  paint: Paint,
+  padding: z.number().min(0).max(500),
+  radius: z.number().min(0).max(1000),
+});
+
 export const TextStyle = z.strictObject({
   font: FontRef,
   size: z.number().positive().max(2000),
@@ -177,6 +198,11 @@ export const TextStyle = z.strictObject({
   vertical_align: z.enum(["top", "middle", "bottom"]),
   line_height: z.number().positive().max(10),
   letter_spacing: Finite,
+  outline: TextOutline.optional(),
+  shadow: TextShadow.optional(),
+  box: TextBox.optional(),
+  /** Shown in capitals or small letters; the stored text is unchanged. */
+  text_case: z.enum(["upper", "lower"]).optional(),
 });
 
 export const TextNode = z.strictObject({
@@ -290,6 +316,9 @@ export type AnimatedProperty = z.infer<typeof AnimatedProperty>;
 export type Keyframe = z.infer<typeof Keyframe>;
 export type Animation = z.infer<typeof Animation>;
 export type TextStyle = z.infer<typeof TextStyle>;
+export type TextOutline = z.infer<typeof TextOutline>;
+export type TextShadow = z.infer<typeof TextShadow>;
+export type TextBox = z.infer<typeof TextBox>;
 export type TextNode = z.infer<typeof TextNode>;
 export type ImageNode = z.infer<typeof ImageNode>;
 export type RectNode = z.infer<typeof RectNode>;

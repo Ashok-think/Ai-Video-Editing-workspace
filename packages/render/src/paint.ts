@@ -44,6 +44,12 @@ export interface Ctx2D {
   stroke(): void;
   clip(): void;
   fillText(text: string, x: number, y: number): void;
+  strokeText?(text: string, x: number, y: number): void;
+  lineJoin?: string;
+  shadowColor?: string;
+  shadowBlur?: number;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
   measureText(text: string): TextMetricsLike;
   drawImage(image: never, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void;
 }
@@ -195,17 +201,60 @@ export function layoutText(ctx: Ctx2D, item: DisplayText, resources: PaintResour
   return { lines, lineHeight, ascent, descent, top, overflow };
 }
 
+function roundedBox(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
 function paintText(ctx: Ctx2D, item: DisplayText, resources: PaintResources) {
   const layout = layoutText(ctx, item, resources);
-  ctx.fillStyle = item.color;
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
-  layout.lines.forEach((line, i) => {
+  const lines = layout.lines.map((line, i) => {
     const lineTop = layout.top + i * layout.lineHeight;
     const baseline = lineTop + (layout.lineHeight - (layout.ascent + layout.descent)) / 2 + layout.ascent;
     const x = item.align === "left" ? 0 : item.align === "center" ? (item.width - line.width) / 2 : item.width - line.width;
-    ctx.fillText(line.text, x, baseline);
+    return { ...line, x, lineTop, baseline };
   });
+  // 1. A box behind each line, like caption boxes and labels.
+  if (item.box) {
+    ctx.fillStyle = item.box.color;
+    const p = item.box.padding;
+    for (const l of lines) {
+      if (!l.text.trim()) continue;
+      roundedBox(ctx, l.x - p, l.lineTop - p * 0.4, l.width + p * 2, layout.lineHeight + p * 0.8, item.box.radius);
+      ctx.fill();
+    }
+  }
+  // 2. Shadow or glow, drawn once under the outline and the fill.
+  if (item.shadow && ctx.shadowColor !== undefined) {
+    ctx.save();
+    ctx.shadowColor = item.shadow.color;
+    ctx.shadowBlur = item.shadow.blur;
+    ctx.shadowOffsetX = item.shadow.x;
+    ctx.shadowOffsetY = item.shadow.y;
+    ctx.fillStyle = item.color;
+    for (const l of lines) ctx.fillText(l.text, l.x, l.baseline);
+    ctx.restore();
+  }
+  // 3. Outline, centred on the letter edge, so the fill covers its inner half.
+  if (item.outline && ctx.strokeText) {
+    ctx.save();
+    ctx.strokeStyle = item.outline.color;
+    ctx.lineWidth = item.outline.width * 2;
+    if ("lineJoin" in ctx) ctx.lineJoin = "round";
+    for (const l of lines) ctx.strokeText(l.text, l.x, l.baseline);
+    ctx.restore();
+  }
+  // 4. The letters.
+  ctx.fillStyle = item.color;
+  for (const l of lines) ctx.fillText(l.text, l.x, l.baseline);
 }
 
 /** Source and destination rectangles for an image drawn with a fit mode. */

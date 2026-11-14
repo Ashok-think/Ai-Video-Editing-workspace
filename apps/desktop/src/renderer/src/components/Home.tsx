@@ -5,6 +5,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { BookOpen, Bot, Clapperboard, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, Plus, Search, Settings, Sparkles, X } from "lucide-react";
 import type { NewProjectFormat, NewProjectRequest, RecentProject } from "../../../shared/api.ts";
+import { STYLES } from "@layerstage/edits";
+import { TEMPLATE_COPY, createFromTemplate } from "../actions.ts";
 import { useSettings } from "../settings.ts";
 import { useEditor } from "../store.ts";
 import { AppMark } from "./common.tsx";
@@ -168,6 +170,24 @@ export function Home() {
             {error}
           </p>
         )}
+
+        <section className="home-templates">
+          <div className="home-projects-head">
+            <h2>Start from a template</h2>
+            <span className="muted small">A finished 9:16 video with real layers. Change the words, the look or anything else.</span>
+          </div>
+          <div className="template-row" data-testid="home-templates">
+            {STYLES.map((s) => (
+              <button key={s.id} className={`template-card tpl-${s.id}`} data-testid={`home-template-${s.id}`} disabled={Boolean(busy)} onClick={() => void (setBusy(s.id), createFromTemplate(s.id).finally(() => setBusy(undefined)))}>
+                <span className="template-art">
+                  <span>{TEMPLATE_COPY[s.id].title}</span>
+                </span>
+                <strong>{s.name}</strong>
+                <span className="muted small">{s.description}</span>
+              </button>
+            ))}
+          </div>
+        </section>
 
         <section className="home-projects">
           <div className="home-projects-head">

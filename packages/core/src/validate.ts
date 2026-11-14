@@ -119,6 +119,9 @@ export function semanticIssues(project: Project): ValidationIssue[] {
           }
           checkFont(node.style.font, [...nodePath, "style", "font"]);
           checkPaint(node.style.color, [...nodePath, "style", "color"]);
+          if (node.style.outline) checkPaint(node.style.outline.paint, [...nodePath, "style", "outline", "paint"]);
+          if (node.style.shadow) checkPaint(node.style.shadow.paint, [...nodePath, "style", "shadow", "paint"]);
+          if (node.style.box) checkPaint(node.style.box.paint, [...nodePath, "style", "box", "paint"]);
           break;
         case "image": {
           const asset = project.assets[node.asset_id];

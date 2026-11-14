@@ -5,6 +5,7 @@
 import { evaluateComposition, findComposition, secondsToTicks, type Project } from "@layerstage/core";
 import { paintDisplayList, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "./assets.ts";
+import { STYLES, buildStoryboard, type StyleId } from "@layerstage/edits";
 import { exitFullscreen } from "./fullscreen.ts";
 import { useEditor } from "./store.ts";
 
@@ -54,3 +55,30 @@ export async function createAndOpen(kind: "video" | "image") {
   }
 }
 
+
+/** Sample copy for each template, replaced by the person (or an agent) after it opens. */
+export const TEMPLATE_COPY: Record<StyleId, { title: string; points: string[]; cta: string }> = {
+  bold: { title: "3 habits that changed my mornings", points: ["Same wake-up time, every day", "No phone for 30 minutes", "Walk before coffee"], cta: "Follow for more" },
+  highlight: { title: "Stop making these 3 ad mistakes", points: ["No hook in the first second", "Text too small to read", "No clear next step"], cta: "Save this" },
+  neon: { title: "Top 3 games this month", points: ["A cosy farming sim", "A fast co-op shooter", "A puzzle you cannot put down"], cta: "Which one first?" },
+  explainer: { title: "How rockets land themselves", points: ["Engines restart on the way down", "Grid fins steer the fall", "Legs open seconds before touchdown"], cta: "Learn more" },
+  minimal: { title: "A slower morning", points: ["Open the window", "Make the bed", "Write one line"], cta: "Try it tomorrow" },
+  retro: { title: "Summer sale is back", points: ["Up to 50% off", "Free shipping", "Ends Sunday"], cta: "Shop now" },
+  news: { title: "Today in tech", points: ["A new phone was announced", "Chip prices are falling", "A big app update ships"], cta: "Follow for daily news" },
+};
+
+/** Home → template: a new 9:16 project with a finished, editable video in that style. */
+export async function createFromTemplate(style: StyleId) {
+  const s = useEditor.getState();
+  if (!s.backend) return;
+  try {
+    const opened = await s.backend.createProject({ kind: "video", format: "9:16", name: STYLES.find((x) => x.id === style)?.name ?? "Template" });
+    s.openProject(opened);
+    const empty = opened.project.compositions[0]!;
+    const built = buildStoryboard(opened.project, { ...TEMPLATE_COPY[style], style, format: "9:16", seconds: 9, name: "Video" });
+    await useEditor.getState().edit("Start from template", [...built.ops, { op: "remove_composition", composition_id: empty.composition_id }]);
+    useEditor.getState().selectComposition(built.composition_id);
+  } catch (error) {
+    s.setNotice({ kind: "error", text: (error as Error).message });
+  }
+}

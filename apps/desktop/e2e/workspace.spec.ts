@@ -248,3 +248,80 @@ test("a layer hanging off the stage can still be grabbed beside it", async ({ pa
   await page.mouse.click(canvas.x - 100 * scale, canvas.y + 1215 * scale);
   await expect(page.getByTestId("layer-poster-cta-bg")).toHaveClass(/selected/);
 });
+
+test.describe("creator tools", () => {
+  test("videos get a CapCut-style tab strip; stills keep the side rail", async ({ page }) => {
+    await page.goto("/?project=example");
+    await expect(page.locator(".rail")).toBeVisible();
+    await expect(page.getByTestId("video-tabs")).toHaveCount(0);
+    await page.getByTestId("comp-reel").click();
+    await expect(page.getByTestId("video-tabs")).toBeVisible();
+    await expect(page.locator(".rail")).toHaveCount(0);
+    for (const tab of ["audio", "captions", "effects", "templates"]) await expect(page.getByTestId(`rail-${tab}`)).toBeVisible();
+    await page.getByTestId("rail-audio").click();
+    await expect(page.getByTestId("media-music-bed")).toBeVisible();
+    await expect(page.getByTestId("media-motion-loop")).toHaveCount(0);
+  });
+
+  test("captions from a script become timed text clips in the chosen style", async ({ page }) => {
+    await page.goto("/?project=example");
+    await page.getByTestId("comp-reel").click();
+    await page.getByTestId("rail-captions").click();
+    await page.getByTestId("captions-text").fill("Stop scrolling. Every layer stays editable.");
+    await page.getByTestId("caption-style-highlight").click();
+    await page.getByTestId("captions-add").click();
+    await expect(page.getByTestId("revision")).toContainText("r1");
+    const nodes = (await project(page)).compositions.find((c) => c.composition_id === "reel")!.nodes.filter((n) => n.name.startsWith("Caption "));
+    expect(nodes.map((n) => (n.type === "text" && "literal" in n.text ? n.text.literal : ""))).toEqual(["Stop scrolling.", "Every layer", "stays editable."]);
+    expect(nodes.every((n) => n.type === "text" && n.style.box !== undefined)).toBe(true);
+    await expect(page.getByTestId(`clip-${nodes[0]!.node_id}`)).toBeVisible();
+  });
+
+  test("effects: animate and restyle the selected layer, and tune its outline in the inspector", async ({ page }) => {
+    await page.goto("/?project=example");
+    await page.getByTestId("comp-reel").click();
+    await page.getByTestId("layer-reel-headline").click();
+    await page.getByTestId("rail-effects").click();
+    await page.getByTestId("motion-bounce").click();
+    await expect(page.getByTestId("revision")).toContainText("r1");
+    await page.getByTestId("text-style-bold").click();
+    await expect(page.getByTestId("revision")).toContainText("r2");
+    let h = (await project(page)).compositions[1]!.nodes.find((n) => n.node_id === "reel-headline")!;
+    expect(h.type === "text" && [h.style.text_case, Boolean(h.style.outline)]).toEqual(["upper", true]);
+    expect(h.type !== "audio" && h.animations!.some((a) => a.property === "scale" && a.keys.length > 3)).toBe(true);
+    await page.getByTestId("fx-outline").uncheck();
+    await expect(page.getByTestId("revision")).toContainText("r3");
+    h = (await project(page)).compositions[1]!.nodes.find((n) => n.node_id === "reel-headline")!;
+    expect(h.type === "text" && h.style.outline).toBeUndefined();
+    await page.getByTestId("undo").click();
+    await expect(page.getByTestId("revision")).toContainText("r4");
+    h = (await project(page)).compositions[1]!.nodes.find((n) => n.node_id === "reel-headline")!;
+    expect(h.type === "text" && Boolean(h.style.outline)).toBe(true);
+  });
+
+  test("a home-screen template opens a finished, editable video", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("home-template-neon").click();
+    await expect(page.getByTestId("timeline")).toBeVisible();
+    await expect(page.getByTestId("video-tabs")).toBeVisible();
+    const p = await project(page);
+    expect(p.compositions).toHaveLength(1);
+    const title = p.compositions[0]!.nodes.find((n) => n.name === "Title")!;
+    expect(title.type === "text" && "literal" in title.text && title.text.literal).toBe("Top 3 games this month");
+    expect(title.type === "text" && title.style.shadow).toBeTruthy();
+    await expect(page.getByTestId(`clip-${title.node_id}`)).toBeVisible();
+  });
+
+  test("templates in the editor make a new video from your copy", async ({ page }) => {
+    await page.goto("/?project=example");
+    await page.getByTestId("comp-reel").click();
+    await page.getByTestId("rail-templates").click();
+    await page.getByTestId("tpl-title").fill("How tides work");
+    await page.getByTestId("tpl-points").fill("The Moon pulls the ocean\nEarth turns under the bulge");
+    await page.getByTestId("template-explainer").click();
+    await expect(page.getByTestId("revision")).toContainText("r1");
+    const comp = (await project(page)).compositions.at(-1)!;
+    expect(comp.stage).toMatchObject({ width: 1080, height: 1920 });
+    await expect(page.getByTestId(`comp-${comp.composition_id}`)).toHaveAttribute("aria-selected", "true");
+  });
+});
