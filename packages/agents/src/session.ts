@@ -1,10 +1,12 @@
 /**
  * One agent conversation over the Agent Client Protocol (ACP v1, stable).
  *
- * The agent process is started in the project folder and given exactly one MCP
- * server: LayerStage's, scoped to that folder. File writes the agent asks the
- * client to perform are refused, so every change to the project goes through
- * the validated, revision-checked patch tools, never through raw file edits.
+ * The agent process is started in the project folder with LayerStage's MCP
+ * server, scoped to that folder, plus any MCP servers the person added in
+ * LayerStage (voice, video or image generators). File writes the agent asks
+ * the client to perform are refused, and shell commands and file edits are
+ * rejected, so every change to the project goes through the validated,
+ * revision-checked patch tools, never through raw file edits.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { Readable, Writable } from "node:stream";
@@ -19,10 +21,29 @@ export interface McpServerSpec {
   env?: Record<string, string>;
 }
 
+/** An MCP server reached over Streamable HTTP. */
+export interface HttpMcpServerSpec {
+  name: string;
+  url: string;
+  headers?: Record<string, string>;
+}
+
+/** An MCP server the person added: started as a program, or reached at a URL. */
+export type ExtraMcpServer = McpServerSpec | HttpMcpServerSpec;
+
+export const isHttpServer = (s: ExtraMcpServer): s is HttpMcpServerSpec => "url" in s;
+
 export interface SessionOptions {
   launch: LaunchSpec;
   cwd: string;
   mcp: McpServerSpec;
+  /** More MCP servers the person added in LayerStage. Their tools are allowed. */
+  extraMcp?: ExtraMcpServer[];
+  /**
+   * Allow tools of MCP servers the person set up in the agent itself (for
+   * example Higgsfield added to Claude Code). Default false.
+   */
+  allowAgentMcp?: boolean;
   /** Extra instructions placed in front of the first prompt. */
   instructions: string;
   onEvent(event: AgentEvent): void;
@@ -54,12 +75,44 @@ export function spawnSpec(command: string, args: string[], platform: NodeJS.Plat
 
 const TOOL_STATUS: Record<string, ToolStatus> = { pending: "pending", in_progress: "in_progress", completed: "completed", failed: "failed" };
 
-function defaultDecision(request: acp.RequestPermissionRequest): string | undefined {
-  const title = `${request.toolCall.title ?? ""} ${JSON.stringify(request.toolCall.rawInput ?? "")}`.toLowerCase();
-  const isLayerStage = title.includes("layerstage") || title.includes("mcp__layerstage");
+/**
+ * Which MCP server a permission request is for, from what the adapters send:
+ * Claude Code puts `mcp__<server>__<tool>` and the server in
+ * `_meta.claudeCode`, Codex titles MCP calls `mcp.<server>.<tool>`.
+ * Undefined for built-in tools (shell, file edits, web access).
+ */
+export function mcpServerOf(request: acp.RequestPermissionRequest): string | undefined {
+  const meta = (request.toolCall._meta ?? {}) as { claudeCode?: { toolName?: unknown; mcpServer?: { name?: unknown } } };
+  if (typeof meta.claudeCode?.mcpServer?.name === "string") return meta.claudeCode.mcpServer.name;
+  for (const name of [meta.claudeCode?.toolName, request.toolCall.title]) {
+    if (typeof name !== "string") continue;
+    const m = /^mcp__([A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*)__\S/.exec(name) ?? /^mcp\.([A-Za-z0-9_-]+)\./.exec(name);
+    if (m) return m[1];
+  }
+  return undefined;
+}
+
+/** Tool kinds that are never allowed: they act on the computer, not through MCP. */
+const NEVER = new Set(["execute", "delete", "move", "fetch"]);
+
+/**
+ * Allows LayerStage's tools and the tools of servers the person added,
+ * optionally the agent's own MCP servers, and rejects everything else.
+ * Only structured fields and the start of the title are trusted: a shell
+ * command or a file path that merely contains "layerstage" (projects live
+ * in Documents/LayerStage) is not a LayerStage tool.
+ */
+export function permissionDecision(request: acp.RequestPermissionRequest, allowedServers: string[] = ["layerstage"], allowAgentMcp = false): string | undefined {
+  const allowed = new Set(allowedServers.map((s) => s.toLowerCase()));
+  const server = mcpServerOf(request)?.toLowerCase();
+  const title = (request.toolCall.title ?? "").trim().toLowerCase();
+  const kind = request.toolCall.kind ?? "other";
+  const ok = server
+    ? allowed.has(server) || allowAgentMcp
+    : !NEVER.has(kind) ? [...allowed].some((s) => title.startsWith(`${s} `) || title.startsWith(`${s}:`) || title.startsWith(`${s}.`) || title.startsWith(`${s}/`)) : false;
   const allowOnce = request.options.find((o) => o.kind === "allow_once") ?? request.options.find((o) => o.kind === "allow_always");
   const reject = request.options.find((o) => o.kind === "reject_once") ?? request.options.find((o) => o.kind === "reject_always");
-  return (isLayerStage ? allowOnce : reject)?.optionId;
+  return (ok ? allowOnce : reject)?.optionId;
 }
 
 export class AgentSession {
@@ -116,7 +169,8 @@ export class AgentSession {
         .client({ name: "layerstage" })
         .onRequest(acp.methods.client.session.requestPermission, async (c) => {
           const request = c.params;
-          const decided = await (this.options.decidePermission ?? (async (r) => defaultDecision(r)))(request);
+          const allowedServers = ["layerstage", ...(this.options.extraMcp ?? []).map((m) => m.name)];
+          const decided = await (this.options.decidePermission ?? (async (r) => permissionDecision(r, allowedServers, this.options.allowAgentMcp)))(request);
           const name = request.options.find((o) => o.optionId === decided)?.name ?? "rejected";
           this.emit({ type: "tool", id: request.toolCall.toolCallId, title: `${request.toolCall.title ?? "Tool"} (${name})`, status: decided && name.toLowerCase().includes("allow") ? "in_progress" : "failed" });
           return decided ? { outcome: { outcome: "selected", optionId: decided } } : { outcome: { outcome: "cancelled" } };
@@ -129,15 +183,22 @@ export class AgentSession {
         })
         .connectWith(stream, async (ctx) => {
           this.ctx = ctx;
-          await ctx.request(acp.methods.agent.initialize, {
+          const init = (await ctx.request(acp.methods.agent.initialize, {
             protocolVersion: acp.PROTOCOL_VERSION,
             clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
-          });
+          })) as { agentCapabilities?: { mcpCapabilities?: { http?: boolean } } };
+          const canHttp = Boolean(init?.agentCapabilities?.mcpCapabilities?.http);
+          const pairs = (o: Record<string, string> = {}) => Object.entries(o).map(([name, value]) => ({ name, value }));
           const mcp = this.options.mcp;
-          const builder = ctx.buildSession({
-            cwd,
-            mcpServers: [{ name: mcp.name, command: mcp.command, args: mcp.args, env: Object.entries(mcp.env ?? {}).map(([name, value]) => ({ name, value })) }],
-          });
+          const extra = this.options.extraMcp ?? [];
+          const skipped = extra.filter((m) => isHttpServer(m) && !canHttp).map((m) => m.name);
+          if (skipped.length) this.emit({ type: "message", text: `(This agent cannot use web MCP servers, so ${skipped.join(", ")} ${skipped.length > 1 ? "are" : "is"} not available in this chat.)\n\n` });
+          const mcpServers: acp.McpServer[] = [{ name: mcp.name, command: mcp.command, args: mcp.args, env: pairs(mcp.env) }];
+          for (const m of extra) {
+            if (!isHttpServer(m)) mcpServers.push({ name: m.name, command: m.command, args: m.args, env: pairs(m.env) });
+            else if (canHttp) mcpServers.push({ type: "http", name: m.name, url: m.url, headers: pairs(m.headers) });
+          }
+          const builder = ctx.buildSession({ cwd, mcpServers });
           return builder.withSession(async (session) => {
             this.sessionId = session.sessionId;
             this.emit({ type: "status", status: "idle" });

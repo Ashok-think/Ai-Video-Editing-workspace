@@ -6,11 +6,13 @@
  * LayerStage runs the conversation loop itself. The model is offered the
  * LayerStage MCP tools; every tool call goes through the same MCP server and
  * patch engine as Claude Code's, so edits are validated, undoable and recorded
- * as AI-assisted under "<model> via <provider>".
+ * as AI-assisted under "<model> via <provider>". MCP servers the person added
+ * (voice, video or image generators) are offered too, with their tools named
+ * "<server>__<tool>".
  */
-import { Client } from "@modelcontextprotocol/client";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import type { McpServerSpec } from "./session.ts";
+import { isHttpServer, type ExtraMcpServer, type McpServerSpec } from "./session.ts";
 import type { AgentEvent } from "./types.ts";
 
 export interface ApiEndpoint {
@@ -113,6 +115,8 @@ export interface ApiAgentOptions {
   /** Send render_preview images back to the model as images. */
   vision?: boolean;
   mcp: McpServerSpec;
+  /** More MCP servers the person added in LayerStage. */
+  extraMcp?: ExtraMcpServer[];
   instructions: string;
   onEvent(event: AgentEvent): void;
   /** Tool calls per turn before the agent is stopped. */
@@ -121,8 +125,18 @@ export interface ApiAgentOptions {
 }
 
 /** Same shape as AgentSession, so the app treats both kinds of agent alike. */
+/** Function name for a tool of an added server: letters, digits, _ and -, at most 64 characters, as OpenAI requires. */
+export function prefixedToolName(server: string, tool: string): string {
+  const clean = (x: string) => x.replace(/[^A-Za-z0-9_-]+/g, "_");
+  return `${clean(server).slice(0, 24)}__${clean(tool)}`.slice(0, 64);
+}
+
+type ToolRoute = { client: Client; server: string; tool: string };
+
 export class ApiAgent {
   private client: Client | undefined;
+  private clients: Client[] = [];
+  private routes = new Map<string, ToolRoute>();
   private tools: { type: "function"; function: { name: string; description?: string; parameters: unknown } }[] = [];
   private messages: ChatMessage[] = [];
   private abort: AbortController | undefined;
@@ -135,19 +149,44 @@ export class ApiAgent {
     this.options.onEvent(event);
   }
 
-  /** Starts the LayerStage MCP server for this agent and reads its tools. */
+  private async connect(server: ExtraMcpServer): Promise<Client> {
+    const client = new Client({ name: `${this.options.model} via ${this.options.providerName}`.slice(0, 80), version: "1.0.0" });
+    const transport = isHttpServer(server)
+      ? new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers: server.headers ?? {} } })
+      : new StdioClientTransport({ command: server.command, args: server.args, env: { ...(process.env as Record<string, string>), ...(server.env ?? {}) }, stderr: "pipe" });
+    await client.connect(transport);
+    this.clients.push(client);
+    return client;
+  }
+
+  private addTools(client: Client, server: string, tools: { name: string; description?: string; inputSchema?: unknown }[], prefixed: boolean) {
+    for (const t of tools) {
+      const name = prefixed ? prefixedToolName(server, t.name) : t.name;
+      if (this.routes.has(name)) continue;
+      this.routes.set(name, { client, server, tool: t.name });
+      const { $schema: _s, ...parameters } = (t.inputSchema ?? { type: "object", properties: {} }) as Record<string, unknown>;
+      const description = prefixed ? `[${server}] ${t.description ?? ""}` : t.description;
+      this.tools.push({ type: "function" as const, function: { name, ...(description ? { description: description.slice(0, 1024) } : {}), parameters } });
+    }
+  }
+
+  /** Starts the LayerStage MCP server and the added servers for this agent and reads their tools. */
   async start(): Promise<void> {
     if (this.client) return;
     this.emit({ type: "status", status: "connecting", detail: `${this.options.model} via ${this.options.providerName}` });
     const { mcp } = this.options;
-    const client = new Client({ name: `${this.options.model} via ${this.options.providerName}`.slice(0, 80), version: "1.0.0" });
-    await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...(process.env as Record<string, string>), ...(mcp.env ?? {}) }, stderr: "pipe" }));
+    const client = await this.connect(mcp);
     this.client = client;
-    const { tools } = await client.listTools();
-    this.tools = tools.map((t) => {
-      const { $schema: _s, ...parameters } = (t.inputSchema ?? { type: "object", properties: {} }) as Record<string, unknown>;
-      return { type: "function" as const, function: { name: t.name, ...(t.description ? { description: t.description.slice(0, 1024) } : {}), parameters } };
-    });
+    this.addTools(client, "layerstage", (await client.listTools()).tools, false);
+    // An added server that fails to start must not stop the chat: say so and go on without it.
+    for (const extra of this.options.extraMcp ?? []) {
+      try {
+        const c = await this.connect(extra);
+        this.addTools(c, extra.name, (await c.listTools()).tools, true);
+      } catch (error) {
+        this.emit({ type: "message", text: `(Could not connect to the MCP server "${extra.name}": ${error instanceof Error ? error.message : String(error)}. Continuing without it.)\n\n` });
+      }
+    }
     this.messages = [{ role: "system", content: this.options.instructions.replace(/\n+The person's request:\s*$/, "") }];
     this.emit({ type: "status", status: "idle" });
   }
@@ -193,7 +232,9 @@ export class ApiAgent {
         const images: string[] = [];
         for (const call of reply.tool_calls) {
           if (abort.signal.aborted) return this.finish("cancelled", started);
-          this.emit({ type: "tool", id: call.id, title: `layerstage ${call.function.name}`, status: "in_progress", kind: "other" });
+          const route = this.routes.get(call.function.name);
+          const title = route ? `${route.server} ${route.tool}` : call.function.name;
+          this.emit({ type: "tool", id: call.id, title, status: "in_progress", kind: "other" });
           let args: Record<string, unknown> = {};
           let output: string;
           let failed = false;
@@ -203,19 +244,28 @@ export class ApiAgent {
             failed = true;
           }
           if (failed) output = JSON.stringify({ ok: false, error: "The tool arguments were not valid JSON. Send a JSON object." });
-          else {
-            const result = (await this.client!.callTool({ name: call.function.name, arguments: args })) as { content?: { type: string; text?: string; data?: string; mimeType?: string }[]; isError?: boolean };
-            failed = Boolean(result.isError);
-            const parts = result.content ?? [];
-            output = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n") || "(no text output)";
-            for (const p of parts) if (p.type === "image" && p.data) images.push(`data:${p.mimeType ?? "image/png"};base64,${p.data}`);
-            if (images.length && !this.options.vision) output += "\n(A preview image was rendered. This model is set up without image input, so check layout from the summary instead.)";
+          else if (!route) {
+            failed = true;
+            output = JSON.stringify({ ok: false, error: `There is no tool called "${call.function.name}".` });
+          } else {
+            try {
+              const result = (await route.client.callTool({ name: route.tool, arguments: args })) as { content?: { type: string; text?: string; data?: string; mimeType?: string }[]; isError?: boolean };
+              failed = Boolean(result.isError);
+              const parts = result.content ?? [];
+              output = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n") || "(no text output)";
+              for (const p of parts) if (p.type === "image" && p.data) images.push(`data:${p.mimeType ?? "image/png"};base64,${p.data}`);
+              if (images.length && !this.options.vision) output += "\n(An image was returned. This model is set up without image input, so check layout from the summary instead.)";
+            } catch (error) {
+              // A server that stops or times out fails this call, not the whole conversation.
+              failed = true;
+              output = JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) });
+            }
           }
           this.messages.push({ role: "tool", tool_call_id: call.id, content: output.slice(0, 60000) });
-          this.emit({ type: "tool", id: call.id, title: `layerstage ${call.function.name}`, status: failed ? "failed" : "completed", kind: "other" });
+          this.emit({ type: "tool", id: call.id, title, status: failed ? "failed" : "completed", kind: "other" });
         }
         if (this.options.vision && images.length) {
-          this.messages.push({ role: "user", content: [{ type: "text", text: "Preview images from render_preview:" }, ...images.slice(-3).map((url) => ({ type: "image_url" as const, image_url: { url } }))] });
+          this.messages.push({ role: "user", content: [{ type: "text", text: "Images returned by the tools:" }, ...images.slice(-3).map((url) => ({ type: "image_url" as const, image_url: { url } }))] });
         }
       }
     } catch (error) {
@@ -244,8 +294,10 @@ export class ApiAgent {
   close() {
     this.closed = true;
     this.abort?.abort();
-    void this.client?.close().catch(() => undefined);
+    for (const c of this.clients.splice(0)) void c.close().catch(() => undefined);
     this.client = undefined;
+    this.routes.clear();
+    this.tools = [];
   }
 
   get isClosed() {
