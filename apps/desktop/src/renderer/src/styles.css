@@ -2475,21 +2475,45 @@ textarea {
   background: rgba(0, 0, 0, 0.45);
   color: #ffffff;
 }
-.project-remove {
+.project-menu {
   position: absolute;
   right: 6px;
   top: 6px;
-  width: 22px;
-  height: 22px;
+  opacity: 0;
+}
+.project-card:hover .project-menu,
+.project-card:focus-within .project-menu {
+  opacity: 1;
+}
+.project-more {
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.6);
   color: #ffffff;
-  opacity: 0;
 }
-.project-card:hover .project-remove {
-  opacity: 1;
+.project-menu .menu {
+  min-width: 190px;
+}
+.project-rename {
+  margin: 0 8px 4px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+.menu-item.danger {
+  color: var(--danger);
+}
+.btn.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
 }
 .project-card.missing {
   opacity: 0.55;

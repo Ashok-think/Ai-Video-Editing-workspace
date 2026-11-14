@@ -320,3 +320,16 @@ test("the update checker reports its state and stays off when told to", async ()
   // Checking does nothing while updates are off: no network, no error.
   expect((await page.evaluate(() => window.layerstage!.checkForUpdates())).status).toBe("off");
 });
+
+test("duplicating and renaming a project on disk", async () => {
+  const copy = await page.evaluate((dir) => window.layerstage!.duplicateProject(dir), projectDir());
+  // A copy of the example goes to the projects folder, not into app data.
+  expect(path.dirname(copy)).toBe(path.join(userData, "Documents"));
+  const copied = JSON.parse(await readFile(path.join(copy, "project.json"), "utf8"));
+  expect(copied.name).toBe(`${(await readProject()).name} copy`);
+  expect(copied.project_id).not.toBe((await readProject()).project_id);
+  expect(await page.evaluate((dir) => window.layerstage!.renameProject(dir, "Renamed copy"), copy)).toBe("Renamed copy");
+  expect(JSON.parse(await readFile(path.join(copy, "project.json"), "utf8")).name).toBe("Renamed copy");
+  // Only folders in the projects list can be changed.
+  await expect(page.evaluate(() => window.layerstage!.renameProject("/etc", "x"))).rejects.toThrow(/not in the projects list/);
+});

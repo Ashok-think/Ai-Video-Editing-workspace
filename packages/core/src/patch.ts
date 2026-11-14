@@ -68,6 +68,7 @@ const NodeSet = z.strictObject({
 const UnsettableNodeKey = z.enum(["timing", "stroke", "component_id", "hidden", "locked", "style.outline", "style.shadow", "style.box", "style.text_case"]);
 
 export const PatchOp = z.discriminatedUnion("op", [
+  z.strictObject({ op: z.literal("set_project_name"), name: z.string().trim().min(1).max(200) }),
   z.strictObject({ op: z.literal("set_variable"), name: DottedName, variable: Variable }),
   z.strictObject({ op: z.literal("remove_variable"), name: DottedName }),
   z.strictObject({ op: z.literal("set_token"), name: DottedName, token: Token }),
@@ -150,6 +151,11 @@ function clone<T>(value: T): T {
 /** Applies one operation in place and returns the operation that undoes it. */
 function applyOp(project: Project, op: PatchOp): PatchOp {
   switch (op.op) {
+    case "set_project_name": {
+      const prev = project.name;
+      project.name = op.name;
+      return { op: "set_project_name", name: prev };
+    }
     case "set_variable": {
       const prev = project.variables[op.name];
       project.variables[op.name] = clone(op.variable);

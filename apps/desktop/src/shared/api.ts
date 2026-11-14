@@ -200,6 +200,12 @@ export interface WorkspaceBridge {
   /** Creates a new project in Documents/LayerStage and opens it. */
   createProject(request: NewProjectRequest): Promise<OpenedProject>;
   removeRecent(dir: string): Promise<void>;
+  /** Renames a project in the recent list. Resolves to the new name. */
+  renameProject(dir: string, name: string): Promise<string>;
+  /** Copies a project in the recent list. Resolves to the new folder. */
+  duplicateProject(dir: string): Promise<string>;
+  /** Moves a project folder to the Recycle Bin or Trash, where it can be restored. */
+  deleteProject(dir: string): Promise<void>;
   /** Stores a small PNG of the open project for the home screen. */
   saveThumbnail(dataUrl: string): Promise<void>;
   connectionInfo(): Promise<ConnectionInfo>;
@@ -337,6 +343,9 @@ export const IPC = {
   setSkillEnabled: "layerstage:set-skill-enabled",
   installSkill: "layerstage:install-skill",
   connectExternal: "layerstage:connect-external",
+  renameProject: "layerstage:rename-project",
+  duplicateProject: "layerstage:duplicate-project",
+  deleteProject: "layerstage:delete-project",
   listMcpServers: "layerstage:list-mcp-servers",
   saveMcpServer: "layerstage:save-mcp-server",
   removeMcpServer: "layerstage:remove-mcp-server",

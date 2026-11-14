@@ -41,6 +41,48 @@ test.describe("home screen", () => {
     await expect(page.getByTestId("project-name")).toHaveText("Launch kit");
   });
 
+  test("projects can be renamed, duplicated and deleted from home", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("new-video").click();
+    await expect(page.getByTestId("project-name")).toHaveText("Untitled video");
+    await page.getByTestId("go-home").click();
+
+    const card = page.getByTestId("project-Untitled video");
+    await card.hover();
+    await card.getByTestId("project-more").click();
+    await card.getByTestId("project-rename").click();
+    await page.getByTestId("project-rename-input").fill("Summer sale");
+    await page.keyboard.press("Enter");
+    const renamed = page.getByTestId("project-Summer sale");
+    await expect(renamed).toBeVisible();
+
+    await renamed.hover();
+    await renamed.getByTestId("project-more").click();
+    await renamed.getByTestId("project-duplicate").click();
+    await expect(page.getByTestId("project-Summer sale copy")).toBeVisible();
+
+    const copy = page.getByTestId("project-Summer sale copy");
+    await copy.hover();
+    await copy.getByTestId("project-more").click();
+    await copy.getByTestId("project-delete").click();
+    await expect(page.getByTestId("delete-project")).toContainText("You can restore it");
+    await page.getByTestId("delete-confirm").click();
+    await expect(page.getByTestId("project-Summer sale copy")).toHaveCount(0);
+    await expect(page.getByTestId("project-Summer sale")).toBeVisible();
+
+    // The example can be copied but not deleted.
+    const example = page.getByTestId("project-Launch kit");
+    await example.hover();
+    await example.getByTestId("project-more").click();
+    await expect(example.getByTestId("project-duplicate")).toBeVisible();
+    await expect(example.getByTestId("project-delete")).toHaveCount(0);
+
+    // The renamed project opens under its new name.
+    await page.keyboard.press("Escape");
+    await renamed.getByRole("button").first().click();
+    await expect(page.getByTestId("project-name")).toHaveText("Summer sale");
+  });
+
   test("New poster with a format chip makes a still in that format", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("new-poster-1:1").click();

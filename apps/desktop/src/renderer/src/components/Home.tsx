@@ -3,13 +3,13 @@
  * up an AI agent. Shown when the app starts and from File → Home.
  */
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Bot, Clapperboard, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, Plus, Search, Settings, Sparkles, X } from "lucide-react";
+import { BookOpen, Bot, Clapperboard, Copy, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, ListX, MoreHorizontal, Pencil, Plus, Search, Settings, Sparkles, Trash2 } from "lucide-react";
 import type { NewProjectFormat, NewProjectRequest, RecentProject } from "../../../shared/api.ts";
 import { STYLES } from "@layerstage/edits";
 import { TEMPLATE_COPY, createFromTemplate } from "../actions.ts";
 import { useSettings } from "../settings.ts";
 import { useEditor } from "../store.ts";
-import { AppMark } from "./common.tsx";
+import { AppMark, MenuButton, Modal } from "./common.tsx";
 import { UpdateChip } from "./UpdateNotice.tsx";
 
 const VIDEO_FORMATS: { format: NewProjectFormat; label: string; hint: string }[] = [
@@ -54,6 +54,7 @@ export function Home() {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
+  const [deleting, setDeleting] = useState<RecentProject>();
 
   const refresh = () => backend?.listRecent().then(setProjects, (e: Error) => setError(e.message));
   useEffect(() => {
@@ -208,6 +209,14 @@ export function Home() {
                 project={p}
                 busy={busy === p.dir}
                 onOpen={() => void run(p.dir, () => backend.openRecent(p.dir))}
+                onRename={async (name) => {
+                  await backend.renameProject(p.dir, name).catch((e: Error) => setError(e.message));
+                  void refresh();
+                }}
+                onDuplicate={async () => {
+                  await backend.duplicateProject(p.dir).catch((e: Error) => setError(e.message));
+                  void refresh();
+                }}
                 onRemove={
                   p.example
                     ? undefined
@@ -216,21 +225,62 @@ export function Home() {
                         void refresh();
                       }
                 }
+                onDelete={p.example ? undefined : () => setDeleting(p)}
               />
             ))}
             {projects && shown.length === 0 && <p className="empty">{query ? `No project matches “${query}”.` : "No projects yet. Start a new video or poster above."}</p>}
           </div>
         </section>
       </main>
+      {deleting && (
+        <Modal title={`Delete “${deleting.name}”?`} onClose={() => setDeleting(undefined)} testId="delete-project">
+          <p>
+            The project folder moves to the {navigator.userAgent.includes("Mac") ? "Trash" : navigator.userAgent.includes("Windows") ? "Recycle Bin" : "trash"}, with its media and exports. You can restore it from there.
+          </p>
+          <p className="muted small">{deleting.dir}</p>
+          <div className="row-actions">
+            <button
+              className="btn danger"
+              data-testid="delete-confirm"
+              onClick={async () => {
+                const target = deleting;
+                setDeleting(undefined);
+                await backend.deleteProject(target.dir).catch((e: Error) => setError(e.message));
+                void refresh();
+              }}
+            >
+              <Trash2 size={13} /> Delete
+            </button>
+            <button className="btn ghost" onClick={() => setDeleting(undefined)}>
+              Cancel
+            </button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
 
-function ProjectCard({ project, busy, onOpen, onRemove }: { project: RecentProject; busy: boolean; onOpen(): void; onRemove?: () => void }) {
+interface CardActions {
+  onOpen(): void;
+  onRename(name: string): void;
+  onDuplicate(): void;
+  /** Removes it from the list only. Not offered for the example. */
+  onRemove?: () => void;
+  /** Moves the folder to the trash. Not offered for the example. */
+  onDelete?: () => void;
+}
+
+function ProjectCard({ project, busy, onOpen, onRename, onDuplicate, onRemove, onDelete }: { project: RecentProject; busy: boolean } & CardActions) {
+  const [renaming, setRenaming] = useState(false);
   const meta = [formatBytes(project.bytes), project.duration_seconds ? formatDuration(project.duration_seconds) : project.kind === "image" ? "Still" : undefined].filter(Boolean).join(" · ");
+  const finish = (value: string | undefined) => {
+    setRenaming(false);
+    if (value !== undefined && value.trim() && value.trim() !== project.name) onRename(value.trim());
+  };
   return (
     <div className={`project-card${project.missing ? " missing" : ""}`} data-testid={`project-${project.name}`}>
-      <button className="project-open" onClick={onOpen} disabled={busy || project.missing} title={project.dir}>
+      <button className="project-open" onClick={onOpen} disabled={busy || project.missing || renaming} title={project.dir}>
         <span className="project-thumb">
           {project.thumbnail ? (
             <img src={project.thumbnail} alt="" draggable={false} />
@@ -244,13 +294,57 @@ function ProjectCard({ project, busy, onOpen, onRemove }: { project: RecentProje
           {project.example && <span className="pill example-pill">Example</span>}
           {busy && <span className="project-busy">Opening…</span>}
         </span>
-        <span className="project-name">{project.name}</span>
+        {!renaming && <span className="project-name">{project.name}</span>}
         <span className="project-meta">{project.missing ? "Folder not found" : `${meta}${project.opened_at ? ` · ${when(project.opened_at)}` : ""}`}</span>
       </button>
-      {onRemove && (
-        <button className="project-remove" aria-label={`Remove ${project.name} from the list`} title="Remove from list (the folder is kept)" onClick={onRemove}>
-          <X size={13} />
-        </button>
+      {renaming && (
+        <input
+          className="project-rename"
+          data-testid="project-rename-input"
+          autoFocus
+          defaultValue={project.name}
+          maxLength={200}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={(e) => finish(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") finish(e.currentTarget.value);
+            if (e.key === "Escape") (e.stopPropagation(), finish(undefined));
+          }}
+        />
+      )}
+      {!project.missing && (
+        <div className="project-menu">
+          <MenuButton align="right" className="project-more" title="More" testId="project-more" label={<MoreHorizontal size={14} />}>
+            {(close) => (
+              <>
+                <button className="menu-item" data-testid="project-rename" onClick={() => (close(), setRenaming(true))}>
+                  <Pencil size={14} /> Rename
+                </button>
+                <button className="menu-item" data-testid="project-duplicate" onClick={() => (close(), onDuplicate())}>
+                  <Copy size={14} /> Duplicate
+                </button>
+                {onRemove && (
+                  <button className="menu-item" data-testid="project-remove" onClick={() => (close(), onRemove())}>
+                    <ListX size={14} /> Remove from list
+                    <span className="menu-hint">folder kept</span>
+                  </button>
+                )}
+                {onDelete && (
+                  <button className="menu-item danger" data-testid="project-delete" onClick={() => (close(), onDelete())}>
+                    <Trash2 size={14} /> Delete…
+                  </button>
+                )}
+              </>
+            )}
+          </MenuButton>
+        </div>
+      )}
+      {project.missing && onRemove && (
+        <div className="project-menu">
+          <button className="project-more" aria-label={`Remove ${project.name} from the list`} title="Remove from list" data-testid="project-remove" onClick={onRemove}>
+            <ListX size={14} />
+          </button>
+        </div>
       )}
     </div>
   );

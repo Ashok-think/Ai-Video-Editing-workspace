@@ -111,6 +111,27 @@ function registerIpc() {
   handle(IPC.removeRecent, async (dir: string) => {
     if (typeof dir === "string") await recent.remove(dir);
   });
+  const listed = async (dir: unknown): Promise<string> => {
+    if (typeof dir !== "string" || !(await recent.allowed(dir))) throw new Error("That folder is not in the projects list");
+    return dir;
+  };
+  handle(IPC.renameProject, async (dir: string, name: string) => service.rename(await listed(dir), String(name ?? "")));
+  handle(IPC.duplicateProject, async (dir: string) => {
+    const source = await listed(dir);
+    // A copy of the example goes with the person's other projects, not into app data.
+    const copy = await service.duplicate(source, recent.isExample(source) ? projectsDir() : path.dirname(path.resolve(source)));
+    await recent.touch(copy);
+    await recent.copyThumbnail(source, copy);
+    return copy;
+  });
+  handle(IPC.deleteProject, async (dir: string) => {
+    const target = await listed(dir);
+    if (recent.isExample(target)) throw new Error("The example cannot be deleted. Remove it from the list instead.");
+    service.release(target);
+    // The Recycle Bin or Trash, never a permanent delete: the person can restore it.
+    await shell.trashItem(path.resolve(target));
+    await recent.remove(target);
+  });
   handle(IPC.saveThumbnail, async (dataUrl: string) => {
     if (service.dir && typeof dataUrl === "string") await recent.saveThumbnail(service.dir, dataUrl);
   });

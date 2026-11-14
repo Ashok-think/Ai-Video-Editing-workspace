@@ -78,6 +78,14 @@ describe("atomic, revision-checked patches", () => {
     expect(result.project.revision).toBe(1);
   });
 
+  it("renames the project and undoes the rename", () => {
+    const before = exampleProject();
+    const r = mustApply(before, { base_revision: 0, ops: [{ op: "set_project_name", name: "  Summer sale  " }] });
+    expect(r.project.name).toBe("Summer sale");
+    expect(mustApply(r.project, r.inverse).project.name).toBe(before.name);
+    expect(applyPatch(before, { base_revision: 0, ops: [{ op: "set_project_name", name: "   " }] }).ok).toBe(false);
+  });
+
   it("rejects a stale base revision without changing anything", () => {
     const p = exampleProject();
     const result = applyPatch(p, { base_revision: 3, ops: [{ op: "update_node", node_id: "poster-band", set: { hidden: true } }] });

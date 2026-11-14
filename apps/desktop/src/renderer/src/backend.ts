@@ -56,6 +56,9 @@ export interface Backend {
   openRecent(dir: string): Promise<{ project: Project; dir: string }>;
   createProject(request: NewProjectRequest): Promise<{ project: Project; dir: string }>;
   removeRecent(dir: string): Promise<void>;
+  renameProject(dir: string, name: string): Promise<string>;
+  duplicateProject(dir: string): Promise<string>;
+  deleteProject(dir: string): Promise<void>;
   saveThumbnail(dataUrl: string): Promise<void>;
   connectionInfo(): Promise<ConnectionInfo>;
   credits(compositionId: string): Promise<CreditsSummary>;
@@ -110,6 +113,9 @@ export function desktopBackend(): Backend | undefined {
     openRecent: (dir) => bridge.openRecent(dir),
     createProject: (request) => bridge.createProject(request),
     removeRecent: (dir) => bridge.removeRecent(dir),
+    renameProject: (dir, name) => bridge.renameProject(dir, name),
+    duplicateProject: (dir) => bridge.duplicateProject(dir),
+    deleteProject: (dir) => bridge.deleteProject(dir),
     saveThumbnail: (dataUrl) => bridge.saveThumbnail(dataUrl),
     connectionInfo: () => bridge.connectionInfo(),
     credits: (compositionId) => bridge.credits(compositionId),
@@ -334,6 +340,29 @@ export function webBackend(): Backend {
     },
     async removeRecent(dir) {
       if (dir !== activeDir) memory.delete(dir);
+    },
+    async renameProject(dir, name) {
+      const entry = memory.get(dir) ?? (dir === WEB_EXAMPLE_DIR ? { project: await loadExample(), history: [], opened_at: "" } : undefined);
+      if (!entry) throw new Error("That project is no longer open in this browser tab");
+      const r = applyPatch(entry.project, { base_revision: entry.project.revision, ops: [{ op: "set_project_name", name }] });
+      if (!r.ok) throw new Error(r.issues[0]?.message ?? "Type a name");
+      entry.project = r.project;
+      memory.set(dir, entry);
+      if (dir === activeDir) project = r.project;
+      return r.project.name;
+    },
+    async duplicateProject(dir) {
+      const entry = memory.get(dir) ?? (dir === WEB_EXAMPLE_DIR ? { project: await loadExample(), history: [], opened_at: "" } : undefined);
+      if (!entry) throw new Error("That project is no longer open in this browser tab");
+      const name = `${entry.project.name} copy`.slice(0, 200);
+      let copyDir = `memory/${slugify(name)}`;
+      for (let i = 2; memory.has(copyDir); i++) copyDir = `memory/${slugify(name)}-${i}`;
+      memory.set(copyDir, { ...structuredClone(entry), project: { ...structuredClone(entry.project), name }, opened_at: new Date().toISOString() });
+      return copyDir;
+    },
+    async deleteProject(dir) {
+      if (dir === WEB_EXAMPLE_DIR) throw new Error("The example cannot be deleted. Remove it from the list instead.");
+      memory.delete(dir);
     },
     async saveThumbnail(dataUrl) {
       const entry = memory.get(activeDir);

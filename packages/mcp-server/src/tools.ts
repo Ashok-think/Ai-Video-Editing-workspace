@@ -184,7 +184,7 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
     {
       title: "Apply an atomic patch",
       description:
-        "Apply id-addressed operations atomically. base_revision must equal the current revision. Ops: set_variable, remove_variable, set_token, remove_token, add_node, remove_node, reorder_node, update_node (set/unset), set_animations, update_composition, add_asset, remove_asset. All ops apply or none do. Times are integer ticks (705600000 per second).",
+        "Apply id-addressed operations atomically. base_revision must equal the current revision. Ops: set_project_name, set_variable, remove_variable, set_token, remove_token, add_node, remove_node, reorder_node, update_node (set/unset), set_animations, update_composition, add_asset, remove_asset. All ops apply or none do. Times are integer ticks (705600000 per second).",
       inputSchema: Patch,
     },
     (patch) => guard(async () => patchResponse(await (await current()).apply({ ...patch, actor: actor() }))),
