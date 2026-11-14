@@ -302,8 +302,10 @@ export function App() {
     );
   }
 
+  // Stills: Canva-style side rail. Videos: CapCut-style tab strip inside the library, no rail.
+  const video = comp?.kind === "video";
   const columns = [
-    "52px",
+    video ? null : "52px",
     layout.showLeft ? `${layout.left}px` : null,
     layout.showLeft ? "5px" : null,
     "minmax(380px, 1fr)",
@@ -314,10 +316,10 @@ export function App() {
   ].filter(Boolean);
 
   return (
-    <div className="app" style={{ gridTemplateRows: `40px minmax(0, 1fr) 5px ${layout.timeline}px` }}>
+    <div className={`app${video ? " video-app" : ""}`} style={{ gridTemplateRows: `40px minmax(0, 1fr) 5px ${layout.timeline}px` }}>
       <TitleBar />
       <div className="workspace" style={{ gridTemplateColumns: columns.join(" ") }}>
-        <Rail />
+        {!video && <Rail />}
         {layout.showLeft && <LeftPanel />}
         {layout.showLeft && <Splitter axis="x" onDrag={(d) => setLayout({ left: clamp(layout.left + d, 220, 520) })} />}
         <main className="center">

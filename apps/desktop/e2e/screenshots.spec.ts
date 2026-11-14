@@ -40,7 +40,10 @@ test("editor screenshots", async ({ page }) => {
   await page.evaluate(() => localStorage.setItem("layerstage.layout.v1", JSON.stringify({ timeline: 420 })));
   await page.reload();
   await page.getByTestId("comp-reel").click();
-  await page.getByTestId("rail-media").click();
+  await page.getByTestId("rail-captions").click();
+  await page.getByTestId("captions-text").fill("Stop scrolling. Every layer stays editable.");
+  await page.getByTestId("caption-style-bold").click();
+  await page.getByTestId("captions-add").click();
   await page.getByTestId("layer-reel-music").click();
   await expect(page.getByTestId("wave-reel-music")).toHaveAttribute("data-ready", "1", { timeout: 15_000 });
   const r3 = (await page.getByTestId("ruler").boundingBox())!;

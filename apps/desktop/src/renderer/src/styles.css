@@ -3182,3 +3182,187 @@ code {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* ------------------------------------------------------------------
+ * Video editing: CapCut-style library tabs, creator panels, templates
+ * ------------------------------------------------------------------ */
+.left-panel.video-mode {
+  display: flex;
+  flex-direction: column;
+}
+.left-panel.video-mode > .panel {
+  flex: 1;
+  min-height: 0;
+}
+.video-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 6px 6px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: none;
+}
+.video-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  min-width: 46px;
+  padding: 5px 4px 7px;
+  border-radius: 6px 6px 0 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  border-bottom: 2px solid transparent;
+}
+.video-tab:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.video-tab.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.video-tab.on svg {
+  color: var(--accent);
+}
+.panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  overflow: auto;
+}
+.caption-text,
+.tpl-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--text);
+  resize: vertical;
+}
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.style-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  text-align: left;
+}
+.style-card:hover,
+.style-card.on {
+  border-color: var(--accent);
+}
+.style-card.on {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.style-sample {
+  display: grid;
+  place-items: center;
+  height: 58px;
+  border-radius: 6px;
+  overflow: hidden;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.06), transparent),
+    linear-gradient(160deg, #2a2f45, #141621);
+}
+.style-sample-text {
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.style-name {
+  font-size: 11px;
+  color: var(--text-2);
+}
+.motion-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.home-templates {
+  margin-top: 26px;
+}
+.template-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(150px, 170px);
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+.template-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  color: var(--text);
+}
+.template-card .muted {
+  line-height: 1.35;
+}
+.template-art {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 9 / 13;
+  padding: 12px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  text-align: center;
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.15;
+  color: #ffffff;
+  background: linear-gradient(160deg, #262b40, #101219);
+}
+.template-card:hover .template-art {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.tpl-bold .template-art span {
+  text-transform: uppercase;
+  text-shadow: 2px 2px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000;
+}
+.tpl-highlight .template-art span {
+  text-transform: uppercase;
+  color: #111;
+  background: var(--accent);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.tpl-neon .template-art {
+  background: linear-gradient(160deg, #10131f, #04050a);
+}
+.tpl-neon .template-art span {
+  text-shadow: 0 0 10px var(--accent), 0 0 22px var(--accent);
+}
+.tpl-explainer .template-art {
+  background: linear-gradient(160deg, #18324a, #0d1621);
+}
+.tpl-minimal .template-art {
+  font-weight: 500;
+  background: #1a1a1a;
+}
+.tpl-retro .template-art {
+  background: linear-gradient(160deg, #3d2216, #1b0f0a);
+}
+.tpl-retro .template-art span {
+  text-transform: uppercase;
+  color: #fff3d6;
+  text-shadow: 3px 3px 0 #ff5a36;
+}
+.tpl-news .template-art span {
+  background: #111;
+  padding: 6px 8px;
+}

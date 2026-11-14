@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import { Clapperboard, Film, Image as ImageIcon, Music, Palette, Plus, Search, Shapes, Square, Type, Upload, Minus, RectangleHorizontal, Trash2, Copy } from "lucide-react";
+import { Captions, Clapperboard, Film, Image as ImageIcon, Music, Palette, Plus, Search, Shapes, Sparkles, Square, Type, Upload, Minus, RectangleHorizontal, Trash2, Copy, Wand2 } from "lucide-react";
+import { CaptionsPanel, EffectsPanel, TemplatesPanel } from "./CreatorPanels.tsx";
 import { TICKS_PER_SECOND, usageOf, type AssetKind, type Composition, type Project } from "@layerstage/core";
 import { addAudio, addComposition, addImage, addShape, addText, addVideo, FORMAT_PRESETS, type ShapePreset, type TextPreset } from "@layerstage/edits";
 import { WEB_IMPORT_ACCEPT } from "../backend.ts";
@@ -9,13 +10,52 @@ import { MenuButton, Thumbnail } from "./common.tsx";
 import { useAssetUrl } from "./hooks.ts";
 import { paintResources } from "../assets.ts";
 
-const TABS: { id: LeftTab; label: string; icon: React.ReactNode }[] = [
+/** Still images: a Canva-style side rail. */
+const IMAGE_TABS: { id: LeftTab; label: string; icon: React.ReactNode }[] = [
   { id: "media", label: "Media", icon: <ImageIcon size={18} /> },
   { id: "text", label: "Text", icon: <Type size={18} /> },
   { id: "shapes", label: "Shapes", icon: <Shapes size={18} /> },
+  { id: "templates", label: "Styles", icon: <Wand2 size={18} /> },
   { id: "brand", label: "Brand", icon: <Palette size={18} /> },
   { id: "scenes", label: "Scenes", icon: <Clapperboard size={18} /> },
 ];
+
+/** Videos: a CapCut-style tab strip across the top of the library. */
+const VIDEO_TABS: { id: LeftTab; label: string; icon: React.ReactNode }[] = [
+  { id: "media", label: "Media", icon: <ImageIcon size={16} /> },
+  { id: "audio", label: "Audio", icon: <Music size={16} /> },
+  { id: "text", label: "Text", icon: <Type size={16} /> },
+  { id: "captions", label: "Captions", icon: <Captions size={16} /> },
+  { id: "effects", label: "Effects", icon: <Sparkles size={16} /> },
+  { id: "templates", label: "Templates", icon: <Wand2 size={16} /> },
+  { id: "shapes", label: "Shapes", icon: <Shapes size={16} /> },
+  { id: "brand", label: "Brand", icon: <Palette size={16} /> },
+  { id: "scenes", label: "Scenes", icon: <Clapperboard size={16} /> },
+];
+const TABS = IMAGE_TABS;
+
+/** CapCut-style tabs for video compositions. */
+export function VideoTabs() {
+  const leftTab = useEditor((s) => s.leftTab);
+  const showLeft = useEditor((s) => s.layout.showLeft);
+  const setLeftTab = useEditor((s) => s.setLeftTab);
+  const setLayout = useEditor((s) => s.setLayout);
+  return (
+    <nav className="video-tabs" aria-label="Library" data-testid="video-tabs">
+      {VIDEO_TABS.map((t) => (
+        <button
+          key={t.id}
+          data-testid={`rail-${t.id}`}
+          className={`video-tab${leftTab === t.id && showLeft ? " on" : ""}`}
+          onClick={() => (leftTab === t.id && showLeft ? setLayout({ showLeft: false }) : setLeftTab(t.id))}
+        >
+          {t.icon}
+          <span>{t.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
 
 export function Rail() {
   const leftTab = useEditor((s) => s.leftTab);
@@ -42,18 +82,27 @@ export function Rail() {
 
 export function LeftPanel() {
   const tab = useEditor((s) => s.leftTab);
+  const comp = useComposition();
+  const video = comp?.kind === "video";
+  // Tabs that only make sense in videos fall back to Media in a still.
+  const shown = !video && (tab === "audio" || tab === "captions" || tab === "effects") ? "media" : tab;
   return (
-    <aside className="left-panel" data-testid="left-panel">
-      {tab === "media" && <MediaPanel />}
-      {tab === "text" && <TextPanel />}
-      {tab === "shapes" && <ShapesPanel />}
-      {tab === "brand" && <BrandPanel />}
-      {tab === "scenes" && <ScenesPanel />}
+    <aside className={`left-panel${video ? " video-mode" : ""}`} data-testid="left-panel">
+      {video && <VideoTabs />}
+      {shown === "media" && <MediaPanel />}
+      {shown === "audio" && <MediaPanel only="audio" />}
+      {shown === "captions" && <CaptionsPanel />}
+      {shown === "effects" && <EffectsPanel />}
+      {shown === "templates" && <TemplatesPanel />}
+      {shown === "text" && <TextPanel />}
+      {shown === "shapes" && <ShapesPanel />}
+      {shown === "brand" && <BrandPanel />}
+      {shown === "scenes" && <ScenesPanel />}
     </aside>
   );
 }
 
-function useAdd() {
+export function useAdd() {
   const project = useEditor((s) => s.project);
   const comp = useComposition();
   const tick = useEditor((s) => s.tick);
@@ -71,7 +120,7 @@ function useAdd() {
   };
 }
 
-function PanelHead({ title, children }: { title: string; children?: React.ReactNode }) {
+export function PanelHead({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
     <div className="panel-head">
       <h2>{title}</h2>
@@ -80,14 +129,15 @@ function PanelHead({ title, children }: { title: string; children?: React.ReactN
   );
 }
 
-function MediaPanel() {
+function MediaPanel({ only }: { only?: AssetKind }) {
   const project = useEditor((s) => s.project);
   const backend = useEditor((s) => s.backend);
   const setNotice = useEditor((s) => s.setNotice);
   const externalChange = useEditor((s) => s.externalChange);
   const add = useAdd();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | AssetKind>("all");
+  const [chosen, setFilter] = useState<"all" | AssetKind>("all");
+  const filter = only ?? chosen;
   const fileRef = useRef<HTMLInputElement>(null);
   if (!project || !backend) return null;
 
@@ -106,7 +156,7 @@ function MediaPanel() {
 
   return (
     <div className="panel" data-testid="media-panel">
-      <PanelHead title="Media">
+      <PanelHead title={only === "audio" ? "Audio" : "Media"}>
         <button className="btn small" data-testid="import" onClick={() => void onImport()}>
           <Upload size={13} /> Import
         </button>
@@ -128,7 +178,7 @@ function MediaPanel() {
         <Search size={13} />
         <input placeholder="Search media" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
       </div>
-      <div className="chips">
+      <div className="chips" hidden={Boolean(only)}>
         {(["all", "video", "audio", "image", "font"] as const).map((f) => (
           <button key={f} className={`chip${filter === f ? " on" : ""}`} data-testid={`media-filter-${f}`} onClick={() => setFilter(f)}>
             {{ all: "All", video: "Video", audio: "Audio", image: "Images", font: "Fonts" }[f]}

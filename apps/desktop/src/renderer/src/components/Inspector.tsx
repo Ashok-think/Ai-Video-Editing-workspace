@@ -110,6 +110,7 @@ function NodeInspector({ project, comp, node }: { project: Project; comp: Compos
       </div>
 
       {node.type === "text" && <TextSections project={project} comp={comp} node={node} />}
+      {node.type === "text" && <TextEffectsSection project={project} node={node} />}
       {(node.type === "video" || node.type === "audio") && <MediaSection project={project} comp={comp} node={node} update={update} />}
       {isVisualNode(node) && <TransformSection comp={comp} node={node} update={update} />}
       {node.type === "rect" && (
@@ -420,6 +421,62 @@ function TextSections({ project, comp, node }: { project: Project; comp: Composi
         <PaintField project={project} label="Colour" value={style.color} onCommit={(color) => void update("Text colour", { style: { color } })} testId="text-color" />
       </Section>
     </>
+  );
+}
+
+/** Outline, shadow or glow, box and capitals for a text layer. Each can be switched on and tuned. */
+function TextEffectsSection({ project, node }: { project: Project; node: TextNode }) {
+  const edit = useEditor((s) => s.edit);
+  const st = node.style;
+  const size = st.size;
+  const set = (label: string, style: Partial<TextNode["style"]>) => void edit(`${label} (${node.name})`, [{ op: "update_node", node_id: node.node_id, set: { style } }]);
+  const off = (label: string, key: "outline" | "shadow" | "box" | "text_case") => void edit(`${label} (${node.name})`, [{ op: "update_node", node_id: node.node_id, unset: [`style.${key}`] }]);
+  const toggle = (on: boolean, label: string, key: "outline" | "shadow" | "box", value: NonNullable<TextNode["style"][typeof key]>) => (on ? set(label, { [key]: value }) : off(`Remove ${label.toLowerCase()}`, key));
+  return (
+    <Section title="Effects" testId="text-effects">
+      <label className="check-row">
+        <input type="checkbox" data-testid="fx-outline" checked={Boolean(st.outline)} onChange={(e) => toggle(e.target.checked, "Outline", "outline", { paint: "#000000", width: Math.max(2, Math.round(size * 0.06)) })} /> Outline
+      </label>
+      {st.outline && (
+        <div className="grid2">
+          <PaintField project={project} label="Colour" value={st.outline.paint} onCommit={(paint) => set("Outline colour", { outline: { ...st.outline!, paint } })} />
+          <NumberField label="W" title="Outline width" value={st.outline.width} min={1} max={200} suffix="px" onCommit={(v) => set("Outline width", { outline: { ...st.outline!, width: Math.min(200, Math.max(1, v)) } })} />
+        </div>
+      )}
+      <label className="check-row">
+        <input type="checkbox" data-testid="fx-shadow" checked={Boolean(st.shadow)} onChange={(e) => toggle(e.target.checked, "Shadow", "shadow", { paint: "#00000099", blur: Math.round(size * 0.12), x: 0, y: Math.round(size * 0.05) })} /> Shadow or glow
+      </label>
+      {st.shadow && (
+        <>
+          <PaintField project={project} label="Colour" value={st.shadow.paint} onCommit={(paint) => set("Shadow colour", { shadow: { ...st.shadow!, paint } })} />
+          <div className="grid3">
+            <NumberField label="Blur" value={st.shadow.blur} min={0} max={200} onCommit={(v) => set("Shadow blur", { shadow: { ...st.shadow!, blur: Math.min(200, Math.max(0, v)) } })} />
+            <NumberField label="X" value={st.shadow.x} onCommit={(v) => set("Shadow offset", { shadow: { ...st.shadow!, x: v } })} />
+            <NumberField label="Y" value={st.shadow.y} onCommit={(v) => set("Shadow offset", { shadow: { ...st.shadow!, y: v } })} />
+          </div>
+        </>
+      )}
+      <label className="check-row">
+        <input type="checkbox" data-testid="fx-box" checked={Boolean(st.box)} onChange={(e) => toggle(e.target.checked, "Box", "box", { paint: { token: "brand.primary" }, padding: Math.round(size * 0.2), radius: Math.round(size * 0.15) })} /> Box behind the text
+      </label>
+      {st.box && (
+        <>
+          <PaintField project={project} label="Colour" value={st.box.paint} onCommit={(paint) => set("Box colour", { box: { ...st.box!, paint } })} />
+          <div className="grid2">
+            <NumberField label="Pad" value={st.box.padding} min={0} max={500} onCommit={(v) => set("Box padding", { box: { ...st.box!, padding: Math.min(500, Math.max(0, v)) } })} />
+            <NumberField label="R" title="Corner radius" value={st.box.radius} min={0} max={1000} onCommit={(v) => set("Box corners", { box: { ...st.box!, radius: Math.min(1000, Math.max(0, v)) } })} />
+          </div>
+        </>
+      )}
+      <div className="field">
+        <span className="field-label">Letters</span>
+        <Segmented<"as-typed" | "upper" | "lower">
+          value={st.text_case ?? "as-typed"}
+          onChange={(v) => (v === "as-typed" ? off("As typed", "text_case") : set(v === "upper" ? "Capitals" : "Small letters", { text_case: v }))}
+          options={[{ value: "as-typed", label: "As typed" }, { value: "upper", label: "AA" }, { value: "lower", label: "aa" }]}
+        />
+      </div>
+    </Section>
   );
 }
 
