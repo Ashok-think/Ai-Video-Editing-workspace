@@ -9,6 +9,38 @@ LayerStage connects to coding agents in two directions:
 
 Both paths use the same MCP tools and the same validated, revision-checked patch engine. Every agent change is a numbered revision that you can undo in the editor.
 
+## Connect Claude step by step
+
+**Settings → Connections** in the app shows the same steps, checks each one on your computer, and fills in the exact paths.
+
+**A. Claude in LayerStage's chat panel** (Windows, macOS or Linux):
+
+1. Install Claude Code from https://claude.com/download.
+2. Open a terminal (on Windows: Start → Terminal), run `claude`, and sign in with your Claude account. You only do this once.
+3. Install Node.js 22 or newer from https://nodejs.org. LayerStage starts Claude Code through its ACP adapter with `npx`.
+4. Restart LayerStage. Settings → Connections should show **Claude Code · Ready**.
+5. Open a project, choose **Claude Code** at the top of the chat panel, and type what you want, for example *"Make a 10 second video about our summer sale"*.
+
+**B. LayerStage's tools inside the Claude Desktop app:**
+
+1. Open a project in LayerStage, then Settings → Connections.
+2. Copy the **Claude Desktop** snippet. In Claude Desktop open Settings → Developer → Edit config, paste the `layerstage` entry under `mcpServers` and save. On Windows the file is `%APPDATA%\Claude\claude_desktop_config.json`.
+3. Restart Claude Desktop. The `layerstage` tools appear in the chat's tool list.
+
+The snippet runs the MCP server inside LayerStage's own program (`LayerStage.exe` with `ELECTRON_RUN_AS_NODE=1`), so nothing else needs installing. Each snippet serves one project folder. For **Claude Code** in a terminal, copy the `claude mcp add …` command instead.
+
+## AI disclosure
+
+Every accepted change is appended to the project's `history.jsonl` with who made it: `desktop-editor` for you, `mcp:<client name>` for an agent (for example `mcp:claude-code`). The name comes from the agent's MCP connection; a patch cannot set it, so an agent edit is never recorded as yours. Layers an agent creates carry `provenance.source: "agent"` with the same name.
+
+Exports use this:
+
+- **Metadata, always:** PNG text chunks (`Software`, `Comment`, `AI-Assisted`) and MP4/WebM tags (`title`, `comment`, `description`; WebM also `software` and `ai_assisted`), for example *"Created with LayerStage. AI-assisted by Claude Code (5 layers generated, 1 edited)."*
+- **Visible label, optional:** a small "Made with AI · LayerStage" label in the bottom-right corner. Settings → AI disclosure chooses "when an AI was involved" (default), "always" or "never". Agents can ask for `label: "never"` in `export_composition` only when the person asks.
+- Agents are told to say what they generated or changed and that it was made in LayerStage.
+
+This is not C2PA Content Credentials (signed manifests). That is a possible next step.
+
 ## Chat panel: supported agents
 
 | Agent | Started as | Account |

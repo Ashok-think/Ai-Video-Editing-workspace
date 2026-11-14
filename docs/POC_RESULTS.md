@@ -39,19 +39,29 @@ Measured 2026-11-13. Everything below was run, not estimated, unless marked othe
 - **Agents:** `media_add` places existing media; `storyboard_create` adds the project's music bed with fades. `pnpm demo:agent` still exports 270 frames in 1.9 s.
 - **Bugs found and fixed while adding tests:** the export decoder would restart past the end of a file after 45 held frames and fail; a finished decoder now holds its last frame. The preview drew nothing for a video layer while its element was seeking, so the layer flickered while scrubbing; the last frame is now kept and drawn until the seek finishes.
 
+## Update 2026-11-14: home screen, settings, shortcuts, connections, AI disclosure
+
+Changes made after the project owner tried the Windows build:
+- The app opens on a **home screen** (new video, new poster, recent projects). New projects are created in `Documents/LayerStage` with an empty composition and two open-licence fonts.
+- **Settings**: five themes including Light, seven accent colours, the shortcut list, **Connections** (what is installed, setup steps, MCP snippets with real paths), AI disclosure.
+- **Shortcuts** follow CapCut's defaults where the action exists; a native File/Edit/View/Help menu sends the same commands.
+- **Full screen** for the app (F11) and for the preview, with Esc and an exit button.
+- **Selection:** layers that hang off the stage can be clicked beside it and are outlined; clicking a clip that is not on screen moves the playhead into it; drops land on the stage.
+- **AI disclosure:** `history.jsonl` records who made each change; exports write it into PNG, MP4 and WebM metadata and can paint a visible label. Verified by reading the files back (`disclosure.test.ts`) and in the Electron smoke test.
+
 ## Test counts
 
 | Suite | Tests | Command |
 |---|---|---|
-| core | 47 | `pnpm --filter @layerstage/core test` |
-| edits (operations, storyboard) | 14 | `pnpm --filter @layerstage/edits test` |
+| core | 52 | `pnpm --filter @layerstage/core test` |
+| edits (operations, storyboard, workflow) | 20 | `pnpm --filter @layerstage/edits test` |
 | agents (ACP session with a real ACP process) | 4 | `pnpm --filter @layerstage/agents test` |
 | render | 4 | `pnpm --filter @layerstage/render test` |
-| engine (store, export, media) | 24 | `pnpm --filter @layerstage/engine test` |
-| desktop (store, asset byte ranges) | 8 | `pnpm --filter @layerstage/desktop test` |
-| mcp-server | 9 | `pnpm --filter @layerstage/mcp-server test` |
-| editor UI end to end (Playwright, Chromium) | 24 | `pnpm test:e2e` |
-| Electron app smoke (real app, CI) | 7 | `pnpm --filter @layerstage/desktop test:electron` |
+| engine (store, export, media, disclosure) | 28 | `pnpm --filter @layerstage/engine test` |
+| desktop (store, home, asset byte ranges) | 9 | `pnpm --filter @layerstage/desktop test` |
+| mcp-server | 10 | `pnpm --filter @layerstage/mcp-server test` |
+| editor UI end to end (Playwright, Chromium) | 36 | `pnpm test:e2e` |
+| Electron app smoke (real app, CI) | 10 | `pnpm --filter @layerstage/desktop test:electron` |
 
 ## Performance (CLI export, `pnpm bench`, 3 runs each)
 

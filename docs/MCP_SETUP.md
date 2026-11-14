@@ -2,6 +2,17 @@
 
 This page covers running LayerStage's tools inside your agent. To run your agent inside LayerStage's chat panel instead, see [AGENTS.md](AGENTS.md).
 
+**Installed app:** you do not need Node.js or this repository. Open the project in LayerStage, go to Settings → Connections, and copy the snippet for your agent. It runs the server inside the app's own program:
+
+```json
+{ "mcpServers": { "layerstage": {
+  "command": "C:\\Users\\you\\AppData\\Local\\Programs\\LayerStage\\LayerStage.exe",
+  "args": ["<the app's bundled server.js>", "--project", "C:\\Users\\you\\Documents\\LayerStage\\my-video"],
+  "env": { "ELECTRON_RUN_AS_NODE": "1" } } } }
+```
+
+The app fills in the real paths. The rest of this page is for running the server from a checkout of the repository.
+
 Build once:
 
 ```bash
@@ -78,7 +89,9 @@ args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/
 | `media_add` | Place a video or audio file that is already in the project on a video composition's timeline (start, length, trim into the file, volume, role). Agents cannot import new files: no tool takes a path |
 | `project_validate` | Validate the project and check asset hashes |
 | `render_preview` | PNG of one frame (≤ 720 px wide) returned to the agent |
-| `export_composition` | Local PNG, MP4 (H.264) or WebM (VP9) into `exports/` |
+| `export_composition` | Local PNG, MP4 (H.264) or WebM (VP9) into `exports/`. The file's metadata says it was made with LayerStage and which agent helped; `label` ("ai" by default, "always" or "never") controls the visible "Made with AI · LayerStage" label |
+
+Every change made through these tools is recorded in the project's `history.jsonl` under `mcp:<your client's name>`, taken from the MCP connection. See [AGENTS.md](AGENTS.md#ai-disclosure).
 
 Try it: ask the agent to "change the headline to *Launch day* and make brand.primary #2255ff, then show me a preview of the reel at 6 seconds", or "make a 9 second teaser video for our beta launch". If the desktop app has the same folder open, the change appears in the editor within a moment.
 
