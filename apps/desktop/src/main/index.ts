@@ -1,5 +1,6 @@
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type IpcMainInvokeEvent } from "electron";
+import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { isApiAgent, isCliAgent, type AgentId, type TurnRequest } from "@layerstage/agents/types";
 import { AUDIO_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_EXTENSIONS, VIDEO_EXTENSIONS } from "@layerstage/engine";
@@ -42,8 +43,21 @@ const agents = new AgentService(
   pointerFile,
   mcpServers,
 );
+/**
+ * LayerStage's version. Installed builds know it. Started from out/main (development,
+ * tests), Electron finds no package.json there and reports its own version instead.
+ */
+function appVersion(): string {
+  if (app.isPackaged) return app.getVersion();
+  try {
+    return (JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../package.json"), "utf8")) as { version: string }).version;
+  } catch {
+    return app.getVersion();
+  }
+}
+
 const updates = new UpdateService({
-  current: app.getVersion(),
+  current: appVersion(),
   // Only installed builds update. Tests and development runs never check.
   enabled: app.isPackaged && process.env.LAYERSTAGE_NO_UPDATES !== "1",
   offMessage: app.isPackaged ? "Updates are turned off on this computer (LAYERSTAGE_NO_UPDATES=1)." : "Updates are off in development builds.",
