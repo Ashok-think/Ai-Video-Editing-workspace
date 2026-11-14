@@ -53,7 +53,7 @@ describe("PNG export", () => {
     const dir = await tempProject();
     const store = await ProjectStore.open(dir);
     const renderer = new LocalRenderer(dir);
-    expect(() => renderer.renderFrame(store.project, "poster", 0)).toThrow(MissingMediaError);
+    await expect(renderer.renderFrame(store.project, "poster", 0)).rejects.toThrow(MissingMediaError);
   });
 });
 

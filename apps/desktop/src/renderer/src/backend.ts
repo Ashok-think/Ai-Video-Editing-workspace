@@ -5,7 +5,7 @@
  * project with an offline demo assistant, used for UI development and
  * end-to-end tests. Both apply edits with the same @layerstage/core patch engine.
  */
-import { applyPatch, parseProject, type Patch, type PatchOp, type PatchResult, type Project } from "@layerstage/core";
+import { TICKS_PER_SECOND, applyPatch, parseProject, type Asset, type Patch, type PatchOp, type PatchResult, type Project } from "@layerstage/core";
 import type { AgentId, AgentInfo, TurnRequest } from "@layerstage/agents/types";
 import { assetUrl, type AgentEventEnvelope, type ExportOutcome, type ExportProgress, type ExportRequest, type ImportOutcome } from "../../shared/api.ts";
 import { runDemoTurn } from "./demo-agent.ts";
@@ -72,6 +72,40 @@ async function imageSize(file: File): Promise<{ width: number; height: number }>
   const size = { width: bitmap.width, height: bitmap.height };
   bitmap.close();
   return size;
+}
+
+const WEB_IMAGE = ["png", "jpg", "jpeg", "webp"];
+const WEB_FONT = ["ttf", "otf"];
+const WEB_VIDEO = ["mp4", "webm", "mov", "m4v"];
+const WEB_AUDIO = ["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac"];
+/** File types the browser preview can import (it reads media metadata with a media element instead of FFmpeg). */
+export const WEB_IMPORT_ACCEPT = [...WEB_IMAGE, ...WEB_FONT, ...WEB_VIDEO, ...WEB_AUDIO].map((e) => `.${e}`).join(",");
+
+/** Duration (and size, for video) of a media file, read by the browser's own decoder. */
+function mediaInfo(url: string, kind: "video" | "audio"): Promise<{ duration: number; width?: number; height?: number; has_audio?: boolean }> {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement(kind);
+    el.preload = "metadata";
+    el.muted = true;
+    const timer = setTimeout(() => reject(new Error("timed out reading the file")), 15000);
+    el.onloadedmetadata = () => {
+      clearTimeout(timer);
+      if (!Number.isFinite(el.duration) || el.duration <= 0) return reject(new Error("unknown length"));
+      const duration = Math.max(1, Math.floor(el.duration * TICKS_PER_SECOND));
+      if (el instanceof HTMLVideoElement) {
+        if (!el.videoWidth) return reject(new Error("no video stream"));
+        // Only Firefox exposes whether a file has sound before playing it. Unknown (undefined)
+        // is valid: the editor then tries to decode the sound, and the exporter probes the file.
+        const tracks = (el as HTMLVideoElement & { mozHasAudio?: boolean }).mozHasAudio;
+        resolve({ duration, width: el.videoWidth, height: el.videoHeight, ...(tracks !== undefined ? { has_audio: tracks } : {}) });
+      } else resolve({ duration });
+    };
+    el.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error("this browser cannot play the file"));
+    };
+    el.src = url;
+  });
 }
 
 async function sha256(buffer: ArrayBuffer): Promise<string> {
@@ -155,18 +189,22 @@ export function webBackend(): Backend {
         let id = base.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 40) || "asset";
         for (let i = 2; project.assets[id]; i++) id = `${id.replace(/-\d+$/, "")}-${i}`;
         try {
-          const buffer = await file.arrayBuffer();
-          const hash = await sha256(buffer);
-          const isImage = ["png", "jpg", "jpeg", "webp"].includes(ext);
-          const isFont = ["ttf", "otf"].includes(ext);
-          if (!isImage && !isFont) {
+          const kind = WEB_IMAGE.includes(ext) ? "image" : WEB_FONT.includes(ext) ? "font" : WEB_VIDEO.includes(ext) ? "video" : WEB_AUDIO.includes(ext) ? "audio" : undefined;
+          if (!kind) {
             errors.push(`${file.name}: unsupported file type`);
             continue;
           }
-          blobs.set(hash, URL.createObjectURL(file));
-          const asset = isImage
-            ? { kind: "image" as const, path: `assets/${id}-${hash.slice(0, 12)}.${ext}`, mime: file.type || "image/png", sha256: hash, bytes: buffer.byteLength, ...(await imageSize(file)) }
-            : { kind: "font" as const, path: `assets/${id}-${hash.slice(0, 12)}.${ext}`, mime: ext === "otf" ? "font/otf" : "font/ttf", sha256: hash, bytes: buffer.byteLength, family: base.replace(/[-_]+/g, " ") };
+          const buffer = await file.arrayBuffer();
+          const hash = await sha256(buffer);
+          const url = blobs.get(hash) ?? URL.createObjectURL(file);
+          blobs.set(hash, url);
+          const common = { path: `assets/${id}-${hash.slice(0, 12)}.${ext}`, sha256: hash, bytes: buffer.byteLength };
+          const asset: Asset =
+            kind === "image"
+              ? { kind, ...common, mime: file.type || "image/png", ...(await imageSize(file)) }
+              : kind === "font"
+                ? { kind, ...common, mime: ext === "otf" ? "font/otf" : "font/ttf", family: base.replace(/[-_]+/g, " ") }
+                : { kind, ...common, mime: file.type || (kind === "video" ? "video/mp4" : "audio/mpeg"), ...(await mediaInfo(url, kind)) };
           const r = await applyOps([{ op: "add_asset", asset_id: id, asset }], `Import ${file.name}`);
           if (r.ok) imported.push(id);
           else errors.push(`${file.name}: ${r.issues[0]?.message ?? r.reason}`);

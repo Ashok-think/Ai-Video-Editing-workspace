@@ -24,19 +24,34 @@ Measured 2026-11-13. Everything below was run, not estimated, unless marked othe
 - **Generated video:** `storyboard_create` builds an editable video as native layers. `pnpm demo:agent` measured the full flow on the same server: generate, then preview 5 scenes, then edit one layer, then export 270 frames (9 s, 1080×1920) with libx264 in 2.0 s.
 - **Bug found by the new tests and fixed:** splitting a clip during a fade re-eased the cut curve. The cut segment is now sampled per frame, and a test checks that every frame is identical before and after a split.
 
+## Update 2026-11-14: video and audio layers
+
+- The format has `video` and `audio` nodes (see `specs/PROJECT_FORMAT.md`). The example reel now has a background video loop (45% opacity, muted), a music bed (70%, 0.5 s fade in, 1.5 s fade out) and a whoosh at 4.4 s. All three files are synthesised by FFmpeg test sources in `scripts/create-example.ts`.
+- **Export**, measured on the 8 vCPU sandbox with the reel (240 frames, 1080×1920, one 720×1280 VP9 video layer decoded by FFmpeg, two audio clips mixed):
+
+  | Format | Total | Render (ms per frame) | Peak RSS (Node) | Audio |
+  |---|---|---|---|---|
+  | MP4 (libx264 + AAC) | 4.2 s | 12.8 | 188 MiB | 2 clips, 48 kHz stereo, mean −23.4 dB, peak −8.6 dB |
+  | WebM (VP9 + Opus) | 7.5 s | 14.1 | 195 MiB | 2 clips |
+
+  Before the video layer the same reel rendered at about 3.8 ms per frame; decoding and scaling the video frame accounts for the difference. The output is exactly 8.00 s with one video and one audio stream.
+- **Preview:** video layers are drawn from `<video>` elements seeked to the clip's source time; sound plays through WebAudio from the same clip list the exporter mixes. Browser tests check that the stage picture follows the playhead, that hiding the video changes it, and that waveforms decode from the files. Audio output itself is not checked automatically (headless browsers have no speaker); the export's audio stream and levels are.
+- **Agents:** `media_add` places existing media; `storyboard_create` adds the project's music bed with fades. `pnpm demo:agent` still exports 270 frames in 1.9 s.
+- **Bugs found and fixed while adding tests:** the export decoder would restart past the end of a file after 45 held frames and fail; a finished decoder now holds its last frame. The preview drew nothing for a video layer while its element was seeking, so the layer flickered while scrubbing; the last frame is now kept and drawn until the seek finishes.
+
 ## Test counts
 
 | Suite | Tests | Command |
 |---|---|---|
-| core | 42 | `pnpm --filter @layerstage/core test` |
-| edits (operations, storyboard) | 10 | `pnpm --filter @layerstage/edits test` |
+| core | 47 | `pnpm --filter @layerstage/core test` |
+| edits (operations, storyboard) | 14 | `pnpm --filter @layerstage/edits test` |
 | agents (ACP session with a real ACP process) | 4 | `pnpm --filter @layerstage/agents test` |
 | render | 4 | `pnpm --filter @layerstage/render test` |
-| engine (store, export) | 16 | `pnpm --filter @layerstage/engine test` |
-| desktop store | 6 | `pnpm --filter @layerstage/desktop test` |
-| mcp-server | 8 | `pnpm --filter @layerstage/mcp-server test` |
-| editor UI end to end (Playwright, Chromium) | 17 | `pnpm test:e2e` |
-| Electron app smoke (real app, CI) | 6 | `pnpm --filter @layerstage/desktop test:electron` |
+| engine (store, export, media) | 24 | `pnpm --filter @layerstage/engine test` |
+| desktop (store, asset byte ranges) | 8 | `pnpm --filter @layerstage/desktop test` |
+| mcp-server | 9 | `pnpm --filter @layerstage/mcp-server test` |
+| editor UI end to end (Playwright, Chromium) | 24 | `pnpm test:e2e` |
+| Electron app smoke (real app, CI) | 7 | `pnpm --filter @layerstage/desktop test:electron` |
 
 ## Performance (CLI export, `pnpm bench`, 3 runs each)
 

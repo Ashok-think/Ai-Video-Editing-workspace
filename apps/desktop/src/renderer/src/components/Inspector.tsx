@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -22,11 +22,17 @@ import {
   Image as ImageIcon,
   Square,
   Diamond,
+  Film,
+  Music,
 } from "lucide-react";
 import {
   computeEditability,
   evaluateNode,
   isTokenRef,
+  isVisualNode,
+  type AudioNode,
+  type VideoNode,
+  type VisualNode,
   secondsToTicks,
   snapToFrame,
   ticksPerFrame,
@@ -44,7 +50,7 @@ import {
 } from "@layerstage/core";
 import { layoutText, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "../assets.ts";
-import { animationPreset, type AnimationPreset } from "@layerstage/edits";
+import { animationPreset, mediaMaxDuration, type AnimationPreset } from "@layerstage/edits";
 import { useComposition, useEditor } from "../store.ts";
 import { CommitTextArea, LevelBadge, NumberField, PaintField, Section, Segmented, TextField, paintHex } from "../ui.tsx";
 import { IconButton } from "./common.tsx";
@@ -55,7 +61,7 @@ function compName(project: Project, id: string) {
   return project.compositions.find((c) => c.composition_id === id)?.name ?? id;
 }
 
-const TYPE_ICON = { text: <Type size={14} />, image: <ImageIcon size={14} />, rect: <Square size={14} /> };
+const TYPE_ICON = { text: <Type size={14} />, image: <ImageIcon size={14} />, rect: <Square size={14} />, video: <Film size={14} />, audio: <Music size={14} /> };
 
 export function Inspector() {
   const project = useEditor((s) => s.project);
@@ -97,7 +103,8 @@ function NodeInspector({ project, comp, node }: { project: Project; comp: Compos
       </div>
 
       {node.type === "text" && <TextSections project={project} comp={comp} node={node} />}
-      <TransformSection comp={comp} node={node} update={update} />
+      {(node.type === "video" || node.type === "audio") && <MediaSection project={project} comp={comp} node={node} update={update} />}
+      {isVisualNode(node) && <TransformSection comp={comp} node={node} update={update} />}
       {node.type === "rect" && (
         <Section title="Fill and shape">
           <PaintField project={project} label="Fill" value={node.fill} onCommit={(fill) => void update("Fill", { fill })} testId="rect-fill" />
@@ -128,13 +135,130 @@ function NodeInspector({ project, comp, node }: { project: Project; comp: Compos
           </div>
         </Section>
       )}
-      {comp.kind === "video" && <TimingSection comp={comp} node={node} />}
-      {comp.kind === "video" && <AnimationSection comp={comp} node={node} />}
+      {comp.kind === "video" && <TimingSection project={project} comp={comp} node={node} />}
+      {comp.kind === "video" && isVisualNode(node) && <AnimationSection comp={comp} node={node} />}
     </>
   );
 }
 
-function TransformSection({ comp, node, update }: { comp: Composition; node: Node; update(label: string, set: NodeSet): unknown }) {
+const secs = (t: number) => Math.round(ticksToSeconds(t) * 100) / 100;
+
+/** A range input that makes one edit when released, not one per pixel dragged. */
+function CommitSlider({ value, min, max, label, testId, onCommit }: { value: number; min: number; max: number; label: string; testId?: string; onCommit(v: number): void }) {
+  const [draft, setDraft] = useState<number>();
+  const commit = () => {
+    if (draft !== undefined && draft !== value) onCommit(draft);
+    setDraft(undefined);
+  };
+  return (
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={1}
+      value={draft ?? value}
+      aria-label={label}
+      data-testid={testId}
+      onChange={(ev) => setDraft(Number(ev.target.value))}
+      onPointerUp={commit}
+      onKeyUp={commit}
+      onBlur={commit}
+    />
+  );
+}
+
+/** Source, trim, volume and (for audio) role and fades of a video or audio clip. */
+function MediaSection({ project, comp, node, update }: { project: Project; comp: Composition; node: VideoNode | AudioNode; update(label: string, set: NodeSet): unknown }) {
+  const asset = project.assets[node.asset_id];
+  const sourceLength = asset?.duration;
+  const frame = comp.kind === "video" ? ticksPerFrame(comp.fps) : 1;
+  const length = node.timing?.duration ?? (comp.kind === "video" ? comp.duration : 0);
+  const toFrame = (t: number) => (comp.kind === "video" ? snapToFrame(t, comp.fps) : Math.round(t));
+  const volumePct = Math.round(node.volume * 100);
+  const setVolume = (pct: number) => void update("Volume", { volume: Math.min(2, Math.max(0, Math.round(pct) / 100)) });
+  return (
+    <Section title={node.type === "video" ? "Video" : "Audio"} testId="media-section">
+      <label className="field">
+        <span className="field-label">Source</span>
+        <select value={node.asset_id} data-testid="media-source" onChange={(ev) => void update(node.type === "video" ? "Replace video" : "Replace audio", { asset_id: ev.target.value, source_start: 0 })}>
+          {Object.entries(project.assets)
+            .filter(([, a]) => a.kind === node.type)
+            .map(([id, a]) => (
+              <option key={id} value={id}>
+                {id}
+                {a.duration ? ` · ${secs(a.duration).toFixed(1)}s` : ""}
+                {a.width ? ` · ${a.width}×${a.height}` : ""}
+              </option>
+            ))}
+        </select>
+      </label>
+      <div className="grid2">
+        <NumberField
+          testId="media-source-start"
+          label="From"
+          title="Where in the file this clip starts"
+          value={secs(node.source_start)}
+          step={0.1}
+          precision={2}
+          min={0}
+          suffix="s"
+          onCommit={(v) => {
+            const max = sourceLength !== undefined ? Math.max(0, sourceLength - frame) : Infinity;
+            const start = Math.max(0, Math.min(toFrame(secondsToTicks(v)), max));
+            // Keep the clip inside the file: shorten it if the new in-point leaves too little.
+            const room = sourceLength !== undefined ? Math.floor((sourceLength - start) / frame) * frame : Infinity;
+            void update("Trim source", length > room && node.timing ? { source_start: start, timing: { ...node.timing, duration: Math.max(frame, room) } } : { source_start: start });
+          }}
+        />
+        <span className="muted small media-length">{sourceLength !== undefined ? `File ${secs(sourceLength).toFixed(2)}s` : "Length unknown"}</span>
+      </div>
+      <div className="field volume-field">
+        <span className="field-label">Volume</span>
+        <CommitSlider value={volumePct} min={0} max={200} label="Volume" testId="media-volume-slider" onCommit={setVolume} />
+        <NumberField testId="media-volume" label="" value={volumePct} min={0} max={200} suffix="%" onCommit={setVolume} />
+      </div>
+      {node.type === "video" && (
+        <div className="field">
+          <span className="field-label">Fit</span>
+          <Segmented value={node.fit} onChange={(fit) => void update("Fit", { fit })} options={[{ value: "contain", label: "Contain" }, { value: "cover", label: "Cover" }, { value: "fill", label: "Stretch" }]} />
+        </div>
+      )}
+      {node.type === "video" && asset?.has_audio === false && <p className="panel-note">This file has no sound track.</p>}
+      {node.type === "audio" && (
+        <>
+          <div className="field">
+            <span className="field-label">Role</span>
+            <Segmented value={node.role} onChange={(role) => void update("Audio role", { role })} options={[{ value: "music", label: "Music" }, { value: "sfx", label: "Effect" }, { value: "voice", label: "Voice" }]} />
+          </div>
+          <div className="grid2">
+            <NumberField
+              testId="media-fade-in"
+              label="Fade in"
+              value={secs(node.fade_in)}
+              step={0.1}
+              precision={2}
+              min={0}
+              suffix="s"
+              onCommit={(v) => void update("Fade in", { fade_in: Math.max(0, Math.min(toFrame(secondsToTicks(v)), length - node.fade_out)) })}
+            />
+            <NumberField
+              testId="media-fade-out"
+              label="Fade out"
+              value={secs(node.fade_out)}
+              step={0.1}
+              precision={2}
+              min={0}
+              suffix="s"
+              onCommit={(v) => void update("Fade out", { fade_out: Math.max(0, Math.min(toFrame(secondsToTicks(v)), length - node.fade_in)) })}
+            />
+          </div>
+        </>
+      )}
+    </Section>
+  );
+}
+
+function TransformSection({ comp, node, update }: { comp: Composition; node: VisualNode; update(label: string, set: NodeSet): unknown }) {
   const t = node.transform;
   const W = comp.stage.width;
   const H = comp.stage.height;
@@ -292,14 +416,16 @@ function TextSections({ project, comp, node }: { project: Project; comp: Composi
   );
 }
 
-function TimingSection({ comp, node }: { comp: Extract<Composition, { kind: "video" }>; node: Node }) {
+function TimingSection({ project, comp, node }: { project: Project; comp: Extract<Composition, { kind: "video" }>; node: Node }) {
   const edit = useEditor((s) => s.edit);
   const start = node.timing?.start ?? 0;
   const duration = node.timing?.duration ?? comp.duration;
   const setTiming = (label: string, nextStart: number, nextDuration: number) => {
     const frame = ticksPerFrame(comp.fps);
     const s = Math.max(0, Math.min(snapToFrame(nextStart, comp.fps), comp.duration - frame));
-    const d = Math.max(frame, Math.min(snapToFrame(nextDuration, comp.fps), comp.duration - s));
+    // Media clips also stop at the end of their file.
+    const max = Math.floor(mediaMaxDuration(project, comp, node, s) / frame) * frame;
+    const d = Math.max(frame, Math.min(snapToFrame(nextDuration, comp.fps), max));
     void edit(`${label} (${node.name})`, [{ op: "update_node", node_id: node.node_id, set: { timing: { start: s, duration: d } } }]);
   };
   const sec = (t: number) => Math.round(ticksToSeconds(t) * 100) / 100;
@@ -324,7 +450,7 @@ const PRESETS: { id: AnimationPreset; label: string }[] = [
 
 const PROPERTY_LABEL: Record<AnimatedProperty, string> = { opacity: "Opacity", x: "X", y: "Y", rotation: "Rotation", scale: "Scale" };
 
-function AnimationSection({ comp, node }: { comp: Extract<Composition, { kind: "video" }>; node: Node }) {
+function AnimationSection({ comp, node }: { comp: Extract<Composition, { kind: "video" }>; node: VisualNode }) {
   const edit = useEditor((s) => s.edit);
   const tick = useEditor((s) => s.tick);
   const setTick = useEditor((s) => s.setTick);

@@ -24,10 +24,18 @@ You work on a project folder through the `layerstage` MCP tools. Never write ren
 
 Times are integer ticks: 705,600,000 per second. At 30 fps one frame is 23,520,000 ticks. Keep `timing.start`, `timing.duration` and keyframe `at` on whole frames. Keyframe `at` is relative to the node's start.
 
+## Video and audio
+
+- `video` nodes are drawn on the stage (they have a transform); `audio` nodes are sound only: no transform, no animations. Both have `asset_id`, `source_start` (ticks into the file) and `volume` (0 to 2, 1 = unchanged). Audio also has `role` (music, sfx, voice), `fade_in` and `fade_out` in ticks.
+- Use `media_add` to place video or audio assets listed in `project_summary`. It keeps the clip inside the file's length for you.
+- A clip plays its file from `source_start`. To trim the start by N ticks, add N to both `timing.start` and `source_start` and subtract N from `timing.duration`.
+- Keep music under speech quiet (volume 0.3 to 0.5) and give music a fade out.
+- Video footage is flattened: you cannot edit people or text inside it.
+
 ## Do not
 
 - Do not add code, HTML, scripts or URLs to a project. The format has no place for them and validation will reject them.
-- Do not claim that text inside an image layer is editable. Image layers are native containers with flattened pixels.
+- Do not claim that text inside an image or video layer is editable. Image and video layers are native containers with flattened pixels.
 - Do not invent asset files. Use assets listed in `project_summary`.
 
 ## Patch examples

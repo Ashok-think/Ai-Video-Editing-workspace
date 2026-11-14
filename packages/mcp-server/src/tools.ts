@@ -14,6 +14,7 @@ import { Canvas } from "@napi-rs/canvas";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/server";
 import {
+  AudioRole,
   DottedName,
   HexColor,
   Id,
@@ -21,14 +22,16 @@ import {
   computeEditability,
   findComposition,
   findNode,
+  isMediaNode,
   nodeDependencies,
   secondsToTicks,
   summarizeProject,
+  ticksPerFrame,
   usageOf,
   TICKS_PER_SECOND,
   type PatchResult,
 } from "@layerstage/core";
-import { FORMAT_PRESETS, addComposition, buildStoryboard } from "@layerstage/edits";
+import { FORMAT_PRESETS, addAudio, addComposition, addVideo, buildStoryboard, mediaMaxDuration } from "@layerstage/edits";
 import { LocalRenderer, ProjectStore, exportPng, exportVideo } from "@layerstage/engine";
 
 export const SERVER_NAME = "layerstage";
@@ -47,8 +50,9 @@ How to edit safely:
 2. For shared copy or brand changes, prefer variable_set and token_set.
 3. For anything else, call project_apply_patch with base_revision set to the revision you read. If you get reason "conflict", someone else edited the project: re-read and retry.
 4. A successful patch returns the new revision, a diff (including affected_compositions) and an inverse_patch you can apply to undo.
-5. To make a new video, write the copy (title, up to 5 short points, call to action) and call storyboard_create. It builds a native, editable composition: real text layers, brand colours and fonts, frame-aligned timing and keyframes the person can change on the timeline. Then refine it with project_apply_patch.
-6. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
+5. To make a new video, write the copy (title, up to 5 short points, call to action) and call storyboard_create. It builds a native, editable composition: real text layers, brand colours and fonts, frame-aligned timing and keyframes the person can change on the timeline, plus the project's music bed if there is one. Then refine it with project_apply_patch.
+6. Video and audio files already in the project can be placed with media_add. Video layers have source_start (trim into the file), volume and fit; audio layers have source_start, volume, role (music, sfx, voice), fade_in and fade_out in ticks. Audio layers have no transform or animations. You cannot import new files: ask the person to import them in the editor.
+7. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
 
 There is no code execution: do not try to add scripts, HTML or code to the project.`;
 
@@ -181,6 +185,7 @@ export function createServer(store: ProjectStore): McpServer {
         seconds: z.number().min(4).max(30).optional(),
         name: z.string().max(80).optional(),
         link_headline: z.boolean().optional(),
+        music: z.union([Id, z.literal(false)]).optional().describe("Audio asset id for a music bed, or false for none. Default: the project's music asset, if any."),
       }),
     },
     (input) =>
@@ -236,6 +241,60 @@ export function createServer(store: ProjectStore): McpServer {
   );
 
   server.registerTool(
+    "media_add",
+    {
+      title: "Add a video or audio clip",
+      description:
+        "Place a video or audio asset that is already in the project (see project_summary assets) on a video composition's timeline. Video clips fill the stage and go under the other layers; audio clips are music, sound effects or voice-over. The clip cannot run past the end of its source file.",
+      inputSchema: z.object({
+        composition_id: Id,
+        asset_id: Id,
+        start_seconds: z.number().min(0).max(3600),
+        duration_seconds: z.number().positive().max(3600).optional(),
+        source_start_seconds: z.number().min(0).max(36000).optional(),
+        volume: z.number().min(0).max(2).optional(),
+        role: AudioRole.optional(),
+      }),
+    },
+    ({ composition_id, asset_id, start_seconds, duration_seconds, source_start_seconds, volume, role }) =>
+      guard(async () => {
+        let nodeId = "";
+        const result = await store.update(
+          (p) => {
+            const comp = findComposition(p, composition_id);
+            if (!comp) throw new Error(`Unknown composition "${composition_id}"`);
+            if (comp.kind !== "video") throw new Error(`"${composition_id}" is a still image; media clips need a video composition`);
+            const asset = p.assets[asset_id];
+            if (!asset || (asset.kind !== "video" && asset.kind !== "audio")) throw new Error(`"${asset_id}" is not a video or audio asset`);
+            const tpf = ticksPerFrame(comp.fps);
+            const frameAlign = (s: number) => Math.round(secondsToTicks(s) / tpf) * tpf;
+            const built = asset.kind === "video" ? addVideo(p, comp, asset_id, frameAlign(start_seconds)) : addAudio(p, comp, asset_id, frameAlign(start_seconds), role);
+            nodeId = built.id;
+            const op = built.ops[0]!;
+            if (op.op !== "add_node" || !isMediaNode(op.node)) return built.ops;
+            const node = op.node;
+            node.provenance = { source: "agent", tool: "media_add" };
+            if (source_start_seconds !== undefined) node.source_start = Math.min(frameAlign(source_start_seconds), Math.max(0, (asset.duration ?? Infinity) - tpf));
+            const start = node.timing!.start;
+            const max = mediaMaxDuration(p, comp, node, start);
+            const wanted = duration_seconds !== undefined ? Math.max(tpf, frameAlign(duration_seconds)) : node.timing!.duration;
+            node.timing = { start, duration: Math.max(tpf, Math.min(wanted, Math.floor(max / tpf) * tpf)) };
+            if (volume !== undefined) node.volume = volume;
+            if (node.type === "audio") {
+              const quarter = Math.floor(node.timing.duration / 4 / tpf) * tpf;
+              node.fade_in = Math.min(node.fade_in, quarter);
+              node.fade_out = Math.min(node.fade_out, quarter);
+            }
+            return built.ops;
+          },
+          { actor: "mcp-agent", message: `Add ${asset_id}` },
+        );
+        if (!result.ok) return patchResponse(result);
+        return json({ ok: true, revision: result.revision, node_id: nodeId, inverse_patch: result.inverse });
+      }),
+  );
+
+  server.registerTool(
     "project_validate",
     {
       title: "Validate project",
@@ -265,11 +324,16 @@ export function createServer(store: ProjectStore): McpServer {
         const comp = findComposition(project, composition_id);
         if (!comp) return json({ ok: false, error: `Unknown composition "${composition_id}"` }, true);
         const renderer = new LocalRenderer(store.dir);
-        await renderer.prepare(project);
-        const frame = renderer.renderFrame(project, composition_id, secondsToTicks(time_seconds ?? 0));
-        const scale = Math.min(1, PREVIEW_MAX / frame.width);
-        const small = new Canvas(Math.round(frame.width * scale), Math.round(frame.height * scale));
-        small.getContext("2d").drawImage(frame, 0, 0, small.width, small.height);
+        let small: Canvas;
+        try {
+          await renderer.prepare(project);
+          const frame = await renderer.renderFrame(project, composition_id, secondsToTicks(time_seconds ?? 0));
+          const scale = Math.min(1, PREVIEW_MAX / frame.width);
+          small = new Canvas(Math.round(frame.width * scale), Math.round(frame.height * scale));
+          small.getContext("2d").drawImage(frame, 0, 0, small.width, small.height);
+        } finally {
+          renderer.dispose();
+        }
         const png = await small.encode("png");
         return {
           content: [
@@ -301,6 +365,7 @@ export function createServer(store: ProjectStore): McpServer {
           frames: report.frames,
           seconds: Math.round(report.timings_ms.total) / 1000,
           encoder: report.encoder,
+          audio: report.audio,
           licensing_note: report.licensing_note,
         });
       }),

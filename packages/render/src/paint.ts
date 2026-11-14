@@ -6,7 +6,7 @@
  * Fonts are always project assets registered under a deterministic family
  * alias; system fonts are never used.
  */
-import type { DisplayImage, DisplayItem, DisplayList, DisplayRect, DisplayText } from "@layerstage/core";
+import type { DisplayImage, DisplayItem, DisplayList, DisplayRect, DisplayText, DisplayVideo } from "@layerstage/core";
 
 /** Measured text, a subset of the DOM TextMetrics. */
 export interface TextMetricsLike {
@@ -53,10 +53,12 @@ export interface PaintResources {
   image(assetId: string): unknown | undefined;
   /** CSS family name the font asset was registered under. Defaults to fontAlias(assetId). */
   fontFamily?(assetId: string): string;
+  /** Decoded frame of a video asset at a source time in ticks (or the nearest available frame). */
+  videoFrame?(assetId: string, sourceTicks: number, nodeId: string): unknown | undefined;
 }
 
 export interface PaintOptions {
-  /** Called when an image asset is missing, so callers can fail exports instead of silently dropping media. */
+  /** Called when an image or video frame is missing, so callers can fail exports instead of silently dropping media. */
   onMissingImage?(assetId: string, nodeId: string): void;
 }
 
@@ -99,6 +101,9 @@ export function paintItem(ctx: Ctx2D, item: DisplayItem, resources: PaintResourc
         break;
       case "image":
         paintImage(ctx, item, resources, options);
+        break;
+      case "video":
+        paintVideo(ctx, item, resources, options);
         break;
     }
   });
@@ -232,4 +237,21 @@ function paintImage(ctx: Ctx2D, item: DisplayImage, resources: PaintResources, o
   const r = fitRects(item.fit, item.intrinsic_width, item.intrinsic_height, item.width, item.height);
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(img as never, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
+}
+
+function paintVideo(ctx: Ctx2D, item: DisplayVideo, resources: PaintResources, options: PaintOptions) {
+  const frame = resources.videoFrame?.(item.asset_id, item.source_time, item.node_id);
+  if (!frame) {
+    options.onMissingImage?.(item.asset_id, item.node_id);
+    return;
+  }
+  const r = fitRects(item.fit, item.intrinsic_width, item.intrinsic_height, item.width, item.height);
+  ctx.save();
+  // Cover crops to the box; contain and fill already stay inside it.
+  ctx.beginPath();
+  ctx.rect(0, 0, item.width, item.height);
+  ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(frame as never, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
+  ctx.restore();
 }

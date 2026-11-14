@@ -37,7 +37,10 @@ Ask for a video, for example: *"Make a 9 second teaser for our beta launch: thre
 - a title scene, one scene per point and a call-to-action scene, with frame-aligned timing;
 - real text layers that use your brand fonts and colours (as tokens, so a brand change restyles the video);
 - shapes and your logo, with keyframe animations;
-- every element as its own clip on the timeline.
+- every element as its own clip on the timeline;
+- the project's music bed (an audio asset whose id mentions music), faded in and out, unless the agent passes `music: false`.
+
+Agents can also place video and audio that is already in the project with `media_add`, for example *"put the whoosh under the call to action at 4.4 seconds"*. They cannot import new files; import them in the Media panel first.
 
 The editor opens the new composition automatically. Nothing is rendered to pixels until you export.
 

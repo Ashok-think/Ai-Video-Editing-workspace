@@ -24,6 +24,11 @@ export interface StoryboardInput {
   seconds?: number;
   /** Bind the title to the shared "headline" copy so it stays in sync with other compositions. */
   link_headline?: boolean;
+  /**
+   * Music bed: an audio asset id, or false for none. By default the first
+   * audio asset whose id mentions music is used, if the project has one.
+   */
+  music?: string | false;
 }
 
 export interface StoryboardResult {
@@ -216,6 +221,32 @@ export function buildStoryboard(project: Project, input: StoryboardInput): Story
       animations: [{ property: "opacity", keys: [{ at: 0, value: 0, easing: "ease-out" }, { at: s(0.5), value: 1, easing: "linear" }] }],
       provenance: authored,
     });
+  }
+
+  // Music bed under the whole video, faded in and out.
+  const musicId =
+    input.music === false
+      ? undefined
+      : input.music ?? Object.entries(project.assets).find(([aid, a]) => a.kind === "audio" && /music|bed|song/i.test(aid))?.[0];
+  if (musicId) {
+    const asset = project.assets[musicId];
+    if (!asset || asset.kind !== "audio") throw new Error(`"${musicId}" is not an audio asset`);
+    const length = Math.min(duration, asset.duration !== undefined ? Math.floor(asset.duration / tpf) * tpf : duration);
+    if (length > 0) {
+      nodes.push({
+        node_id: id("music"),
+        name: "Music",
+        type: "audio",
+        timing: { start: 0, duration: length },
+        asset_id: musicId,
+        source_start: 0,
+        volume: 0.7,
+        role: "music",
+        fade_in: Math.min(s(0.5), Math.floor(length / 4 / tpf) * tpf),
+        fade_out: Math.min(s(1.5), Math.floor(length / 3 / tpf) * tpf),
+        provenance: authored,
+      });
+    }
   }
 
   const composition: Composition = {

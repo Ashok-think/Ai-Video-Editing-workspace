@@ -3,8 +3,10 @@ import { once } from "node:events";
 import { mkdir, writeFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
-import { findComposition, frameCount, ticksPerFrame, ticksToSeconds, type Project } from "@layerstage/core";
+import { TICKS_PER_SECOND, audioClips, findComposition, frameCount, ticksPerFrame, ticksToSeconds, type AudioClip, type Project } from "@layerstage/core";
 import { licensingNote, resolveFfmpeg, type FfmpegInfo } from "./ffmpeg.ts";
+import { probeMedia } from "./media.ts";
+import { resolveInside } from "./paths.ts";
 import { LocalRenderer } from "./renderer.ts";
 
 export type VideoFormat = "mp4" | "webm";
@@ -21,6 +23,8 @@ export interface ExportReport {
   fps?: string;
   duration_seconds?: number;
   encoder?: string;
+  /** Audio track of a video export. */
+  audio?: { clips: number; encoder: string };
   timings_ms: { prepare: number; render: number; encode_wait: number; total: number };
   /** Average milliseconds to evaluate and paint one frame (excludes encoding). */
   ms_per_frame: number;
@@ -40,14 +44,21 @@ async function writeReport(output: string, report: ExportReport) {
 }
 
 /** Exports one frame of a composition as PNG. For video compositions, `tick` picks the frame. */
-export async function exportPng(projectDir: string, project: Project, compositionId: string, output: string, tick = 0): Promise<ExportReport> {
+export async function exportPng(projectDir: string, project: Project, compositionId: string, output: string, tick = 0, ffmpegPath?: string): Promise<ExportReport> {
   const t0 = performance.now();
   let peak = rssMib();
-  const renderer = new LocalRenderer(projectDir);
+  const renderer = new LocalRenderer(projectDir, ffmpegPath);
   await renderer.prepare(project);
   const t1 = performance.now();
-  const canvas = renderer.renderFrame(project, compositionId, tick);
-  const png = await canvas.encode("png");
+  let png: Buffer;
+  let size: { width: number; height: number };
+  try {
+    const canvas = await renderer.renderFrame(project, compositionId, tick);
+    png = await canvas.encode("png");
+    size = { width: canvas.width, height: canvas.height };
+  } finally {
+    renderer.dispose();
+  }
   const t2 = performance.now();
   peak = Math.max(peak, rssMib());
   await mkdir(path.dirname(output), { recursive: true });
@@ -58,8 +69,8 @@ export async function exportPng(projectDir: string, project: Project, compositio
     format: "png",
     output,
     bytes: png.byteLength,
-    width: canvas.width,
-    height: canvas.height,
+    width: size.width,
+    height: size.height,
     frames: 1,
     timings_ms: { prepare: t1 - t0, render: t2 - t1, encode_wait: 0, total: performance.now() - t0 },
     ms_per_frame: t2 - t1,
@@ -78,23 +89,57 @@ export interface VideoExportOptions {
   signal?: AbortSignal;
 }
 
-function encoderArgs(format: VideoFormat, info: FfmpegInfo): { encoder: string; args: string[] } {
-  // RGBA to BT.709 limited-range YUV, tagged so players show the intended colours.
-  const color = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
+const seconds = (ticks: number) => (ticks / TICKS_PER_SECOND).toFixed(6);
+
+function videoCodec(format: VideoFormat, info: FfmpegInfo): { encoder: string; args: string[] } {
   if (format === "mp4") {
     const encoder = info.encoders.includes("libx264") ? "libx264" : info.encoders.includes("libopenh264") ? "libopenh264" : undefined;
     if (!encoder) throw new Error(`This FFmpeg build (${info.source}) has no H.264 encoder (libx264 or libopenh264). Use format "webm" or set LAYERSTAGE_FFMPEG.`);
     const tune = encoder === "libx264" ? ["-preset", "medium", "-crf", "18"] : ["-b:v", "8M"];
-    return { encoder, args: [...color, "-c:v", encoder, ...tune, "-movflags", "+faststart"] };
+    return { encoder, args: ["-c:v", encoder, ...tune, "-movflags", "+faststart"] };
   }
   if (!info.encoders.includes("libvpx-vp9")) throw new Error(`This FFmpeg build (${info.source}) has no VP9 encoder (libvpx-vp9).`);
-  return { encoder: "libvpx-vp9", args: [...color, "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4"] };
+  return { encoder: "libvpx-vp9", args: ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30", "-row-mt", "1", "-deadline", "good", "-cpu-used", "4"] };
+}
+
+function audioCodec(format: VideoFormat, info: FfmpegInfo): { encoder: string; args: string[] } | undefined {
+  if (format === "mp4") return info.encoders.includes("aac") ? { encoder: "aac", args: ["-c:a", "aac", "-b:a", "192k"] } : undefined;
+  return info.encoders.includes("libopus") ? { encoder: "libopus", args: ["-c:a", "libopus", "-b:a", "160k"] } : undefined;
+}
+
+export interface AudioMixPlan {
+  inputs: string[];
+  filter: string;
+  clips: number;
+}
+
+/**
+ * FFmpeg inputs and filter graph that mix every audible clip onto the
+ * composition timeline: trim, gain, fades and placement per clip, then a sum
+ * padded or cut to exactly the composition length. Input 0 is the video pipe.
+ * Exported for tests.
+ */
+export function planAudioMix(clips: (AudioClip & { file: string })[], durationTicks: number): AudioMixPlan | undefined {
+  if (clips.length === 0) return undefined;
+  const inputs: string[] = [];
+  const chains: string[] = [];
+  clips.forEach((clip, i) => {
+    inputs.push("-ss", seconds(clip.source_start), "-t", seconds(clip.duration), "-i", clip.file);
+    const delayMs = Math.round((clip.start / TICKS_PER_SECOND) * 1000);
+    const parts = ["aformat=sample_rates=48000:channel_layouts=stereo", `volume=${clip.volume.toFixed(4)}`];
+    if (clip.fade_in > 0) parts.push(`afade=t=in:st=0:d=${seconds(clip.fade_in)}`);
+    if (clip.fade_out > 0) parts.push(`afade=t=out:st=${seconds(clip.duration - clip.fade_out)}:d=${seconds(clip.fade_out)}`);
+    parts.push(`adelay=${delayMs}|${delayMs}`);
+    chains.push(`[${i + 1}:a]${parts.join(",")}[a${i}]`);
+  });
+  const mix = `${clips.map((_, i) => `[a${i}]`).join("")}amix=inputs=${clips.length}:normalize=0:dropout_transition=0,apad,atrim=0:${seconds(durationTicks)}[aout]`;
+  return { inputs, filter: [...chains, mix].join(";"), clips: clips.length };
 }
 
 /**
  * Renders every frame of a video composition and streams raw RGBA frames to
- * FFmpeg. Frame times are exact integer ticks (frame * ticksPerFrame), so
- * there is no accumulated rounding drift.
+ * FFmpeg, mixing the audio clips in the same pass. Frame times are exact
+ * integer ticks (frame * ticksPerFrame), so there is no accumulated drift.
  */
 export async function exportVideo(projectDir: string, project: Project, compositionId: string, output: string, options: VideoExportOptions = {}): Promise<ExportReport> {
   const format = options.format ?? "mp4";
@@ -105,9 +150,20 @@ export async function exportVideo(projectDir: string, project: Project, composit
   const t0 = performance.now();
   let peak = rssMib();
   const info = await resolveFfmpeg(options.ffmpegPath);
-  const { encoder, args } = encoderArgs(format, info);
-  const renderer = new LocalRenderer(projectDir);
+  const video = videoCodec(format, info);
+  const renderer = new LocalRenderer(projectDir, options.ffmpegPath);
   await renderer.prepare(project);
+
+  // Audio: every audible clip, with video files checked for a real audio stream.
+  const audible: (AudioClip & { file: string })[] = [];
+  for (const clip of audioClips(project, compositionId)) {
+    const asset = project.assets[clip.asset_id]!;
+    const file = await resolveInside(projectDir, asset.path);
+    if (clip.kind === "video" && asset.has_audio === undefined && !(await probeMedia(file, options.ffmpegPath).catch(() => undefined))?.audio) continue;
+    audible.push({ ...clip, file });
+  }
+  const audio = audible.length ? audioCodec(format, info) : undefined;
+  const mix = audio ? planAudioMix(audible, comp.duration) : undefined;
   const tPrepared = performance.now();
 
   const { width, height } = comp.stage;
@@ -115,12 +171,20 @@ export async function exportVideo(projectDir: string, project: Project, composit
   const tpf = ticksPerFrame(comp.fps);
   await mkdir(path.dirname(output), { recursive: true });
 
+  // RGBA to BT.709 limited-range YUV 4:2:0, tagged so players show the intended colours.
+  const videoFilter = "[0:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]";
   const ffmpegArgs = [
-    "-hide_banner", "-loglevel", "error", "-y",
+    "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
     "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${width}x${height}`, "-framerate", `${comp.fps.num}/${comp.fps.den}`,
     "-i", "pipe:0",
-    ...args,
-    "-an", "-map_metadata", "-1",
+    ...(mix?.inputs ?? []),
+    "-filter_complex", mix ? `${videoFilter};${mix.filter}` : videoFilter,
+    "-map", "[vout]",
+    ...(mix ? ["-map", "[aout]", ...audio!.args, "-ar", "48000", "-ac", "2"] : ["-an"]),
+    ...video.args,
+    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+    "-t", seconds(comp.duration),
+    "-map_metadata", "-1",
     output,
   ];
   const child = spawn(info.path, ffmpegArgs, { stdio: ["pipe", "ignore", "pipe"] });
@@ -133,16 +197,19 @@ export async function exportVideo(projectDir: string, project: Project, composit
     child.on("error", reject);
     child.on("close", (code) => resolve(code ?? -1));
   });
+  // A failed encoder closes stdin early; surface its message rather than EPIPE.
+  child.stdin.on("error", () => undefined);
 
   let renderMs = 0;
   try {
     for (let frame = 0; frame < total; frame++) {
       if (options.signal?.aborted) throw new Error("Export cancelled");
       const fStart = performance.now();
-      const canvas = renderer.renderFrame(project, compositionId, frame * tpf);
+      const canvas = await renderer.renderFrame(project, compositionId, frame * tpf);
       const pixels = canvas.data();
       renderMs += performance.now() - fStart;
-      if (!child.stdin.write(pixels)) await once(child.stdin, "drain");
+      if (child.exitCode !== null) break;
+      if (!child.stdin.write(pixels)) await Promise.race([once(child.stdin, "drain"), exited]);
       if (frame % 15 === 0) peak = Math.max(peak, rssMib());
       options.onProgress?.(frame + 1, total);
     }
@@ -151,6 +218,8 @@ export async function exportVideo(projectDir: string, project: Project, composit
     child.kill("SIGKILL");
     await exited.catch(() => undefined);
     throw error;
+  } finally {
+    renderer.dispose();
   }
   const tRendered = performance.now();
   const code = await exited;
@@ -169,12 +238,13 @@ export async function exportVideo(projectDir: string, project: Project, composit
     frames: total,
     fps: `${comp.fps.num}/${comp.fps.den}`,
     duration_seconds: ticksToSeconds(comp.duration),
-    encoder,
+    encoder: video.encoder,
+    audio: mix ? { clips: mix.clips, encoder: audio!.encoder } : audible.length ? { clips: 0, encoder: "none (no audio encoder in this FFmpeg build)" } : { clips: 0, encoder: "none" },
     timings_ms: { prepare: tPrepared - t0, render: renderMs, encode_wait: tDone - tRendered, total: tDone - t0 },
     ms_per_frame: renderMs / total,
     peak_rss_mib: Math.round(Math.max(peak, rssMib())),
     ffmpeg: { path: info.path, source: info.source, version: info.version, license: info.license, configuration: info.configuration },
-    licensing_note: licensingNote(info, encoder),
+    licensing_note: licensingNote(info, video.encoder),
     created_at: new Date().toISOString(),
   };
   await writeReport(output, report);

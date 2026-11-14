@@ -9,15 +9,16 @@ A local-first desktop app for Windows, macOS and Linux where an AI agent and a p
 This repository is the **thin proof of concept** defined in section 5 of the independent audit ([docs/research/INDEPENDENT_AUDIT.md](docs/research/INDEPENDENT_AUDIT.md)). It is not the full product. AI decomposition of flat images and videos is deliberately **not** included yet.
 
 ![Reel on the timeline with the agent chat](docs/images/editor-reel.png)
+![Background video, music bed and sound effect with waveforms on the timeline](docs/images/editor-media.png)
 ![A video generated from the chat, editable on the timeline](docs/images/editor-generated-video.png)
 ![Poster with the brand kit](docs/images/editor-poster.png)
 
 ## The workspace
 
-- **Left rail:** Media (import images and fonts, drag onto the canvas), Text presets, Shapes, Brand kit (colours, fonts, shared copy) and Scenes (compositions with live thumbnails; new 9:16, 4:5, 1:1 or 16:9 still or video).
+- **Left rail:** Media (import video, audio, images and fonts; drag onto the canvas or add at the playhead), Text presets, Shapes, Brand kit (colours, fonts, shared copy) and Scenes (compositions with live thumbnails; new 9:16, 4:5, 1:1 or 16:9 still or video).
 - **Viewer:** composition tabs and click-to-select. Move, resize and rotate handles with snapping guides; double-click text to type on the canvas; drag media in; safe-area guides; frame-accurate transport.
-- **Inspector:** per-axis editability badges; text and shared copy; typography; brand swatches; position and size with alignment; drag-to-scrub number fields; timing; animation presets and keyframes at the playhead.
-- **Timeline:** a track per layer, with drag to reorder, hide, lock, move, trim at either edge, and split at the playhead (S). Also duplicate, delete, snapping to the playhead and clip edges (N), zoom, keyframe markers and image filmstrips. Still compositions show a layer stack instead.
+- **Inspector:** per-axis editability badges; text and shared copy; typography; brand swatches; position and size with alignment; drag-to-scrub number fields; timing; animation presets and keyframes at the playhead; for video and audio clips: source file, in-point, volume (0 to 200%), fit, and for audio the role (music, effect, voice) and fade in and out.
+- **Timeline:** a track per layer, with drag to reorder, hide, lock, move, trim at either edge, and split at the playhead (S). Also duplicate, delete, snapping to the playhead and clip edges (N), zoom, keyframe markers and image filmstrips. Audio tracks sit under the picture tracks with waveforms shaped by volume and fades, and a mute button. Trimming the start of a video or audio clip moves its in-point in the file, and a clip cannot be stretched past the end of its file. Still compositions show a layer stack instead.
 - **Agent chat:** your own Claude Code, Codex, Gemini CLI or Copilot over ACP, with the LayerStage MCP server attached. It shows steps live, takes `@` mentions, and opens agent-generated videos automatically. See [docs/AGENTS.md](docs/AGENTS.md).
 
 Shortcuts: Space play, ←/→ frame (Shift ×10), Home/End, Ctrl+Z / Ctrl+Shift+Z, Ctrl+D duplicate, Del delete, S split, N snapping, Enter edit text, arrow keys nudge (Shift ×10), Esc deselect.
@@ -39,6 +40,8 @@ Shortcuts: Space play, ←/→ frame (Shift ×10), Home/End, Ctrl+Z / Ctrl+Shift
 | Agent generates a new **editable** video (`storyboard_create`): title, points and CTA scenes as real layers with brand tokens, timing and keyframes | Done; opens on the timeline | `packages/edits/test/storyboard.test.ts`, `mcp.test.ts`, e2e test, `pnpm demo:agent` |
 | Chat panel drives an ACP agent that edits through the bundled MCP server | Done with a scripted ACP agent; real Claude, Codex, Gemini and Copilot not run here (accounts needed) | `packages/agents/test/session.test.ts`, Electron smoke test |
 | Split, duplicate, trim from both edges, animation presets, keyframe at the playhead, new compositions | Done | `packages/edits/test/operations.test.ts`, e2e |
+| Video and audio layers: import (probed with FFmpeg), video drawn on the stage, music and sound effects with volume and fades, waveforms, in-point trim, split; preview sound via WebAudio; export decodes the video and mixes the sound (AAC in MP4, Opus in WebM) | Done | `packages/engine/test/media.test.ts`, `packages/core/test/media.test.ts`, `apps/desktop/e2e/media.spec.ts`, Electron smoke test |
+| Agents place media (`media_add`) and generated videos get the project's music bed | Done | `mcp.test.ts`, `storyboard.test.ts` |
 | Image-to-layers, OCR, object cut-outs, video decomposition | **Not started** (next stage per the audit) | |
 | Electron app launched and driven end to end (edit, agent edit, MP4 export) | Done in CI on macOS and Linux; Windows in progress | `apps/desktop/e2e-electron/app.spec.ts` |
 | Installers for Windows (.exe), macOS (.dmg) and Linux (.AppImage, .deb) | Linux AppImage built locally; all three built by the *Desktop installers* workflow | [docs/PLATFORMS.md](docs/PLATFORMS.md) |
@@ -55,7 +58,7 @@ Shortcuts: Space play, ←/→ frame (Shift ×10), Home/End, Ctrl+Z / Ctrl+Shift
 | Local engine | `@layerstage/engine`: Skia via `@napi-rs/canvas` (MIT, prebuilt for Win/macOS/Linux) plus FFmpeg as a child process | Fast CPU rendering with no browser or GPU needed; ~3.8 ms per 1080×1920 frame measured |
 | Desktop shell | Electron 45 + electron-vite + React 19 + Zustand; installers by electron-builder | One code base for Windows, macOS and Linux with the same Chromium everywhere; sandboxed renderer; utility process for exports. Plain-language explanation in [docs/PLATFORMS.md](docs/PLATFORMS.md) |
 | Agent integration | `@layerstage/mcp-server` on the official MCP TypeScript SDK v2 (stdio) | Negotiates 2026-07-28 and still serves 2025-era clients |
-| Tests | Vitest (unit and integration), Playwright (UI end to end, Electron smoke) | 90 unit and integration tests, 17 UI end-to-end tests, 6 Electron app tests |
+| Tests | Vitest (unit and integration), Playwright (UI end to end, Electron smoke) | 110 unit and integration tests, 24 UI end-to-end tests, 7 Electron app tests |
 | Package manager | pnpm workspaces | Strict, fast, monorepo friendly |
 
 ## Quick start

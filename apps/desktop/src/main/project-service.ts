@@ -1,13 +1,13 @@
-import { cp, readFile, stat } from "node:fs/promises";
-import { watch, type FSWatcher } from "node:fs";
+import { cp, stat } from "node:fs/promises";
+import { createReadStream, watch, type FSWatcher } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { net, utilityProcess, type UtilityProcess } from "electron";
-import { loadImage } from "@napi-rs/canvas";
+import { Readable } from "node:stream";
+import { utilityProcess, type UtilityProcess } from "electron";
 import type { PatchResult, Project } from "@layerstage/core";
-import { PROJECT_FILE, ProjectStore, resolveInside } from "@layerstage/engine";
+import { PROJECT_FILE, ProjectStore, importMediaFile, resolveInside } from "@layerstage/engine";
 import type { ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, OpenedProject } from "../shared/api.ts";
 import type { ExportJob, WorkerMessage } from "./export-worker.ts";
+import { parseRange } from "./range.ts";
 import exportWorkerPath from "./export-worker.ts?modulePath";
 
 /**
@@ -35,32 +35,16 @@ export class ProjectService {
     return this.store?.project.name;
   }
 
-  /** Copies images and fonts into the project's assets folder and registers them. */
+  /** Copies images, fonts, video and audio into the project's assets folder and registers them. */
   async importFiles(files: string[]): Promise<ImportOutcome> {
     const store = this.requireStore();
     const imported: string[] = [];
     const errors: string[] = [];
     for (const file of files.slice(0, 50)) {
-      const ext = path.extname(file).toLowerCase();
-      const base = path.basename(file, ext);
-      const taken = new Set(Object.keys(store.project.assets));
-      let id = base.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 40) || "asset";
-      for (let i = 2; taken.has(id); i++) id = `${id.replace(/-\d+$/, "")}-${i}`;
       try {
-        let result;
-        if ([".png", ".jpg", ".jpeg", ".webp"].includes(ext)) {
-          const image = await loadImage(await readFile(file));
-          const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-          result = await store.importAsset(file, { asset_id: id, kind: "image", mime, width: image.width, height: image.height });
-        } else if ([".ttf", ".otf"].includes(ext)) {
-          const family = base.replace(/[-_](Regular|Variable|VariableFont.*)$/i, "").replace(/[-_]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
-          result = await store.importAsset(file, { asset_id: id, kind: "font", mime: ext === ".otf" ? "font/otf" : "font/ttf", family });
-        } else {
-          errors.push(`${path.basename(file)}: unsupported file type`);
-          continue;
-        }
+        const { asset_id, result } = await importMediaFile(store, file);
         if (result.ok) {
-          imported.push(id);
+          imported.push(asset_id);
           this.lastRevision = result.revision;
         } else errors.push(`${path.basename(file)}: ${result.issues[0]?.message ?? result.reason}`);
       } catch (error) {
@@ -123,18 +107,37 @@ export class ProjectService {
     return project;
   }
 
-  /** Serves layerstage-asset://project/assets/<file> from the open project's assets folder only. */
+  /**
+   * Serves layerstage-asset://project/assets/<file> from the open project's
+   * assets folder only. Supports single byte ranges, which video and audio
+   * elements need to seek.
+   */
   async serveAsset(request: Request): Promise<Response> {
     try {
       const url = new URL(request.url);
       const relative = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
       if (url.host !== "project" || !/^assets\/[^/]+$/.test(relative)) return new Response("Not found", { status: 404 });
-      const file = await resolveInside(this.requireStore().dir, relative);
-      const response = await net.fetch(pathToFileURL(file).toString());
-      const headers = new Headers(response.headers);
-      headers.set("Access-Control-Allow-Origin", "*");
-      headers.set("Cache-Control", "max-age=31536000, immutable");
-      return new Response(response.body, { status: response.status, headers });
+      const store = this.requireStore();
+      const file = await resolveInside(store.dir, relative);
+      const size = (await stat(file)).size;
+      const asset = Object.values(store.project.assets).find((a) => a.path === relative);
+      const headers = new Headers({
+        "Content-Type": asset?.mime ?? "application/octet-stream",
+        "Accept-Ranges": "bytes",
+        "Access-Control-Allow-Origin": "*",
+        // Asset files are content-addressed by their recorded hash and never edited in place.
+        "Cache-Control": "max-age=31536000, immutable",
+      });
+      const range = parseRange(request.headers.get("range"), size);
+      if (range === "invalid") {
+        headers.set("Content-Range", `bytes */${size}`);
+        return new Response(null, { status: 416, headers });
+      }
+      const [start, end] = range ?? [0, size - 1];
+      headers.set("Content-Length", String(Math.max(0, end - start + 1)));
+      if (range) headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
+      const body = size === 0 ? null : (Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream<Uint8Array>);
+      return new Response(request.method === "HEAD" ? null : body, { status: range ? 206 : 200, headers });
     } catch {
       return new Response("Not found", { status: 404 });
     }

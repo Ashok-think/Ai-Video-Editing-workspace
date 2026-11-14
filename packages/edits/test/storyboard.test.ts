@@ -60,6 +60,23 @@ describe("storyboard generation", () => {
     expect(a.composition_id).not.toBe(b.composition_id);
   });
 
+  it("adds the project's music bed with fades, or none on request", () => {
+    const p = example();
+    const built = buildStoryboard(p, { title: "Summer sale", points: ["Up to 50% off"], seconds: 6 });
+    const op = built.ops[0]!;
+    if (op.op !== "add_composition") throw new Error("expected add_composition");
+    const music = op.composition.nodes.find((n) => n.type === "audio");
+    if (!music || music.type !== "audio") throw new Error("expected a music node");
+    expect([music.asset_id, music.role, music.timing]).toEqual(["music-bed", "music", { start: 0, duration: secondsToTicks(6) }]);
+    expect(music.fade_in).toBe(secondsToTicks(0.5));
+    expect(music.fade_out).toBe(secondsToTicks(1.5));
+    expect(applyPatch(p, { base_revision: 0, ops: built.ops }).ok).toBe(true);
+
+    const silent = buildStoryboard(p, { title: "Quiet", music: false }).ops[0]!;
+    expect(silent.op === "add_composition" && silent.composition.nodes.some((n) => n.type === "audio")).toBe(false);
+    expect(() => buildStoryboard(p, { title: "Wrong", music: "logo-mark" })).toThrow(/not an audio/);
+  });
+
   it("rejects an empty title", () => {
     expect(() => buildStoryboard(example(), { title: "   " })).toThrow();
   });

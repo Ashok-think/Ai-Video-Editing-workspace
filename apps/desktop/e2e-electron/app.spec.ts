@@ -104,6 +104,20 @@ test("the agent chat drives an ACP agent that edits the project through the bund
   expect((await readProject()).variables.headline.value).toBe("Written over ACP");
 });
 
+test("video and audio stream through the asset protocol with byte ranges", async () => {
+  const ranged = await page.evaluate(async () => {
+    const r = await fetch("layerstage-asset://project/assets/motion-loop.webm", { headers: { Range: "bytes=0-99" } });
+    return { status: r.status, length: (await r.arrayBuffer()).byteLength, range: r.headers.get("content-range"), type: r.headers.get("content-type") };
+  });
+  expect(ranged.status).toBe(206);
+  expect(ranged.length).toBe(100);
+  expect(ranged.range).toMatch(/^bytes 0-99\/\d+$/);
+  expect(ranged.type).toBe("video/webm");
+  await page.getByTestId("comp-reel").click();
+  // The music waveform is decoded from the file served by the protocol.
+  await expect(page.getByTestId("wave-reel-music")).toHaveAttribute("data-ready", "1", { timeout: 20_000 });
+});
+
 test("exports the reel as MP4 through the export utility process", async () => {
   const consoleLines: string[] = [];
   page.on("console", (m) => consoleLines.push(`[${m.type()}] ${m.text()}`));
@@ -127,4 +141,6 @@ test("exports the reel as MP4 through the export utility process", async () => {
   expect((await stat(file)).size).toBeGreaterThan(10_000);
   const report = JSON.parse(await readFile(`${file}.report.json`, "utf8"));
   expect(report.frames).toBe(240);
+  // The background video is decoded and the music bed and whoosh are mixed in.
+  expect(report.audio).toEqual({ clips: 2, encoder: "aac" });
 });

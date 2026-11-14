@@ -170,6 +170,8 @@ export interface ImportAssetOptions {
   family?: string;
   width?: number;
   height?: number;
+  duration?: number;
+  has_audio?: boolean;
   license?: Asset["license"];
 }
 
@@ -274,6 +276,8 @@ export class ProjectStore {
       ...(options.family ? { family: options.family } : {}),
       ...(options.width ? { width: options.width } : {}),
       ...(options.height ? { height: options.height } : {}),
+      ...(options.duration ? { duration: options.duration } : {}),
+      ...(options.has_audio !== undefined ? { has_audio: options.has_audio } : {}),
       ...(options.license ? { license: options.license } : {}),
     };
     return this.update(() => [{ op: "add_asset", asset_id: options.asset_id, asset }], { actor: "import", message: `Import ${path.basename(sourceFile)}` });

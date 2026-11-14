@@ -9,7 +9,10 @@ export interface NodeSummary {
   name: string;
   text?: string;
   bound_variable?: string;
-  box: { x: number; y: number; width: number; height: number; rotation: number; opacity: number };
+  /** Visual nodes only. */
+  box?: { x: number; y: number; width: number; height: number; rotation: number; opacity: number };
+  /** Video and audio nodes. */
+  media?: { asset_id: string; source_start_seconds: number; volume: number; role?: string; fade_in_seconds?: number; fade_out_seconds?: number };
   time_seconds?: { start: number; end: number };
   animated?: string[];
   editability: Pick<Editability, "container" | "inner_content">;
@@ -21,7 +24,7 @@ export interface ProjectSummary {
   revision: number;
   variables: { name: string; value: string; used_in: string[] }[];
   tokens: { name: string; type: string; value: string; used_in: string[] }[];
-  assets: { asset_id: string; kind: string; path: string; family?: string }[];
+  assets: { asset_id: string; kind: string; path: string; family?: string; duration_seconds?: number; width?: number; height?: number }[];
   compositions: {
     composition_id: string;
     name: string;
@@ -52,6 +55,8 @@ export function summarizeProject(project: Project): ProjectSummary {
       kind: a.kind,
       path: a.path,
       ...(a.family ? { family: a.family } : {}),
+      ...(a.duration ? { duration_seconds: ticksToSeconds(a.duration) } : {}),
+      ...(a.width && a.height ? { width: a.width, height: a.height } : {}),
     })),
     compositions: project.compositions.map((c) => ({
       composition_id: c.composition_id,
@@ -66,7 +71,17 @@ export function summarizeProject(project: Project): ProjectSummary {
           node_id: n.node_id,
           type: n.type,
           name: n.name,
-          box: { ...n.transform },
+          ...(n.type === "audio" ? {} : { box: { ...n.transform } }),
+          ...(n.type === "audio" || n.type === "video"
+            ? {
+                media: {
+                  asset_id: n.asset_id,
+                  source_start_seconds: ticksToSeconds(n.source_start),
+                  volume: n.volume,
+                  ...(n.type === "audio" ? { role: n.role, fade_in_seconds: ticksToSeconds(n.fade_in), fade_out_seconds: ticksToSeconds(n.fade_out) } : {}),
+                },
+              }
+            : {}),
           editability: { container: e.container, inner_content: e.inner_content },
         };
         if (n.type === "text") {
@@ -80,7 +95,7 @@ export function summarizeProject(project: Project): ProjectSummary {
           const start = n.timing?.start ?? 0;
           const duration = n.timing?.duration ?? c.duration;
           s.time_seconds = { start: ticksToSeconds(start), end: ticksToSeconds(start + duration) };
-          if (n.animations?.length) s.animated = n.animations.map((a) => a.property);
+          if (n.type !== "audio" && n.animations?.length) s.animated = n.animations.map((a) => a.property);
         }
         return s;
       }),

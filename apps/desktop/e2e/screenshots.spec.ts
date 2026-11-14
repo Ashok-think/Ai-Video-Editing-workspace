@@ -35,6 +35,21 @@ test("editor screenshots", async ({ page }) => {
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(out, "editor-generated-video.png") });
 
+  // Reel with its background video, music and sound effect: waveforms on the timeline, audio inspector open.
+  await page.getByTestId("comp-reel").click();
+  await page.evaluate(() => localStorage.setItem("layerstage.layout.v1", JSON.stringify({ timeline: 420 })));
+  await page.reload();
+  await page.getByTestId("comp-reel").click();
+  await page.getByTestId("rail-media").click();
+  await page.getByTestId("layer-reel-music").click();
+  await expect(page.getByTestId("wave-reel-music")).toHaveAttribute("data-ready", "1", { timeout: 15_000 });
+  const r3 = (await page.getByTestId("ruler").boundingBox())!;
+  await page.mouse.click(r3.x + r3.width * 0.55, r3.y + 10);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(out, "editor-media.png") });
+  await page.evaluate(() => localStorage.removeItem("layerstage.layout.v1"));
+  await page.reload();
+
   // Poster with the brand kit open.
   await page.getByTestId("comp-poster").click();
   await page.getByTestId("rail-brand").click();

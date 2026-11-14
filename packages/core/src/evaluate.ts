@@ -15,6 +15,7 @@ import {
   type Node,
   type Paint,
   type Project,
+  type VisualNode,
 } from "./schema.ts";
 
 export interface ResolvedFont {
@@ -62,7 +63,17 @@ export interface DisplayRect extends DisplayBase {
   stroke?: { color: string; width: number };
 }
 
-export type DisplayItem = DisplayText | DisplayImage | DisplayRect;
+export interface DisplayVideo extends DisplayBase {
+  type: "video";
+  asset_id: string;
+  fit: "contain" | "cover" | "fill";
+  intrinsic_width: number;
+  intrinsic_height: number;
+  /** Position in the source file to show, in ticks (held at the last frame past the end). */
+  source_time: number;
+}
+
+export type DisplayItem = DisplayText | DisplayImage | DisplayRect | DisplayVideo;
 
 export interface DisplayList {
   composition_id: string;
@@ -144,13 +155,13 @@ export function isNodeActive(composition: Composition, node: Node, tick: number)
   return tick >= node.timing.start && tick < node.timing.start + node.timing.duration;
 }
 
-function animatedValues(node: Node, localTicks: number): Partial<Record<AnimatedProperty, number>> {
+function animatedValues(node: VisualNode, localTicks: number): Partial<Record<AnimatedProperty, number>> {
   const out: Partial<Record<AnimatedProperty, number>> = {};
   for (const anim of node.animations ?? []) out[anim.property] = sampleAnimation(anim, localTicks);
   return out;
 }
 
-export function evaluateNode(project: Project, composition: Composition, node: Node, tick: number): DisplayItem {
+export function evaluateNode(project: Project, composition: Composition, node: VisualNode, tick: number): DisplayItem {
   const local = composition.kind === "video" ? tick - (node.timing?.start ?? 0) : 0;
   const anim = composition.kind === "video" ? animatedValues(node, local) : {};
   const t = node.transform;
@@ -203,6 +214,20 @@ export function evaluateNode(project: Project, composition: Composition, node: N
         radius: node.radius * scale,
         ...(node.stroke ? { stroke: { color: resolvePaint(project, node.stroke.paint), width: node.stroke.width } } : {}),
       };
+    case "video": {
+      const asset = project.assets[node.asset_id];
+      if (!asset || asset.kind !== "video") throw new EvaluationError(`Video asset "${node.asset_id}" not found`);
+      const length = asset.duration ?? 0;
+      return {
+        ...base,
+        type: "video",
+        asset_id: node.asset_id,
+        fit: node.fit,
+        intrinsic_width: asset.width ?? 1,
+        intrinsic_height: asset.height ?? 1,
+        source_time: Math.max(0, Math.min(node.source_start + Math.max(0, local), Math.max(0, length - 1))),
+      };
+    }
   }
 }
 
@@ -211,7 +236,7 @@ export function evaluateComposition(project: Project, compositionId: string, tic
   if (!composition) throw new EvaluationError(`Composition "${compositionId}" not found`);
   const items: DisplayItem[] = [];
   for (const node of composition.nodes) {
-    if (!isNodeActive(composition, node, tick)) continue;
+    if (node.type === "audio" || !isNodeActive(composition, node, tick)) continue;
     const item = evaluateNode(project, composition, node, tick);
     if (item.opacity > 0) items.push(item);
   }

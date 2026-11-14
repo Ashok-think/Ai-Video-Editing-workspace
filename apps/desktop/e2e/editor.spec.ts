@@ -11,7 +11,11 @@ async function project(page: Page) {
   return page.evaluate(() => window.__layerstageWeb!.current()!);
 }
 
-const node = (p: Awaited<ReturnType<typeof project>>, id: string) => p.compositions.flatMap((c) => c.nodes).find((n) => n.node_id === id)!;
+type ProjectData = Awaited<ReturnType<typeof project>>;
+type AnyNode = ProjectData["compositions"][number]["nodes"][number];
+const anyNode = (p: ProjectData, id: string): AnyNode => p.compositions.flatMap((c) => c.nodes).find((n) => n.node_id === id)!;
+/** A node drawn on the stage (anything but audio). */
+const node = (p: ProjectData, id: string) => anyNode(p, id) as Exclude<AnyNode, { type: "audio" }>;
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");

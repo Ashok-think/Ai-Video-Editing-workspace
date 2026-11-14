@@ -16,9 +16,28 @@ import {
   Square,
   GripVertical,
   Maximize2,
+  Film,
+  Music,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
-import { TICKS_PER_SECOND, computeEditability, formatTimecode, resolveText, snapToFrame, ticksPerFrame, ticksToSeconds, type Composition, type Node, type Project } from "@layerstage/core";
+import {
+  TICKS_PER_SECOND,
+  computeEditability,
+  formatTimecode,
+  isMediaNode,
+  isVisualNode,
+  resolveText,
+  snapToFrame,
+  ticksPerFrame,
+  ticksToSeconds,
+  type AudioNode,
+  type Composition,
+  type Node,
+  type Project,
+} from "@layerstage/core";
 import { deleteNode, duplicateNode, splitNode } from "@layerstage/edits";
+import { onMediaUpdate, waveformOf } from "../media.ts";
 import { useComposition, useEditor } from "../store.ts";
 import { LevelBadge } from "../ui.tsx";
 import { IconButton, useSize } from "./common.tsx";
@@ -31,7 +50,13 @@ const ROW_H = 40;
 const RULER_H = 26;
 const SNAP_PX = 7;
 
-const TYPE_ICON: Record<Node["type"], React.ReactNode> = { text: <Type size={13} />, image: <ImageIcon size={13} />, rect: <Square size={13} /> };
+const TYPE_ICON: Record<Node["type"], React.ReactNode> = {
+  text: <Type size={13} />,
+  image: <ImageIcon size={13} />,
+  rect: <Square size={13} />,
+  video: <Film size={13} />,
+  audio: <Music size={13} />,
+};
 
 function nodeLabel(project: Project, node: Node) {
   if (node.type === "text") {
@@ -68,12 +93,13 @@ function useLayerActions() {
   };
 }
 
-/** One row header used by both views: drag to reorder, eye, lock, editability. */
+/** One row header used by both views: drag to reorder, eye (or mute for audio), lock, editability. */
 function LayerHeader({ project, comp, node, index, selected, onSelect, dragState, showBadges = false }: {
   showBadges?: boolean;
   project: Project;
   comp: Composition;
   node: Node;
+  /** Position of the node in comp.nodes (bottom of the stack is 0). */
   index: number;
   selected: boolean;
   onSelect(): void;
@@ -108,10 +134,8 @@ function LayerHeader({ project, comp, node, index, selected, onSelect, dragState
         dragState.setFrom(undefined);
         dragState.setOver(undefined);
         if (from === undefined || from === index) return;
-        // Rows are listed top of stack first; node order is bottom first.
-        const total = comp.nodes.length;
-        const moving = comp.nodes[total - 1 - from];
-        if (moving) actions.reorder(moving, total - 1 - index);
+        const moving = comp.nodes[from];
+        if (moving) actions.reorder(moving, index);
       }}
       title={e.note}
     >
@@ -129,9 +153,15 @@ function LayerHeader({ project, comp, node, index, selected, onSelect, dragState
       ) : (
         <span />
       )}
-      <button className={`row-toggle${node.hidden ? " on" : ""}`} aria-label={node.hidden ? "Show layer" : "Hide layer"} onClick={(ev) => (ev.stopPropagation(), actions.toggleHidden(node))}>
-        {node.hidden ? <EyeOff size={13} /> : <Eye size={13} />}
-      </button>
+      {node.type === "audio" ? (
+        <button className={`row-toggle${node.hidden ? " on" : ""}`} data-testid={`mute-${node.node_id}`} aria-label={node.hidden ? "Unmute track" : "Mute track"} onClick={(ev) => (ev.stopPropagation(), actions.toggleHidden(node))}>
+          {node.hidden ? <VolumeX size={13} /> : <Volume2 size={13} />}
+        </button>
+      ) : (
+        <button className={`row-toggle${node.hidden ? " on" : ""}`} aria-label={node.hidden ? "Show layer" : "Hide layer"} onClick={(ev) => (ev.stopPropagation(), actions.toggleHidden(node))}>
+          {node.hidden ? <EyeOff size={13} /> : <Eye size={13} />}
+        </button>
+      )}
       <button className={`row-toggle${node.locked ? " on" : ""}`} aria-label={node.locked ? "Unlock layer" : "Lock layer"} onClick={(ev) => (ev.stopPropagation(), actions.toggleLocked(node))}>
         {node.locked ? <Lock size={13} /> : <Unlock size={13} />}
       </button>
@@ -159,12 +189,14 @@ function LayerStack({ comp }: { comp: Extract<Composition, { kind: "image" }> })
       <div className="layer-rows">
         {nodes.map((node, i) => (
           <div key={node.node_id} className="layer-row">
-            <LayerHeader project={project} comp={comp} node={node} index={i} selected={node.node_id === selectedNodeId} onSelect={() => select(node.node_id)} dragState={{ from, setFrom, over, setOver }} showBadges />
+            <LayerHeader project={project} comp={comp} node={node} index={comp.nodes.length - 1 - i} selected={node.node_id === selectedNodeId} onSelect={() => select(node.node_id)} dragState={{ from, setFrom, over, setOver }} showBadges />
             <div className={`layer-preview t-${node.type}`} onClick={() => select(node.node_id)}>
               <span className="muted">{nodeLabel(project, node)}</span>
-              <span className="muted small">
-                {Math.round(node.transform.width)}×{Math.round(node.transform.height)} at {Math.round(node.transform.x)}, {Math.round(node.transform.y)}
-              </span>
+              {isVisualNode(node) && (
+                <span className="muted small">
+                  {Math.round(node.transform.width)}×{Math.round(node.transform.height)} at {Math.round(node.transform.x)}, {Math.round(node.transform.y)}
+                </span>
+              )}
             </div>
           </div>
         ))}
@@ -182,11 +214,55 @@ interface ClipDrag {
   origDuration: number;
   start: number;
   duration: number;
+  /** Media clips: where the clip starts in its source file, and how long that file is. */
+  origSourceStart?: number;
+  sourceDuration?: number;
 }
 
 function ImageStrip({ project, assetId }: { project: Project; assetId: string }) {
   const url = useAssetUrl(project, assetId);
   return url ? <span className="clip-strip" style={{ backgroundImage: `url("${url}")` }} /> : null;
+}
+
+/**
+ * Waveform of the part of the source file a clip plays, shaped by its volume
+ * and fades, so a fade or a gain change is visible on the clip itself.
+ */
+function ClipWaveform({ project, node, sourceStart, duration, width }: { project: Project; node: AudioNode | Extract<Node, { type: "video" }>; sourceStart: number; duration: number; width: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [version, setVersion] = useState(0);
+  useEffect(() => onMediaUpdate(() => setVersion((v) => v + 1)), []);
+  const wave = waveformOf(project, node.asset_id);
+  const w = Math.max(1, Math.min(4096, Math.round(width)));
+  const h = ROW_H - 10;
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !wave) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext("2d")!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = getComputedStyle(canvas).color;
+    const fadeIn = node.type === "audio" ? Math.min(node.fade_in, duration) : 0;
+    const fadeOut = node.type === "audio" ? Math.min(node.fade_out, duration) : 0;
+    const mid = h / 2;
+    for (let px = 0; px < w; px++) {
+      const local = (px / w) * duration;
+      const from = Math.floor(((sourceStart + local) / TICKS_PER_SECOND) * wave.rate);
+      const to = Math.max(from + 1, Math.floor(((sourceStart + local + duration / w) / TICKS_PER_SECOND) * wave.rate));
+      let peak = 0;
+      for (let b = from; b < to && b < wave.peaks.length; b++) peak = Math.max(peak, wave.peaks[b]!);
+      // Peaks are normalised per file; volume above 100% is drawn at full height.
+      let gain = Math.min(1, node.volume);
+      if (fadeIn > 0 && local < fadeIn) gain *= local / fadeIn;
+      if (fadeOut > 0 && local > duration - fadeOut) gain *= (duration - local) / fadeOut;
+      const amp = Math.max(0.5, peak * gain * (h / 2 - 1));
+      ctx.fillRect(px, mid - amp, 1, amp * 2);
+    }
+  }, [wave, version, w, h, sourceStart, duration, node]);
+  return <canvas ref={ref} className="clip-wave" data-testid={`wave-${node.node_id}`} data-ready={wave ? "1" : "0"} style={{ width: w, height: h }} />;
 }
 
 function VideoTimeline({ comp }: { comp: VideoComp }) {
@@ -214,7 +290,10 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
   const pxPerTick = pxPerSecond / TICKS_PER_SECOND;
   const contentWidth = Math.max(comp.duration * pxPerTick + 120, body.width - HEAD_W);
   const x = (t: number) => t * pxPerTick;
-  const nodes = [...comp.nodes].reverse();
+  // Picture tracks top of stack first, then sound tracks underneath, as in most editors.
+  const indexed = comp.nodes.map((node, index) => ({ node, index }));
+  const rows = [...indexed.filter((r) => r.node.type !== "audio").reverse(), ...indexed.filter((r) => r.node.type === "audio")];
+  const nodes = rows.map((r) => r.node);
 
   // Fit the whole composition into view the first time it opens.
   const fittedFor = useRef<string>("");
@@ -256,7 +335,8 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     const start = node.timing?.start ?? 0;
     const duration = node.timing?.duration ?? comp.duration;
-    setDrag({ nodeId: node.node_id, mode, startX: e.clientX, origStart: start, origDuration: duration, start, duration });
+    const media = isMediaNode(node) ? { origSourceStart: node.source_start, sourceDuration: project.assets[node.asset_id]?.duration } : {};
+    setDrag({ nodeId: node.node_id, mode, startX: e.clientX, origStart: start, origDuration: duration, start, duration, ...media });
   };
 
   const moveClip = (e: RPointerEvent) => {
@@ -274,13 +354,17 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
       setDrag({ ...drag, start });
     } else if (drag.mode === "trim-end") {
       const s = snapValue(drag.origStart + drag.origDuration + delta, drag.nodeId);
-      const end = Math.max(drag.origStart + tpf, Math.min(s.value, comp.duration));
-      setSnapLine(s.line);
+      // A media clip cannot be stretched past the end of its file.
+      const sourceEnd = drag.sourceDuration !== undefined ? drag.origStart + drag.sourceDuration - (drag.origSourceStart ?? 0) : Infinity;
+      const end = Math.max(drag.origStart + tpf, Math.min(s.value, comp.duration, Math.floor(sourceEnd / tpf) * tpf));
+      setSnapLine(s.value === end ? s.line : undefined);
       setDrag({ ...drag, duration: end - drag.origStart });
     } else {
       const s = snapValue(drag.origStart + delta, drag.nodeId);
-      const start = Math.max(0, Math.min(s.value, drag.origStart + drag.origDuration - tpf));
-      setSnapLine(s.line);
+      // Trimming the start of a media clip moves its in-point; it cannot go before the start of the file.
+      const earliest = drag.origSourceStart !== undefined ? drag.origStart - drag.origSourceStart : 0;
+      const start = Math.max(0, earliest, Math.min(s.value, drag.origStart + drag.origDuration - tpf));
+      setSnapLine(s.value === start ? s.line : undefined);
       setDrag({ ...drag, start, duration: drag.origStart + drag.origDuration - start });
     }
   };
@@ -291,7 +375,8 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
     setSnapLine(undefined);
     if (!d || (d.start === d.origStart && d.duration === d.origDuration)) return;
     const node = comp.nodes.find((n) => n.node_id === d.nodeId);
-    void edit(`${d.mode === "move" ? "Move in time" : "Trim"} (${node?.name ?? d.nodeId})`, [{ op: "update_node", node_id: d.nodeId, set: { timing: { start: d.start, duration: d.duration } } }]);
+    const sourceStart = d.mode === "trim-start" && d.origSourceStart !== undefined ? { source_start: d.origSourceStart + (d.start - d.origStart) } : {};
+    void edit(`${d.mode === "move" ? "Move in time" : "Trim"} (${node?.name ?? d.nodeId})`, [{ op: "update_node", node_id: d.nodeId, set: { timing: { start: d.start, duration: d.duration }, ...sourceStart } }]);
   };
 
   const split = () => {
@@ -366,15 +451,18 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
               <span className="comp-end" style={{ left: x(comp.duration) }} />
             </div>
           </div>
-          {nodes.map((node, i) => {
+          {rows.map(({ node, index }, i) => {
             const live = drag?.nodeId === node.node_id ? drag : undefined;
             const start = live ? live.start : (node.timing?.start ?? 0);
             const duration = live ? live.duration : (node.timing?.duration ?? comp.duration);
+            const sourceStart = isMediaNode(node) ? (live?.origSourceStart !== undefined ? live.origSourceStart + (live.start - live.origStart) : node.source_start) : 0;
+            const audible = node.type === "audio" || (node.type === "video" && project.assets[node.asset_id]?.has_audio === true);
             const selected = node.node_id === selectedNodeId;
+            const firstAudio = node.type === "audio" && rows[i - 1]?.node.type !== "audio";
             return (
-              <div key={node.node_id} className={`tl-row${selected ? " selected" : ""}`} style={{ height: ROW_H }}>
+              <div key={node.node_id} className={`tl-row${selected ? " selected" : ""}${node.type === "audio" ? " audio-row" : ""}${firstAudio ? " first-audio" : ""}`} style={{ height: ROW_H }}>
                 <div className="tl-head-cell" style={{ width: HEAD_W }}>
-                  <LayerHeader project={project} comp={comp} node={node} index={i} selected={selected} onSelect={() => select(node.node_id)} dragState={{ from, setFrom, over, setOver }} />
+                  <LayerHeader project={project} comp={comp} node={node} index={index} selected={selected} onSelect={() => select(node.node_id)} dragState={{ from, setFrom, over, setOver }} />
                 </div>
                 <div className="tl-lane" style={{ width: contentWidth }} onPointerDown={() => select(undefined)}>
                   <div
@@ -387,12 +475,16 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
                     title={`${node.name}: ${ticksToSeconds(start).toFixed(2)}s to ${ticksToSeconds(start + duration).toFixed(2)}s`}
                   >
                     {node.type === "image" && <ImageStrip project={project} assetId={node.asset_id} />}
+                    {isMediaNode(node) && audible && <ClipWaveform project={project} node={node} sourceStart={sourceStart} duration={duration} width={Math.max(6, x(duration))} />}
                     <span className="clip-label">
                       {TYPE_ICON[node.type]}
                       <span>{nodeLabel(project, node)}</span>
+                      {isMediaNode(node) && node.volume !== 1 && <span className="clip-dur">{node.volume === 0 ? "muted" : `${Math.round(node.volume * 100)}%`}</span>}
                       <span className="clip-dur">{ticksToSeconds(duration).toFixed(1)}s</span>
                     </span>
-                    {node.animations?.flatMap((a) => a.keys.map((k, ki) => <span key={`${a.property}-${ki}`} className="keyframe" style={{ left: x(k.at) }} title={`${a.property} = ${Math.round(k.value * 100) / 100}`} />))}
+                    {node.type === "audio" && node.fade_in > 0 && <span className="fade fade-in" style={{ width: x(Math.min(node.fade_in, duration)) }} />}
+                    {node.type === "audio" && node.fade_out > 0 && <span className="fade fade-out" style={{ width: x(Math.min(node.fade_out, duration)) }} />}
+                    {isVisualNode(node) && node.animations?.flatMap((a) => a.keys.map((k, ki) => <span key={`${a.property}-${ki}`} className="keyframe" style={{ left: x(k.at) }} title={`${a.property} = ${Math.round(k.value * 100) / 100}`} />))}
                     <span className="trim trim-start" data-testid={`trim-start-${node.node_id}`} onPointerDown={(e) => beginClip(e, node, "trim-start")} onPointerMove={moveClip} onPointerUp={endClip} />
                     <span className="trim trim-end" data-testid={`trim-end-${node.node_id}`} onPointerDown={(e) => beginClip(e, node, "trim-end")} onPointerMove={moveClip} onPointerUp={endClip} />
                   </div>
