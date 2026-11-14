@@ -113,6 +113,7 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
   const selectedNodeId = useEditor((s) => s.selectedNodeId);
   const assetsVersion = useEditor((s) => s.assetsVersion);
   const playing = useEditor((s) => s.playing);
+  const rate = useEditor((s) => s.rate);
   const loop = useEditor((s) => s.loop);
   const snapping = useEditor((s) => s.snapping);
   const safeArea = useEditor((s) => s.safeArea);
@@ -160,46 +161,51 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
     ctx.setTransform(k, 0, 0, k, 0, 0);
     // While editing text in place, hide the canvas copy so the editor shows through.
     const visible = editingTextId ? { ...list, items: list.items.filter((i) => i.node_id !== editingTextId) } : list;
-    paintDisplayList(ctx as unknown as Ctx2D, visible, paintResources(shown, { playing }));
+    paintDisplayList(ctx as unknown as Ctx2D, visible, paintResources(shown, { playing: playing && rate === 1 }));
     settleVideos(
       new Set(visible.items.filter((i) => i.type === "video").map((i) => i.node_id)),
       new Set(shown.compositions.flatMap((c) => c.nodes.filter((n) => n.type === "video").map((n) => n.node_id))),
     );
-  }, [list, shown, assetsVersion, mediaVersion, playing, scale, comp.stage.width, comp.stage.height, editingTextId]);
+  }, [list, shown, assetsVersion, mediaVersion, playing, rate, scale, comp.stage.width, comp.stage.height, editingTextId]);
 
   // Decode the composition's sound ahead of time so play starts at once.
   useEffect(() => preloadAudio(project, comp.composition_id), [project, comp.composition_id]);
 
   // Playback in real time. The display clock leads; sound is restarted at the
   // playhead when it drifts, when someone seeks, on loop and after each edit.
+  // Sound plays only at normal speed; faster and backwards playback (J, L) is silent.
   useEffect(() => {
     if (!playing || comp.kind !== "video") return;
     let raf = 0;
     let last = performance.now();
     let lastSet = useEditor.getState().tick;
     let lastResync = 0;
-    playAudio(project, comp.composition_id, lastSet);
+    const withSound = rate === 1;
+    if (withSound) playAudio(project, comp.composition_id, lastSet);
     const step = (now: number) => {
       const current = useEditor.getState().tick;
       const seeked = current !== lastSet;
-      let next = current + ((now - last) / 1000) * TICKS_PER_SECOND;
+      let next = current + ((now - last) / 1000) * TICKS_PER_SECOND * rate;
       let wrapped = false;
       last = now;
-      if (next >= comp.duration) {
+      const atEnd = rate > 0 ? next >= comp.duration : next < 0;
+      if (atEnd) {
         if (!useEditor.getState().loop) {
           stopAudio();
-          setTick(comp.duration - 1);
+          setTick(rate > 0 ? comp.duration - 1 : 0);
           setPlaying(false);
           return;
         }
-        next = 0;
+        next = rate > 0 ? 0 : comp.duration - 1;
         wrapped = true;
       }
-      const clock = audioPlayhead();
-      const drifted = clock !== undefined && Math.abs(clock - next) > 0.08 * TICKS_PER_SECOND && now - lastResync > 500;
-      if (seeked || wrapped || drifted) {
-        playAudio(project, comp.composition_id, Math.floor(next));
-        lastResync = now;
+      if (withSound) {
+        const clock = audioPlayhead();
+        const drifted = clock !== undefined && Math.abs(clock - next) > 0.08 * TICKS_PER_SECOND && now - lastResync > 500;
+        if (seeked || wrapped || drifted) {
+          playAudio(project, comp.composition_id, Math.floor(next));
+          lastResync = now;
+        }
       }
       setTick(Math.floor(next));
       lastSet = useEditor.getState().tick;
@@ -210,7 +216,7 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
       cancelAnimationFrame(raf);
       stopAudio();
     };
-  }, [playing, project, comp, setTick, setPlaying, loop]);
+  }, [playing, rate, project, comp, setTick, setPlaying, loop]);
 
   const locked = new Set(comp.nodes.filter((n) => n.locked).map((n) => n.node_id));
   const anyNode = selectedNodeId ? comp.nodes.find((n) => n.node_id === selectedNodeId) : undefined;
@@ -513,6 +519,7 @@ function FullscreenButton() {
 function Transport({ comp }: { comp: Composition }) {
   const tick = useEditor((s) => s.tick);
   const playing = useEditor((s) => s.playing);
+  const rate = useEditor((s) => s.rate);
   const loop = useEditor((s) => s.loop);
   const safeArea = useEditor((s) => s.safeArea);
   const setTick = useEditor((s) => s.setTick);
@@ -541,6 +548,12 @@ function Transport({ comp }: { comp: Composition }) {
         <IconButton icon={<SkipBack size={15} />} label="Go to start" shortcut="Home" onClick={() => setTick(0)} />
         <IconButton icon={<StepBack size={15} />} label="Previous frame" shortcut="←" onClick={() => setTick(tick - tpf)} />
         <IconButton className="play" testId="play" icon={playing ? <Pause size={17} /> : <Play size={17} />} label={playing ? "Pause" : "Play"} shortcut="Space" onClick={() => setPlaying(!playing)} />
+        {playing && rate !== 1 && (
+          <span className="rate-badge" data-testid="play-rate" title="J and L change speed and direction, K stops">
+            {rate < 0 ? "◀ " : ""}
+            {Math.abs(rate)}×
+          </span>
+        )}
         <IconButton icon={<StepForward size={15} />} label="Next frame" shortcut="→" onClick={() => setTick(tick + tpf)} />
         <IconButton icon={<SkipForward size={15} />} label="Go to end" shortcut="End" onClick={() => setTick(comp.duration - 1)} />
       </div>

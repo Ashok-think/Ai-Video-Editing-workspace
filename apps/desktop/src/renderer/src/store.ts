@@ -52,6 +52,8 @@ interface EditorState {
   selectedNodeId: string | undefined;
   tick: number;
   playing: boolean;
+  /** Playback speed and direction: 1, 2 or 4 forward; -1, -2 or -4 backwards (J, K, L). */
+  rate: number;
   loop: boolean;
   undoStack: HistoryEntry[];
   redoStack: HistoryEntry[];
@@ -86,7 +88,9 @@ interface EditorState {
   selectComposition(id: string): void;
   select(nodeId: string | undefined): void;
   setTick(tick: number): void;
-  setPlaying(playing: boolean): void;
+  setPlaying(playing: boolean, rate?: number): void;
+  /** L (direction 1) and J (direction -1): start playing that way, or go faster (up to 4×). */
+  shuttle(direction: 1 | -1): void;
   setLoop(loop: boolean): void;
   edit(label: string, ops: PatchOp[]): Promise<boolean>;
   undo(): Promise<void>;
@@ -155,6 +159,7 @@ export const useEditor = create<EditorState>((set, get) => {
     selectedNodeId: undefined,
     tick: 0,
     playing: false,
+    rate: 1,
     loop: true,
     undoStack: [],
     redoStack: [],
@@ -223,7 +228,12 @@ export const useEditor = create<EditorState>((set, get) => {
       if (project) set({ tick: clampTick(project, compositionId, tick) });
     },
 
-    setPlaying: (playing) => set({ playing }),
+    setPlaying: (playing, rate = 1) => set({ playing, rate }),
+    shuttle: (direction) => {
+      const { playing, rate } = get();
+      const same = playing && Math.sign(rate) === direction;
+      set({ playing: true, rate: same ? direction * Math.min(4, Math.abs(rate) * 2) : direction });
+    },
     setLoop: (loop) => set({ loop }),
 
     edit: (label, ops) => run(label, ops, "fresh"),

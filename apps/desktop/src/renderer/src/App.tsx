@@ -106,9 +106,9 @@ function handleEditorKey(e: KeyboardEvent): boolean {
     return Boolean(selected);
   }
   if (e.key === " " && isVideo) return s.setPlaying(!s.playing), true;
-  if (key === "l" && isVideo) return s.setPlaying(true), true;
+  if (key === "l" && isVideo) return s.shuttle(1), true;
   if (key === "k" && isVideo) return s.setPlaying(false), true;
-  if (key === "j" && isVideo) return s.setPlaying(false), s.setTick(s.tick - secondsToTicks(1)), true;
+  if (key === "j" && isVideo) return s.shuttle(-1), true;
   if (key === "s" && !e.shiftKey) return split(), true;
   if ((key === "q" || key === "w") && selected && project && isVideo) {
     const ops = trimToPlayhead(project, selected.node_id, s.tick, key === "q" ? "left" : "right");
