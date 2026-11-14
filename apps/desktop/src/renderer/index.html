@@ -6,7 +6,7 @@
     <!-- No remote code, no inline scripts. Assets come from the project through the layerstage-asset scheme (desktop) or same origin (web build). -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: layerstage-asset:; font-src 'self' layerstage-asset:; connect-src 'self' layerstage-asset: ws://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: layerstage-asset:; media-src 'self' blob: layerstage-asset:; font-src 'self' layerstage-asset:; connect-src 'self' layerstage-asset: ws://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>LayerStage</title>
   </head>

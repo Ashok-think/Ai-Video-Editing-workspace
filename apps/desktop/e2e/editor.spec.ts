@@ -18,7 +18,7 @@ const anyNode = (p: ProjectData, id: string): AnyNode => p.compositions.flatMap(
 const node = (p: ProjectData, id: string) => anyNode(p, id) as Exclude<AnyNode, { type: "audio" }>;
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?project=example");
   await expect(page.getByTestId("project-name")).toHaveText("Launch kit");
   await expect(page.getByTestId("revision")).toContainText("r0");
 });

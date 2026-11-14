@@ -33,6 +33,14 @@ function fakeBackend() {
       return () => listeners.delete(l);
     },
     onExportProgress: () => () => undefined,
+    listRecent: async () => [],
+    openRecent: async () => ({ project, dir: "mem" }),
+    createProject: async () => ({ project, dir: "mem" }),
+    removeRecent: async () => undefined,
+    saveThumbnail: async () => undefined,
+    connectionInfo: async () => ({ agents: [], platform: "web" }),
+    credits: async () => ({ ai_involved: false, agents: [], ai_created: 0, ai_edited: 0, text: "Created with LayerStage." }),
+    onMenuCommand: () => () => undefined,
   };
   /** Writes behind the editor's back, like the MCP server does. */
   const external = (patch: Omit<Patch, "base_revision">) => {
@@ -45,14 +53,28 @@ function fakeBackend() {
 
 const headline = (value: string) => [{ op: "set_variable" as const, name: "headline", variable: { type: "text" as const, value } }];
 
+describe("home screen", () => {
+  it("starts on the home screen unless asked to open the example, and returns to it", async () => {
+    const env = fakeBackend();
+    await useEditor.getState().init(env.backend);
+    expect(useEditor.getState().screen).toBe("home");
+    useEditor.getState().openProject(await env.backend.open());
+    expect(useEditor.getState().screen).toBe("editor");
+    useEditor.getState().setPlaying(true);
+    useEditor.getState().goHome();
+    expect([useEditor.getState().screen, useEditor.getState().playing]).toEqual(["home", false]);
+  });
+});
+
 describe("editor store", () => {
   let env: ReturnType<typeof fakeBackend>;
   beforeEach(async () => {
     env = fakeBackend();
-    await useEditor.getState().init(env.backend);
+    await useEditor.getState().init(env.backend, { openExample: true });
   });
 
-  it("opens the first composition", () => {
+  it("opens the first composition in the editor", () => {
+    expect(useEditor.getState().screen).toBe("editor");
     expect(useEditor.getState().compositionId).toBe("poster");
     expect(useEditor.getState().project?.revision).toBe(0);
   });

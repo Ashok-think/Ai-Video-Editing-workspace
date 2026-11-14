@@ -1,15 +1,22 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import { findNode, isVisualNode } from "@layerstage/core";
+import { findComposition, findNode, isVisualNode, secondsToTicks, ticksPerFrame, type Project } from "@layerstage/core";
+import { deleteNode, duplicateNode, pasteNode, splitNode, trimToPlayhead } from "@layerstage/edits";
+import type { MenuCommand } from "../../shared/api.ts";
 import { prepareAssets } from "./assets.ts";
 import { AgentPanel } from "./components/AgentPanel.tsx";
 import { Splitter } from "./components/common.tsx";
+import { FullscreenHint } from "./components/FullscreenHint.tsx";
+import { Home } from "./components/Home.tsx";
 import { Inspector } from "./components/Inspector.tsx";
 import { LeftPanel, Rail } from "./components/LeftPanel.tsx";
+import { SettingsDialog } from "./components/Settings.tsx";
 import { BottomPanel } from "./components/Timeline.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
 import { Viewer } from "./components/Viewer.tsx";
-import { deleteNode, duplicateNode, splitNode } from "@layerstage/edits";
+import { createAndOpen, goHome, saveThumbnail } from "./actions.ts";
+import { exitFullscreen, fullscreenMode, toggleFullscreen } from "./fullscreen.ts";
+import { useSettings } from "./settings.ts";
 import { useComposition, useEditor } from "./store.ts";
 
 function isEditingText(target: EventTarget | null) {
@@ -18,14 +25,152 @@ function isEditingText(target: EventTarget | null) {
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
+/** Times where clips start or end: where ↑ and ↓ jump to. */
+function cutPoints(project: Project, compositionId: string): number[] {
+  const comp = findComposition(project, compositionId);
+  if (!comp || comp.kind !== "video") return [];
+  const set = new Set<number>([0, comp.duration - 1]);
+  for (const n of comp.nodes) {
+    const start = n.timing?.start ?? 0;
+    set.add(start);
+    set.add(Math.min(comp.duration - 1, start + (n.timing?.duration ?? comp.duration)));
+  }
+  return [...set].sort((a, b) => a - b);
+}
+
+function runMenuCommand(command: MenuCommand) {
+  const s = useEditor.getState();
+  const settings = useSettings.getState();
+  switch (command) {
+    case "home":
+      return void goHome();
+    case "new-video":
+      return void createAndOpen("video");
+    case "new-poster":
+      return void createAndOpen("image");
+    case "open":
+      return void (async () => {
+        const opened = await s.backend?.openOther?.();
+        if (opened) {
+          await saveThumbnail();
+          s.openProject(opened);
+        }
+      })();
+    case "export":
+      if (s.screen === "editor") document.querySelector<HTMLButtonElement>("[data-testid='export-menu']")?.click();
+      return;
+    case "undo":
+      return void s.undo();
+    case "redo":
+      return void s.redo();
+    case "settings":
+      return settings.openSettings("appearance");
+    case "connections":
+      return settings.openSettings("connections");
+    case "shortcuts":
+      return settings.openSettings("shortcuts");
+    case "fullscreen":
+      return void toggleFullscreen("app");
+    case "preview-fullscreen":
+      if (s.screen === "editor") void toggleFullscreen("preview");
+      return;
+  }
+}
+
+/** Handles one key press in the editor. Returns true if it was a shortcut. */
+function handleEditorKey(e: KeyboardEvent): boolean {
+  const s = useEditor.getState();
+  const mod = e.metaKey || e.ctrlKey;
+  const key = e.key.toLowerCase();
+  const project = s.project;
+  const current = project ? findComposition(project, s.compositionId) : undefined;
+  const isVideo = current?.kind === "video";
+  const selected = s.selectedNodeId && project ? findNode(project, s.selectedNodeId)?.node : undefined;
+  const tpf = isVideo ? ticksPerFrame(current.fps) : 0;
+
+  if (mod && key === "z") return void (e.shiftKey ? s.redo() : s.undo()), true;
+  if (mod && key === "y") return void s.redo(), true;
+  if (mod && key === "d" && selected && project) {
+    const r = duplicateNode(project, selected.node_id);
+    if (r) void s.edit("Duplicate layer", r.ops).then((ok) => ok && s.select(r.id));
+    return true;
+  }
+  if (mod && key === "b" && !e.shiftKey) return split(), true;
+  if (mod && (e.key === "=" || e.key === "+")) return s.setZoom(s.pxPerSecond * 1.25), true;
+  if (mod && e.key === "-") return s.setZoom(s.pxPerSecond / 1.25), true;
+  if (mod) return false;
+
+  if (e.key === "Delete" || e.key === "Backspace") {
+    if (selected && project) void s.edit("Delete layer", deleteNode(project, selected.node_id));
+    return Boolean(selected);
+  }
+  if (e.key === " " && isVideo) return s.setPlaying(!s.playing), true;
+  if (key === "l" && isVideo) return s.setPlaying(true), true;
+  if (key === "k" && isVideo) return s.setPlaying(false), true;
+  if (key === "j" && isVideo) return s.setPlaying(false), s.setTick(s.tick - secondsToTicks(1)), true;
+  if (key === "s" && !e.shiftKey) return split(), true;
+  if ((key === "q" || key === "w") && selected && project && isVideo) {
+    const ops = trimToPlayhead(project, selected.node_id, s.tick, key === "q" ? "left" : "right");
+    if (ops) void s.edit(key === "q" ? "Delete left of playhead" : "Delete right of playhead", ops);
+    else s.setNotice({ kind: "info", text: "Move the playhead inside the selected clip first." });
+    return true;
+  }
+  if (key === "a" && !e.shiftKey) return s.setTool("select"), true;
+  if (key === "b" && !e.shiftKey && isVideo) return s.setTool("blade"), true;
+  if (key === "v" && selected) {
+    void s.edit(selected.hidden ? `Show ${selected.name}` : `Hide ${selected.name}`, [selected.hidden ? { op: "update_node", node_id: selected.node_id, unset: ["hidden"] } : { op: "update_node", node_id: selected.node_id, set: { hidden: true } }]);
+    return true;
+  }
+  if (key === "n") return s.setSnapping(!s.snapping), true;
+  if (key === "z" && e.shiftKey) return void document.querySelector<HTMLButtonElement>("[data-testid='fit-timeline']")?.click(), true;
+  if (e.key === "Home") return s.setTick(0), true;
+  if (e.key === "End" && isVideo) return s.setTick(current.duration - 1), true;
+  if (e.key === "Escape") {
+    if (s.tool === "blade") s.setTool("select");
+    else s.select(undefined);
+    return true;
+  }
+  if (e.key === "Enter" && selected?.type === "text") return s.setEditingText(selected.node_id), true;
+
+  if (e.key.startsWith("Arrow")) {
+    // Alt+arrows nudge the selected layer (plain arrows too in still images); otherwise ← → step frames and ↑ ↓ jump between cut points.
+    const nudge = selected && isVisualNode(selected) && !selected.locked && (e.altKey || !isVideo);
+    if (nudge) {
+      const step = e.shiftKey ? 10 : 1;
+      const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+      const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+      void s.edit(`Nudge ${selected.name}`, [{ op: "update_node", node_id: selected.node_id, set: { transform: { x: selected.transform.x + dx, y: selected.transform.y + dy } } }]);
+      return true;
+    }
+    if (!isVideo || !project) return false;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") return s.setTick(s.tick + (e.key === "ArrowLeft" ? -tpf : tpf) * (e.shiftKey ? 10 : 1)), true;
+    const points = cutPoints(project, s.compositionId);
+    const target = e.key === "ArrowUp" ? [...points].reverse().find((t) => t < s.tick - tpf / 2) : points.find((t) => t > s.tick + tpf / 2);
+    if (target !== undefined) s.setTick(target);
+    return true;
+  }
+  return false;
+
+  function split() {
+    if (!selected || !project) return;
+    const r = splitNode(project, selected.node_id, s.tick);
+    if (r) void s.edit("Split at playhead", r.ops).then((ok) => ok && s.select(r.id));
+    else s.setNotice({ kind: "info", text: "Move the playhead inside the selected clip to split it." });
+  }
+}
+
+const CLIP_TEXT = (name: string) => `LayerStage layer: ${name}`;
+
 export function App() {
   const project = useEditor((s) => s.project);
   const backend = useEditor((s) => s.backend);
+  const screen = useEditor((s) => s.screen);
   const notice = useEditor((s) => s.notice);
   const setNotice = useEditor((s) => s.setNotice);
   const layout = useEditor((s) => s.layout);
   const setLayout = useEditor((s) => s.setLayout);
   const comp = useComposition();
+  const thumbTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // Load fonts and images whenever the asset set changes, then repaint.
   useEffect(() => {
@@ -41,7 +186,15 @@ export function App() {
     };
   }, [project?.assets, backend, setNotice]);
 
-  // Changes written by other processes (for example an agent through MCP).
+  // Keep the home screen thumbnail current, a moment after edits settle.
+  useEffect(() => {
+    if (screen !== "editor" || !project) return;
+    clearTimeout(thumbTimer.current);
+    thumbTimer.current = setTimeout(() => void saveThumbnail(), 2500);
+    return () => clearTimeout(thumbTimer.current);
+  }, [project?.revision, screen, comp?.composition_id]);
+
+  // Changes written by other processes (for example an agent through MCP), and native menu commands.
   useEffect(() => {
     if (!backend) return;
     const offChange = backend.onExternalChange((p) => useEditor.getState().externalChange(p));
@@ -49,9 +202,11 @@ export function App() {
       const current = useEditor.getState().exporting;
       if (current) useEditor.getState().setExporting({ ...current, frame: p.frame, total: p.total });
     });
+    const offMenu = backend.onMenuCommand(runMenuCommand);
     return () => {
       offChange();
       offProgress();
+      offMenu();
     };
   }, [backend]);
 
@@ -62,61 +217,81 @@ export function App() {
     return () => clearTimeout(timer);
   }, [notice, setNotice]);
 
-  // Keyboard shortcuts.
+  // Keyboard shortcuts (see shortcuts.ts for the list shown in Settings).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isEditingText(e.target)) return;
-      const s = useEditor.getState();
+      if (useSettings.getState().open) return; // a dialog is open: it handles its own keys
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
-      const current = s.project && s.project.compositions.find((c) => c.composition_id === s.compositionId);
-      if (mod && key === "z") {
-        e.preventDefault();
-        void (e.shiftKey ? s.redo() : s.undo());
-      } else if (mod && key === "y") {
-        e.preventDefault();
-        void s.redo();
-      } else if (mod && key === "d" && s.selectedNodeId && s.project) {
-        e.preventDefault();
-        const r = duplicateNode(s.project, s.selectedNodeId);
-        if (r) void s.edit("Duplicate layer", r.ops).then((ok) => ok && s.select(r.id));
-      } else if ((e.key === "Delete" || e.key === "Backspace") && s.selectedNodeId && s.project) {
-        e.preventDefault();
-        void s.edit("Delete layer", deleteNode(s.project, s.selectedNodeId));
-      } else if (key === "s" && !mod && s.selectedNodeId && s.project) {
-        const r = splitNode(s.project, s.selectedNodeId, s.tick);
-        if (r) void s.edit("Split at playhead", r.ops).then((ok) => ok && s.select(r.id));
-      } else if (key === "n" && !mod) {
-        s.setSnapping(!s.snapping);
-      } else if (e.key === " " && current?.kind === "video") {
-        e.preventDefault();
-        s.setPlaying(!s.playing);
-      } else if (e.key === "Home") {
-        s.setTick(0);
-      } else if (e.key === "End" && current?.kind === "video") {
-        s.setTick(current.duration - 1);
-      } else if (e.key === "Escape") {
-        s.select(undefined);
-      } else if (e.key === "Enter" && s.selectedNodeId && s.project && findNode(s.project, s.selectedNodeId)?.node.type === "text") {
-        e.preventDefault();
-        s.setEditingText(s.selectedNodeId);
-      } else if (e.key.startsWith("Arrow") && s.selectedNodeId && s.project) {
-        const node = findNode(s.project, s.selectedNodeId)?.node;
-        if (!node || node.locked || !isVisualNode(node)) return;
-        e.preventDefault();
-        const step = e.shiftKey ? 10 : 1;
-        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
-        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
-        void s.edit(`Nudge ${node.name}`, [{ op: "update_node", node_id: node.node_id, set: { transform: { x: node.transform.x + dx, y: node.transform.y + dy } } }]);
-      } else if (e.key.startsWith("Arrow") && current?.kind === "video" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-        e.preventDefault();
-        const tpf = (705_600_000 * current.fps.den) / current.fps.num;
-        s.setTick(s.tick + (e.key === "ArrowLeft" ? -tpf : tpf) * (e.shiftKey ? 10 : 1));
-      }
+      // Work everywhere, also while typing.
+      if (e.key === "F11") return e.preventDefault(), void toggleFullscreen("app");
+      if (mod && e.shiftKey && key === "f") return e.preventDefault(), void toggleFullscreen("preview");
+      if (mod && !e.shiftKey && e.key === ",") return e.preventDefault(), useSettings.getState().openSettings("appearance");
+      if (mod && e.key === "/") return e.preventDefault(), useSettings.getState().openSettings("shortcuts");
+      if (mod && !e.shiftKey && key === "n") return e.preventDefault(), void createAndOpen("video");
+      if (mod && e.shiftKey && key === "n") return e.preventDefault(), void createAndOpen("image");
+      if (mod && !e.shiftKey && key === "o") return e.preventDefault(), runMenuCommand("open");
+      if (mod && e.shiftKey && key === "h") return e.preventDefault(), void goHome();
+      if (e.key === "Escape" && fullscreenMode()) return e.preventDefault(), void exitFullscreen();
+      if (isEditingText(e.target)) return;
+      const s = useEditor.getState();
+      if (s.screen !== "editor") return;
+      if (mod && key === "e") return e.preventDefault(), runMenuCommand("export");
+      if (handleEditorKey(e)) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // Copy, cut and paste layers. These arrive as clipboard events, so they work from the keyboard and from Edit in the menu bar.
+  useEffect(() => {
+    const onCopy = (e: ClipboardEvent, cut: boolean) => {
+      const s = useEditor.getState();
+      if (isEditingText(e.target) || s.screen !== "editor" || !s.project || !s.selectedNodeId) return;
+      const node = findNode(s.project, s.selectedNodeId)?.node;
+      if (!node) return;
+      e.preventDefault();
+      s.setCopied(structuredClone(node));
+      e.clipboardData?.setData("text/plain", CLIP_TEXT(node.name));
+      if (cut) void s.edit(`Cut ${node.name}`, deleteNode(s.project, node.node_id));
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      const s = useEditor.getState();
+      if (isEditingText(e.target) || s.screen !== "editor" || !s.project || !s.copied) return;
+      const text = e.clipboardData?.getData("text/plain");
+      // Something else was copied since (text from another app): leave the paste alone.
+      if (text && text !== CLIP_TEXT(s.copied.name)) return;
+      const target = findComposition(s.project, s.compositionId);
+      if (!target) return;
+      e.preventDefault();
+      try {
+        const r = pasteNode(s.project, target, s.copied, s.tick);
+        void s.edit(`Paste ${s.copied.name}`, r.ops).then((ok) => ok && s.select(r.id));
+      } catch (error) {
+        s.setNotice({ kind: "error", text: (error as Error).message });
+      }
+    };
+    const copy = (e: ClipboardEvent) => onCopy(e, false);
+    const cut = (e: ClipboardEvent) => onCopy(e, true);
+    document.addEventListener("copy", copy);
+    document.addEventListener("cut", cut);
+    document.addEventListener("paste", onPaste);
+    return () => {
+      document.removeEventListener("copy", copy);
+      document.removeEventListener("cut", cut);
+      document.removeEventListener("paste", onPaste);
+    };
+  }, []);
+
+  if (screen === "home") {
+    return (
+      <>
+        <Home />
+        <SettingsDialog />
+        <FullscreenHint />
+      </>
+    );
+  }
 
   if (!project) {
     return (
@@ -165,6 +340,8 @@ export function App() {
       <section className="bottom" data-kind={comp?.kind}>
         <BottomPanel />
       </section>
+      <SettingsDialog />
+      <FullscreenHint />
     </div>
   );
 }

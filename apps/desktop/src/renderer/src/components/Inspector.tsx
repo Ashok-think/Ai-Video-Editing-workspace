@@ -26,6 +26,7 @@ import {
   Music,
 } from "lucide-react";
 import {
+  agentName,
   computeEditability,
   evaluateNode,
   isTokenRef,
@@ -100,6 +101,12 @@ function NodeInspector({ project, comp, node }: { project: Project; comp: Compos
         <LevelBadge level={e.container} prefix="Container" />
         <LevelBadge level={e.inner_content} prefix="Content" />
         <p>{e.note}</p>
+        {(node.provenance.source === "agent" || node.provenance.source === "ai_reconstructed") && (
+          <p className="made-by" data-testid="made-by">
+            <span className="ai-badge">AI</span> Made by {agentName(node.provenance.actor ?? node.provenance.model)}
+            {node.provenance.tool ? ` with ${node.provenance.tool}` : ""}. Exports say so in their metadata.
+          </p>
+        )}
       </div>
 
       {node.type === "text" && <TextSections project={project} comp={comp} node={node} />}

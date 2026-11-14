@@ -9,7 +9,7 @@ test.skip(!process.env.SCREENSHOTS, "set SCREENSHOTS=1 to refresh docs/images");
 test.use({ viewport: { width: 1600, height: 960 } });
 
 test("editor screenshots", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?project=example");
   await expect(page.getByTestId("project-name")).toBeVisible();
   await page.waitForTimeout(500);
 
@@ -56,4 +56,33 @@ test("editor screenshots", async ({ page }) => {
   await page.getByTestId("layer-poster-headline").click();
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(out, "editor-poster.png") });
+});
+
+test("home, settings and light theme screenshots", async ({ page }) => {
+  // A project with a saved thumbnail, so the home screen shows real cards.
+  await page.goto("/");
+  await page.getByTestId("new-video-16:9").click();
+  await page.getByTestId("rail-text").click();
+  await page.getByTestId("add-text-heading").click();
+  await page.getByTestId("go-home").click();
+  await expect(page.getByTestId("project-Untitled video")).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(out, "home.png") });
+
+  await page.getByTestId("home-connections").click();
+  await expect(page.getByTestId("connection-claude")).toBeVisible();
+  await page.screenshot({ path: path.join(out, "settings-connections.png") });
+
+  await page.getByTestId("settings-tab-appearance").click();
+  await page.getByTestId("theme-light").click();
+  await page.getByTestId("accent-blue").click();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("project-Launch kit").getByRole("button").first().click();
+  await page.getByTestId("comp-reel").click();
+  await page.getByTestId("layer-reel-music").click();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: path.join(out, "editor-light.png") });
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("theme-dark").click();
+  await page.getByTestId("accent-violet").click();
 });

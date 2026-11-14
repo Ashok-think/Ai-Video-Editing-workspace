@@ -5,9 +5,22 @@
  * project with an offline demo assistant, used for UI development and
  * end-to-end tests. Both apply edits with the same @layerstage/core patch engine.
  */
-import { TICKS_PER_SECOND, applyPatch, parseProject, type Asset, type Patch, type PatchOp, type PatchResult, type Project } from "@layerstage/core";
+import { TICKS_PER_SECOND, applyPatch, creditsFor, parseProject, ticksToSeconds, type Asset, type HistoryEntry, type Patch, type PatchOp, type PatchResult, type Project } from "@layerstage/core";
+import { newProject, slugify } from "@layerstage/edits";
 import type { AgentId, AgentInfo, TurnRequest } from "@layerstage/agents/types";
-import { assetUrl, type AgentEventEnvelope, type ExportOutcome, type ExportProgress, type ExportRequest, type ImportOutcome } from "../../shared/api.ts";
+import {
+  assetUrl,
+  type AgentEventEnvelope,
+  type ConnectionInfo,
+  type CreditsSummary,
+  type ExportOutcome,
+  type ExportProgress,
+  type ExportRequest,
+  type ImportOutcome,
+  type MenuCommand,
+  type NewProjectRequest,
+  type RecentProject,
+} from "../../shared/api.ts";
 import { runDemoTurn } from "./demo-agent.ts";
 
 export interface Backend {
@@ -27,6 +40,14 @@ export interface Backend {
   onExternalChange(listener: (project: Project) => void): () => void;
   onExportProgress(listener: (progress: ExportProgress) => void): () => void;
   onAgentEvent(listener: (event: AgentEventEnvelope) => void): () => void;
+  listRecent(): Promise<RecentProject[]>;
+  openRecent(dir: string): Promise<{ project: Project; dir: string }>;
+  createProject(request: NewProjectRequest): Promise<{ project: Project; dir: string }>;
+  removeRecent(dir: string): Promise<void>;
+  saveThumbnail(dataUrl: string): Promise<void>;
+  connectionInfo(): Promise<ConnectionInfo>;
+  credits(compositionId: string): Promise<CreditsSummary>;
+  onMenuCommand(listener: (command: MenuCommand) => void): () => void;
 }
 
 export function desktopBackend(): Backend | undefined {
@@ -52,6 +73,14 @@ export function desktopBackend(): Backend | undefined {
     onExternalChange: (listener) => bridge.onExternalChange(listener),
     onExportProgress: (listener) => bridge.onExportProgress(listener),
     onAgentEvent: (listener) => bridge.onAgentEvent(listener),
+    listRecent: () => bridge.listRecent(),
+    openRecent: (dir) => bridge.openRecent(dir),
+    createProject: (request) => bridge.createProject(request),
+    removeRecent: (dir) => bridge.removeRecent(dir),
+    saveThumbnail: (dataUrl) => bridge.saveThumbnail(dataUrl),
+    connectionInfo: () => bridge.connectionInfo(),
+    credits: (compositionId) => bridge.credits(compositionId),
+    onMenuCommand: (listener) => bridge.onMenuCommand(listener),
   };
 }
 
@@ -113,8 +142,40 @@ async function sha256(buffer: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Name of the example in the browser preview's in-memory project list. */
+export const WEB_EXAMPLE_DIR = "examples/launch-kit (in memory)";
+
+interface MemoryProject {
+  project: Project;
+  history: HistoryEntry[];
+  thumbnail?: string;
+  opened_at: string;
+}
+
+const bytesOf = (p: Project) => JSON.stringify(p).length + Object.values(p.assets).reduce((n, a) => n + a.bytes, 0);
+
+function describe(dir: string, m: MemoryProject, example: boolean): RecentProject {
+  const kinds = new Set(m.project.compositions.map((c) => c.kind));
+  const longest = Math.max(0, ...m.project.compositions.map((c) => (c.kind === "video" ? c.duration : 0)));
+  return {
+    dir,
+    name: m.project.name,
+    kind: kinds.size > 1 ? "mixed" : m.project.compositions[0]!.kind,
+    compositions: m.project.compositions.length,
+    ...(longest ? { duration_seconds: Math.round(ticksToSeconds(longest) * 10) / 10 } : {}),
+    bytes: bytesOf(m.project),
+    opened_at: m.opened_at,
+    ...(m.thumbnail ? { thumbnail: m.thumbnail } : {}),
+    ...(example ? { example } : {}),
+  };
+}
+
 export function webBackend(): Backend {
+  /** Projects of this browser session; nothing is written to disk. */
+  const memory = new Map<string, MemoryProject>();
+  let activeDir = WEB_EXAMPLE_DIR;
   let project: Project | undefined;
+  let pristineExample: Project | undefined;
   const listeners = new Set<(p: Project) => void>();
   const agentListeners = new Set<(e: AgentEventEnvelope) => void>();
   /** Files imported in this browser session, served from blob URLs. */
@@ -122,14 +183,42 @@ export function webBackend(): Backend {
 
   const notify = (p: Project) => listeners.forEach((l) => l(p));
 
+  const loadExample = async () => {
+    if (!pristineExample) pristineExample = parseProject(await (await fetch("./project.json")).json());
+    return structuredClone(pristineExample);
+  };
+  const activate = (dir: string, entry: MemoryProject) => {
+    entry.opened_at = new Date().toISOString();
+    memory.set(dir, entry);
+    activeDir = dir;
+    project = entry.project;
+    return { project: entry.project, dir };
+  };
+  /** Applies a patch to the open project and records who made it, like the desktop app's history.jsonl. */
+  const commit = (patch: Patch, fallbackActor: string): PatchResult => {
+    if (!project) throw new Error("No project loaded");
+    const result = applyPatch(project, patch);
+    if (result.ok) {
+      project = result.project;
+      const entry = memory.get(activeDir);
+      if (entry) {
+        entry.project = result.project;
+        entry.history.push({
+          revision: result.revision,
+          actor: patch.actor ?? fallbackActor,
+          at: new Date().toISOString(),
+          nodes: [...result.diff.nodes.added, ...result.diff.nodes.changed],
+          compositions: result.diff.affected_compositions,
+        });
+      }
+    }
+    return result;
+  };
+
   const hooks: WebTestHooks = {
     externalPatch(patch) {
-      if (!project) throw new Error("No project loaded");
-      const result = applyPatch(project, patch);
-      if (result.ok) {
-        project = result.project;
-        notify(result.project);
-      }
+      const result = commit({ ...patch, actor: patch.actor ?? "mcp:external" }, "mcp:external");
+      if (result.ok) notify(result.project);
       return result;
     },
     current: () => project,
@@ -138,27 +227,75 @@ export function webBackend(): Backend {
 
   const applyOps = async (ops: PatchOp[], message: string): Promise<PatchResult> => {
     if (!project) throw new Error("No project loaded");
-    const result = applyPatch(project, { base_revision: project.revision, ops, message, actor: "demo-assistant" });
-    if (result.ok) {
-      project = result.project;
-      notify(result.project);
-    }
+    const result = commit({ base_revision: project.revision, ops, message, actor: "demo-assistant" }, "demo-assistant");
+    if (result.ok) notify(result.project);
     return result;
   };
 
   return {
     kind: "web",
     async open() {
-      const response = await fetch("./project.json");
-      project = parseProject(await response.json());
-      return { project, dir: "examples/launch-kit (in memory)" };
+      const existing = memory.get(WEB_EXAMPLE_DIR);
+      return activate(WEB_EXAMPLE_DIR, existing ?? { project: await loadExample(), history: [], opened_at: "" });
     },
     async apply(patch) {
-      if (!project) throw new Error("No project loaded");
-      const result = applyPatch(project, patch);
-      if (result.ok) project = result.project;
-      return result;
+      // Edits from the editor UI are a person's edits; only the test hook and the demo assistant act as agents.
+      return commit({ ...patch, actor: "desktop-editor" }, "desktop-editor");
     },
+    async listRecent() {
+      const list = [...memory.entries()].sort((a, b) => b[1].opened_at.localeCompare(a[1].opened_at)).map(([dir, m]) => describe(dir, m, dir === WEB_EXAMPLE_DIR));
+      if (!memory.has(WEB_EXAMPLE_DIR)) list.push(describe(WEB_EXAMPLE_DIR, { project: await loadExample(), history: [], opened_at: "" }, true));
+      return list;
+    },
+    async openRecent(dir) {
+      const entry = memory.get(dir);
+      if (entry) return activate(dir, entry);
+      if (dir === WEB_EXAMPLE_DIR) return this.open();
+      throw new Error("That project is no longer open in this browser tab");
+    },
+    async createProject(request) {
+      const example = await loadExample();
+      const font = (id: string): [string, Asset] => [id, example.assets[id]!];
+      const name = request.name?.trim() || (request.kind === "video" ? "Untitled video" : "Untitled poster");
+      let dir = `memory/${slugify(name)}`;
+      for (let i = 2; memory.has(dir); i++) dir = `memory/${slugify(name)}-${i}`;
+      const created = newProject({ kind: request.kind, format: request.format, name, fonts: { heading: font("font-anton"), body: font("font-inter") } });
+      return activate(dir, { project: created, history: [], opened_at: "" });
+    },
+    async removeRecent(dir) {
+      if (dir !== activeDir) memory.delete(dir);
+    },
+    async saveThumbnail(dataUrl) {
+      const entry = memory.get(activeDir);
+      if (entry && dataUrl.startsWith("data:image/png;base64,")) entry.thumbnail = dataUrl;
+    },
+    async connectionInfo(): Promise<ConnectionInfo> {
+      const desktopOnly = { label: "Runs in the LayerStage desktop app", ok: false, fix: "Install LayerStage for Windows, macOS or Linux" };
+      const agent = (id: AgentId, name: string, install_url: string, program: string) => ({
+        id,
+        name,
+        available: false,
+        detail: "Desktop app only",
+        install_url,
+        setup: [`Install ${name} and run \`${program}\` once in a terminal to sign in.`, "Open the project in the LayerStage desktop app and choose it in the chat panel."],
+        checks: [desktopOnly],
+      });
+      return {
+        agents: [
+          agent("claude", "Claude Code", "https://claude.com/download", "claude"),
+          agent("codex", "Codex", "https://developers.openai.com/codex/cli", "codex"),
+          agent("gemini", "Gemini CLI", "https://github.com/google-gemini/gemini-cli", "gemini"),
+          agent("copilot", "GitHub Copilot CLI", "https://github.com/features/copilot/cli", "copilot"),
+        ],
+        platform: "web",
+      };
+    },
+    async credits(compositionId): Promise<CreditsSummary> {
+      if (!project) throw new Error("No project loaded");
+      const c = creditsFor(project, compositionId, memory.get(activeDir)?.history ?? []);
+      return { ai_involved: c.ai_involved, agents: c.agents, ai_created: c.ai_created.length, ai_edited: c.ai_edited.length, text: c.text };
+    },
+    onMenuCommand: () => () => undefined,
     async reload() {
       if (!project) throw new Error("No project loaded");
       return project;
@@ -205,7 +342,8 @@ export function webBackend(): Backend {
               : kind === "font"
                 ? { kind, ...common, mime: ext === "otf" ? "font/otf" : "font/ttf", family: base.replace(/[-_]+/g, " ") }
                 : { kind, ...common, mime: file.type || (kind === "video" ? "video/mp4" : "audio/mpeg"), ...(await mediaInfo(url, kind)) };
-          const r = await applyOps([{ op: "add_asset", asset_id: id, asset }], `Import ${file.name}`);
+          const r = commit({ base_revision: project.revision, ops: [{ op: "add_asset", asset_id: id, asset }], message: `Import ${file.name}`, actor: "import" }, "import");
+          if (r.ok) notify(r.project);
           if (r.ok) imported.push(id);
           else errors.push(`${file.name}: ${r.issues[0]?.message ?? r.reason}`);
         } catch (error) {

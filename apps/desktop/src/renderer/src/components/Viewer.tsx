@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { Film, Image as ImageIcon, Maximize, Pause, Play, Repeat, SkipBack, SkipForward, StepBack, StepForward, Grid3x3 } from "lucide-react";
+import { Film, Image as ImageIcon, Maximize, Minimize2, Pause, Play, Repeat, SkipBack, SkipForward, StepBack, StepForward, Grid3x3 } from "lucide-react";
+import { exitFullscreen, toggleFullscreen, useFullscreen } from "../fullscreen.ts";
+import { MOD } from "../shortcuts.ts";
 import {
   TICKS_PER_SECOND,
   evaluateComposition,
@@ -79,9 +81,15 @@ export function Viewer() {
   const comp = useComposition();
   const compositionId = useEditor((s) => s.compositionId);
   const selectComposition = useEditor((s) => s.selectComposition);
+  const fullscreen = useFullscreen();
   if (!project || !comp) return <div className="viewer" />;
   return (
-    <div className="viewer" data-testid="viewer">
+    <div className="viewer" data-testid="viewer" data-fullscreen-target="preview">
+      {fullscreen === "preview" && (
+        <button className="fs-exit in-preview" data-testid="exit-preview-fullscreen" onClick={() => void exitFullscreen()} title="Exit full screen (Esc)">
+          <Minimize2 size={15} /> Exit full screen <kbd>Esc</kbd>
+        </button>
+      )}
       <div className="comp-tabs" role="tablist">
         {project.compositions.map((c) => (
           <button key={c.composition_id} role="tab" aria-selected={c.composition_id === compositionId} data-testid={`comp-${c.composition_id}`} className={`comp-tab${c.composition_id === compositionId ? " on" : ""}`} onClick={() => selectComposition(c.composition_id)}>
@@ -210,6 +218,10 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
   const selectedNode = anyNode && isVisualNode(anyNode) ? anyNode : undefined;
   const selectedItem = list?.items.find((i) => i.node_id === selectedNodeId);
   const hoverItem = hoverId && hoverId !== selectedNodeId ? list?.items.find((i) => i.node_id === hoverId) : undefined;
+  // Layers that reach past the stage edge: outlined, so they can be found and dragged back.
+  const offStage = (list?.items ?? []).filter((i) => i.node_id !== selectedNodeId && (i.x < 0 || i.y < 0 || i.x + i.width > comp.stage.width || i.y + i.height > comp.stage.height));
+  // Selected (for example in the timeline) but not drawn right now.
+  const notShown = Boolean(anyNode && isVisualNode(anyNode) && !selectedItem && !gesture);
   const animated = new Set(selectedNode?.animations?.map((a) => a.property) ?? []);
 
   const toStage = (e: { clientX: number; clientY: number }) => {
@@ -334,24 +346,31 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
   const handleSize = 9 / scale;
 
   return (
-    <div className={`stage-wrap${dropping ? " dropping" : ""}`} ref={wrapRef} data-testid="stage" onDragOver={(e) => {
-      if (e.dataTransfer.types.includes("application/x-layerstage-asset")) {
-        e.preventDefault();
-        setDropping(true);
-      }
-    }} onDragLeave={() => setDropping(false)} onDrop={onDrop}>
+    <div
+      className={`stage-wrap${dropping ? " dropping" : ""}`}
+      ref={wrapRef}
+      data-testid="stage"
+      // Pointer handling covers the area around the stage too, so a layer that hangs over the edge can still be grabbed there.
+      onPointerDown={beginMove}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerLeave={() => !gesture && setHoverId(undefined)}
+      onDoubleClick={onDoubleClick}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("application/x-layerstage-asset")) {
+          e.preventDefault();
+          setDropping(true);
+        }
+      }}
+      onDragLeave={() => setDropping(false)}
+      onDrop={onDrop}
+    >
       <div className="stage" style={{ width, height }}>
-        <canvas
-          ref={canvasRef}
-          data-testid="stage-canvas"
-          style={{ width, height }}
-          onPointerDown={beginMove}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onPointerLeave={() => !gesture && setHoverId(undefined)}
-          onDoubleClick={onDoubleClick}
-        />
-        <svg className="overlay" viewBox={`0 0 ${comp.stage.width} ${comp.stage.height}`} style={{ width, height }}>
+        <canvas ref={canvasRef} data-testid="stage-canvas" style={{ width, height }} />
+        <svg className="overlay" viewBox={`0 0 ${comp.stage.width} ${comp.stage.height}`} style={{ width, height, overflow: "visible" }}>
+          {offStage.map((item) => (
+            <polygon key={item.node_id} className="offstage-outline" points={poly(item)} style={{ strokeWidth: 1 / scale }} />
+          ))}
           {safeArea && (
             <g className="safe-area" style={{ strokeWidth: 1 / scale }}>
               <rect x={comp.stage.width * 0.05} y={comp.stage.height * 0.05} width={comp.stage.width * 0.9} height={comp.stage.height * 0.9} />
@@ -399,6 +418,22 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
         )}
         {editingTextId && <InlineTextEditor project={project} comp={comp} nodeId={editingTextId} scale={scale} onDone={() => setEditingText(undefined)} />}
         {selectedNode && (animated.has("x") || animated.has("y")) && gesture?.kind === "move" && <div className="stage-hint">This layer's position is animated: moving it changes the base position only.</div>}
+        {notShown && anyNode && (
+          <div className="stage-hint action" data-testid="not-shown-hint">
+            {anyNode.hidden ? "This layer is hidden." : "Not on screen at the playhead."}
+            {!anyNode.hidden && comp.kind === "video" && (
+              <button className="btn small" data-testid="go-to-clip" onPointerDown={(e) => e.stopPropagation()} onClick={() => setTick((anyNode.timing?.start ?? 0) + Math.min(ticksPerFrame(comp.fps) * 3, (anyNode.timing?.duration ?? comp.duration) - 1))}>
+                Go to clip
+              </button>
+            )}
+          </div>
+        )}
+        {comp.nodes.length === 0 && !dropping && (
+          <div className="stage-empty" data-testid="stage-empty">
+            <strong>Empty {comp.kind === "video" ? "video" : "poster"}</strong>
+            <span>Import media on the left, add text or shapes, or ask the agent to make something.</span>
+          </div>
+        )}
       </div>
       <div className="stage-meta">
         {comp.stage.width} × {comp.stage.height} · {Math.round(scale * 100)}%
@@ -463,6 +498,18 @@ function InlineTextEditor({ project, comp, nodeId, scale, onDone }: { project: P
   );
 }
 
+/** Labelled, so it is easy to find: full screen preview, or back out of it. */
+function FullscreenButton() {
+  const mode = useFullscreen();
+  const on = mode === "preview";
+  return (
+    <button className={`text-tool${on ? " on" : ""}`} data-testid="preview-fullscreen" title={on ? "Exit full screen (Esc)" : `Full screen preview (${MOD}+Shift+F)`} onClick={() => void toggleFullscreen("preview")}>
+      {on ? <Minimize2 size={14} /> : <Maximize size={14} />}
+      {on ? "Exit" : "Full screen"}
+    </button>
+  );
+}
+
 function Transport({ comp }: { comp: Composition }) {
   const tick = useEditor((s) => s.tick);
   const playing = useEditor((s) => s.playing);
@@ -479,6 +526,7 @@ function Transport({ comp }: { comp: Composition }) {
         <div className="transport-mid" />
         <div className="transport-right">
           <IconButton icon={<Grid3x3 size={15} />} label="Safe area guides" active={safeArea} onClick={() => setSafeArea(!safeArea)} />
+          <FullscreenButton />
         </div>
       </div>
     );
@@ -502,7 +550,7 @@ function Transport({ comp }: { comp: Composition }) {
         </span>
         <IconButton icon={<Repeat size={15} />} label="Loop playback" active={loop} onClick={() => setLoop(!loop)} />
         <IconButton icon={<Grid3x3 size={15} />} label="Safe area guides" active={safeArea} onClick={() => setSafeArea(!safeArea)} />
-        <IconButton icon={<Maximize size={15} />} label="Fullscreen preview" onClick={() => document.querySelector(".stage-wrap")?.requestFullscreen?.()} />
+        <FullscreenButton />
       </div>
     </div>
   );
