@@ -16,7 +16,7 @@
 | Chat that drives the person's own agent over ACP, through the official Claude and Codex adapters | Same protocol and adapters (Apache-2.0), with the LayerStage MCP server attached ([AGENTS.md](AGENTS.md)) |
 | "Worked 3 m 06 s · 11 steps" activity summary | Collapsible steps per turn, with live tool status |
 | `@` to point the agent at a file | `@` mentions for layers, compositions and assets |
-| Track heights 56 px visual and 44 px audio, plus a toolbar, ruler and markers | Rows of 40 px, a 26 px ruler, and a 38 px toolbar; denser because graphics layers have no waveform |
+| Track heights 56 px visual and 44 px audio, plus a toolbar, ruler and markers | Rows of 40 px for every track, audio included (with a waveform drawn inside the clip), a 26 px ruler, and a 38 px toolbar. Audio tracks are grouped under the picture tracks |
 | Strict project format with undo from edits | Strict schema and inverse patches |
 
 ## What LayerStage deliberately does not copy

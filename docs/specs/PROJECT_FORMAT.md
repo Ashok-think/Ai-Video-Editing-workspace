@@ -20,7 +20,7 @@ Source of truth: `packages/core/src/schema.ts` (Zod) and `packages/core/src/vali
 | `project_id` | id | lowercase, `[a-z][a-z0-9_-]{0,63}` |
 | `name` | string | |
 | `revision` | integer ≥ 0 | +1 on every accepted patch; used for optimistic concurrency |
-| `assets` | map id → Asset | `kind` image, font or audio; `path` must be `assets/<file>`; `sha256`, `bytes`; images need `width`/`height`; fonts need `family`; optional `license` |
+| `assets` | map id → Asset | `kind` image, font, video or audio; `path` must be `assets/<file>`; `sha256`, `bytes`; images and videos need `width`/`height`; videos and audio need `duration` (ticks); videos may record `has_audio`; fonts need `family`; optional `license` |
 | `tokens` | map dotted name → Token | `{type:"color", value:"#rrggbb[aa]"}`, `{type:"font", asset_id}`, `{type:"number", value}` |
 | `variables` | map dotted name → Variable | `{type:"text", value, description?}`: shared copy |
 | `compositions` | Composition[] (1 to 100) | |
@@ -48,13 +48,29 @@ Each composition has its own size, and video compositions their own frame rate a
 
 ## Nodes
 
-Common fields: `node_id`, `name`, `type`, `transform {x, y, width, height, rotation (degrees), opacity 0..1}`, `provenance {source: authored|agent|imported|ai_reconstructed, actor?, tool?, model?, confidence?}`, optional `hidden`, `locked`, `component_id`. Video compositions only: optional `timing {start, duration}` (ticks; absent means the whole composition) and `animations[]`.
+Fields of every node: `node_id`, `name`, `type`, `provenance {source: authored|agent|imported|ai_reconstructed, actor?, tool?, model?, confidence?}`, optional `hidden` (for audio: muted), `locked`, `component_id`. Video compositions only: optional `timing {start, duration}` (ticks; absent means the whole composition).
+
+Nodes drawn on the stage (every type except `audio`) also have `transform {x, y, width, height, rotation (degrees), opacity 0..1}` and, in video compositions, optional `animations[]`.
 
 | Type | Fields |
 |---|---|
 | `text` | `text` (`{literal}` or `{variable}`), `style {font, size, color, align, vertical_align, line_height, letter_spacing}`; `font` is a font token or a font asset (never a system font) |
 | `image` | `asset_id`, `fit` contain, cover or fill |
 | `rect` | `fill`, `radius`, optional `stroke {paint, width}` |
+| `video` | `asset_id` (a video asset), `source_start` (ticks into the file), `volume` 0..2 (linear gain), `fit` contain, cover or fill |
+| `audio` | `asset_id` (an audio asset), `source_start`, `volume` 0..2, `role` music, sfx or voice, `fade_in` and `fade_out` (ticks). No transform and no animations |
+
+Video and audio nodes belong in video compositions only. At composition time `t`, a clip plays its file at `source_start + (t - timing.start)`. Trimming the start of a clip moves `source_start` by the same amount, so the rest of the clip is unchanged. Splitting a clip gives the second part `source_start + first length`; for audio the fade in stays on the first part and the fade out moves to the second. A clip that runs past the end of its file holds the last video frame and is silent.
+
+```jsonc
+{ "node_id": "reel-music", "name": "Music bed", "type": "audio",
+  "timing": { "start": 0, "duration": 5644800000 },
+  "asset_id": "music-bed", "source_start": 0, "volume": 0.7,
+  "role": "music", "fade_in": 352800000, "fade_out": 1058400000,
+  "provenance": { "source": "authored" } }
+```
+
+**Sound.** `audioClips(project, compositionId)` in `@layerstage/core` lists every audible clip (audio nodes, plus video nodes whose file has sound) with placement, trim, gain and linear fades. The exporter mixes from this list with FFmpeg (AAC in MP4, Opus in WebM, 48 kHz stereo, summed without normalisation) and the editor plays from the same list with WebAudio, so both apply the same gain rules. Hidden or zero-volume clips are skipped; a composition with no audible clip exports without an audio track.
 
 There is **no code node** in v1 (C5). HTML, JavaScript, React or Remotion code cannot be stored in a project. When importers arrive, unsupported code will be kept as an opaque, flattened asset with a loss report, never executed by the editor.
 
@@ -72,7 +88,7 @@ All times are integers in ticks: 705,600,000 per second. This divides every comm
 - The UI shows seconds and timecode but snaps edits to frames.
 - Determinism is checked on decoded frame hashes (`ffmpeg -f framemd5`), not MP4 bytes.
 
-Variable frame rate input and audio are out of scope for v1. When audio arrives, sample positions will be stored in ticks via `sampleToTicks`.
+Media times (`duration`, `source_start`, fades) are ticks too. Imported video is resampled to the composition frame rate when decoded, so variable frame rate files play, but their original frame timing is not kept.
 
 ## Editability (C2)
 
@@ -84,8 +100,10 @@ Editability is computed (`computeEditability`), never stored, and reported on se
 | text recognised by OCR (`provenance.source = ai_reconstructed`) | ai_reconstructed | ai_reconstructed | text native; font, size, colour ai_reconstructed |
 | raster image | native | **flattened** | asset_id, fit native; pixels flattened |
 | AI-extracted layer | ai_reconstructed | ai_reconstructed | pixels ai_reconstructed |
+| video clip | native | **flattened** | timing, trim, transform, volume native; footage flattened |
+| audio clip | native | **flattened** | timing, trim, volume, fades native; the recorded sound flattened |
 
-A future imported MP4 clip will be `container: native` (trim, move, crop) and `inner_content: flattened` (its burned-in title text cannot be selected). The UI shows both badges on every layer, so a single badge never implies that baked-in text is editable.
+A video clip is `container: native` (trim, move, resize) and `inner_content: flattened`: burned-in title text in the footage cannot be selected. The UI shows both badges on every layer, so a single badge never implies that baked-in content is editable.
 
 ## Patches
 
@@ -98,8 +116,8 @@ Guarantees:
 1. A stale `base_revision` returns `reason: "conflict"` and changes nothing.
 2. Every op applies to a copy; if any op fails or the result is invalid, nothing changes (`op_failed`, `invalid_result`, `invalid_patch`), with machine-readable issue codes and JSON paths.
 3. Success returns `revision`, `inverse` (a patch that restores the previous content exactly) and `diff {nodes {added, removed, changed}, variables, tokens, assets, compositions, affected_compositions}`.
-4. Properties that do not apply to the node type are rejected (`property_not_applicable`).
+4. Properties that do not apply to the node type are rejected (`property_not_applicable`), for example a `transform` or `set_animations` on an audio node.
 
 ## Validation rules beyond the schema
 
-Unique composition ids; project-unique node ids; references to tokens, variables and assets exist and have the right type; font assets have a family; image assets have dimensions; still compositions have no timing or animation; timing within the composition; keyframes strictly increasing and within the node; opacity keys 0..1; scale keys > 0; supported frame rate; frame-aligned duration; one `component_id` per node type.
+Unique composition ids; project-unique node ids; references to tokens, variables and assets exist and have the right type; font assets have a family; image assets have dimensions; still compositions have no timing or animation; timing within the composition; keyframes strictly increasing and within the node; opacity keys 0..1; scale keys > 0; supported frame rate; frame-aligned duration; one `component_id` per node type. Media: video assets need width, height and duration and audio assets a duration (`video_size_missing`, `media_duration_missing`); video and audio nodes only in video compositions (`media_in_image`); the asset kind matches the node type (`asset_kind_mismatch`); `source_start` is inside the file (`source_out_of_range`); audio fade in plus fade out fit the clip (`fades_too_long`).
