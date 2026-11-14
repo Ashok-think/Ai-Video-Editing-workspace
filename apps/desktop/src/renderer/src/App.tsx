@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
-import { findNode } from "@layerstage/core";
+import { findNode, isVisualNode } from "@layerstage/core";
 import { prepareAssets } from "./assets.ts";
 import { AgentPanel } from "./components/AgentPanel.tsx";
 import { Splitter } from "./components/common.tsx";
@@ -102,7 +102,7 @@ export function App() {
         s.setEditingText(s.selectedNodeId);
       } else if (e.key.startsWith("Arrow") && s.selectedNodeId && s.project) {
         const node = findNode(s.project, s.selectedNodeId)?.node;
-        if (!node || node.locked) return;
+        if (!node || node.locked || !isVisualNode(node)) return;
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
         const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;

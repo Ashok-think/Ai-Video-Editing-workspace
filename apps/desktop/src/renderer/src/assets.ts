@@ -1,11 +1,12 @@
 /**
- * Loads project fonts and images into the page. Fonts are registered under
+ * Loads project fonts and images into the page (video and audio: media.ts). Fonts are registered under
  * the same deterministic alias scheme as the exporter, so the preview uses the
  * project's own font files, never system fonts.
  */
 import type { Project } from "@layerstage/core";
 import { fontAlias, type PaintResources } from "@layerstage/render";
 import type { Backend } from "./backend.ts";
+import { registerMediaUrl, videoFrame } from "./media.ts";
 
 const images = new Map<string, HTMLImageElement>();
 const fonts = new Map<string, string>();
@@ -36,6 +37,11 @@ export async function prepareAssets(project: Project, backend: Backend): Promise
     if (images.has(k) || fonts.has(k)) continue;
     const url = backend.assetUrl(project, assetId);
     if (!url) continue;
+    // Video and audio stream on demand (see media.ts); only their address is recorded here.
+    if (asset.kind === "video" || asset.kind === "audio") {
+      registerMediaUrl(assetId, asset.sha256, url);
+      continue;
+    }
     let job = pending.get(k);
     if (!job) {
       if (asset.kind === "font") {
@@ -59,12 +65,18 @@ export async function prepareAssets(project: Project, backend: Backend): Promise
   return failures;
 }
 
-export function paintResources(project: Project): PaintResources {
+/**
+ * Paint resources for the preview. Pass `video` from the main viewer so video
+ * layers are seeked or played to the right frame; thumbnails reuse whatever
+ * frame the viewer last showed.
+ */
+export function paintResources(project: Project, video?: { playing: boolean }): PaintResources {
   return {
     image: (assetId) => {
       const asset = project.assets[assetId];
       return asset ? images.get(key(assetId, asset.sha256)) : undefined;
     },
+    videoFrame: (assetId, sourceTicks, nodeId) => videoFrame(project, nodeId, assetId, sourceTicks, video),
     fontFamily: (assetId) => {
       const asset = project.assets[assetId];
       return (asset && fonts.get(key(assetId, asset.sha256))) ?? fontAlias(assetId);

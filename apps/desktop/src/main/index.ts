@@ -1,6 +1,7 @@
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type IpcMainInvokeEvent } from "electron";
 import type { AgentId, TurnRequest } from "@layerstage/agents/types";
+import { AUDIO_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_EXTENSIONS, VIDEO_EXTENSIONS } from "@layerstage/engine";
 import { ASSET_SCHEME, IPC, type ExportRequest } from "../shared/api.ts";
 import { AgentService } from "./agent-service.ts";
 import { ProjectService } from "./project-service.ts";
@@ -67,9 +68,15 @@ function registerIpc() {
   });
   handle(IPC.importAssets, async () => {
     const result = await dialog.showOpenDialog(mainWindow!, {
-      title: "Import images and fonts",
+      title: "Import media",
       properties: ["openFile", "multiSelections"],
-      filters: [{ name: "Images and fonts", extensions: ["png", "jpg", "jpeg", "webp", "ttf", "otf"] }],
+      filters: [
+        { name: "Media and fonts", extensions: IMPORT_EXTENSIONS.map((e) => e.slice(1)) },
+        { name: "Video", extensions: VIDEO_EXTENSIONS.map((e) => e.slice(1)) },
+        { name: "Audio", extensions: AUDIO_EXTENSIONS.map((e) => e.slice(1)) },
+        { name: "Images", extensions: IMAGE_EXTENSIONS.map((e) => e.slice(1)) },
+        { name: "Fonts", extensions: FONT_EXTENSIONS.map((e) => e.slice(1)) },
+      ],
     });
     return result.canceled ? { imported: [], errors: [] } : service.importFiles(result.filePaths);
   });

@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from "react";
-import { Clapperboard, Film, Image as ImageIcon, Palette, Plus, Search, Shapes, Square, Type, Upload, Minus, RectangleHorizontal, Trash2, Copy } from "lucide-react";
-import { usageOf, type Composition, type Project } from "@layerstage/core";
-import { addComposition, addImage, addShape, addText, FORMAT_PRESETS, type ShapePreset, type TextPreset } from "@layerstage/edits";
+import { Clapperboard, Film, Image as ImageIcon, Music, Palette, Plus, Search, Shapes, Square, Type, Upload, Minus, RectangleHorizontal, Trash2, Copy } from "lucide-react";
+import { TICKS_PER_SECOND, usageOf, type AssetKind, type Composition, type Project } from "@layerstage/core";
+import { addAudio, addComposition, addImage, addShape, addText, addVideo, FORMAT_PRESETS, type ShapePreset, type TextPreset } from "@layerstage/edits";
+import { WEB_IMPORT_ACCEPT } from "../backend.ts";
 import { useComposition, useEditor, type LeftTab } from "../store.ts";
 import { CommitTextArea, ColorInput } from "../ui.tsx";
 import { MenuButton, Thumbnail } from "./common.tsx";
@@ -86,7 +87,7 @@ function MediaPanel() {
   const externalChange = useEditor((s) => s.externalChange);
   const add = useAdd();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "image" | "font">("all");
+  const [filter, setFilter] = useState<"all" | AssetKind>("all");
   const fileRef = useRef<HTMLInputElement>(null);
   if (!project || !backend) return null;
 
@@ -113,7 +114,7 @@ function MediaPanel() {
           ref={fileRef}
           type="file"
           multiple
-          accept=".png,.jpg,.jpeg,.webp,.ttf,.otf"
+          accept={WEB_IMPORT_ACCEPT}
           hidden
           data-testid="import-input"
           onChange={async (e) => {
@@ -128,19 +129,21 @@ function MediaPanel() {
         <input placeholder="Search media" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.stopPropagation()} />
       </div>
       <div className="chips">
-        {(["all", "image", "font"] as const).map((f) => (
-          <button key={f} className={`chip${filter === f ? " on" : ""}`} onClick={() => setFilter(f)}>
-            {f === "all" ? "All" : f === "image" ? "Images" : "Fonts"}
+        {(["all", "video", "audio", "image", "font"] as const).map((f) => (
+          <button key={f} className={`chip${filter === f ? " on" : ""}`} data-testid={`media-filter-${f}`} onClick={() => setFilter(f)}>
+            {{ all: "All", video: "Video", audio: "Audio", image: "Images", font: "Fonts" }[f]}
           </button>
         ))}
       </div>
       <div className="media-grid">
-        {assets.map(([id, asset]) => (
-          <MediaTile key={id} project={project} id={id} onAdd={asset.kind === "image" ? () => void add(`Add ${id}`, (p, c, t) => addImage(p, c, id, t)) : undefined} />
-        ))}
-        {assets.length === 0 && <p className="empty">No media{query ? ` matching “${query}”` : ""}. Import images or fonts to use them in every composition.</p>}
+        {assets.map(([id, asset]) => {
+          const build =
+            asset.kind === "image" ? addImage : asset.kind === "video" ? addVideo : asset.kind === "audio" ? addAudio : undefined;
+          return <MediaTile key={id} project={project} id={id} onAdd={build ? () => void add(`Add ${id}`, (p, c, t) => build(p, c, id, t)) : undefined} />;
+        })}
+        {assets.length === 0 && <p className="empty">No media{query ? ` matching “${query}”` : ""}. Import video, audio, images or fonts to use them in every composition.</p>}
       </div>
-      <p className="panel-foot">Drag an image onto the canvas, or click + to add it to the open composition.</p>
+      <p className="panel-foot">Drag media onto the canvas, or click + to add it at the playhead. Video and audio go on video compositions.</p>
     </div>
   );
 }
@@ -148,13 +151,14 @@ function MediaPanel() {
 function MediaTile({ project, id, onAdd }: { project: Project; id: string; onAdd?: (() => void) | undefined }) {
   const asset = project.assets[id]!;
   const url = useAssetUrl(project, id);
-  const used = project.compositions.filter((c) => c.nodes.some((n) => (n.type === "image" && n.asset_id === id) || (n.type === "text" && "asset_id" in n.style.font && n.style.font.asset_id === id))).length;
+  const used = project.compositions.filter((c) => c.nodes.some((n) => ((n.type === "image" || n.type === "video" || n.type === "audio") && n.asset_id === id) || (n.type === "text" && "asset_id" in n.style.font && n.style.font.asset_id === id))).length;
   const viaToken = Object.entries(project.tokens).some(([, t]) => t.type === "font" && t.asset_id === id);
+  const length = asset.duration !== undefined ? `${(asset.duration / TICKS_PER_SECOND).toFixed(1)}s` : undefined;
   return (
     <div
       className={`media-tile kind-${asset.kind}`}
       data-testid={`media-${id}`}
-      draggable={asset.kind === "image"}
+      draggable={asset.kind !== "font"}
       onDragStart={(e) => {
         e.dataTransfer.setData("application/x-layerstage-asset", id);
         e.dataTransfer.effectAllowed = "copy";
@@ -164,8 +168,13 @@ function MediaTile({ project, id, onAdd }: { project: Project; id: string; onAdd
       <div className="media-thumb">
         {asset.kind === "image" && url && <img src={url} alt="" draggable={false} />}
         {asset.kind === "font" && <span className="font-sample" style={{ fontFamily: `"${paintResources(project).fontFamily!(id)}", sans-serif` }}>Aa</span>}
-        {asset.kind === "audio" && <span className="font-sample">♪</span>}
-        <span className="media-kind">{asset.kind === "image" ? `${asset.width}×${asset.height}` : asset.kind}</span>
+        {asset.kind === "video" && url && <VideoPoster url={url} />}
+        {asset.kind === "audio" && (
+          <span className="audio-glyph">
+            <Music size={22} />
+          </span>
+        )}
+        <span className="media-kind">{asset.kind === "image" ? `${asset.width}×${asset.height}` : asset.kind === "video" ? `${length ?? "video"}${asset.has_audio ? " · sound" : ""}` : asset.kind === "audio" ? (length ?? "audio") : asset.kind}</span>
         {onAdd && (
           <button className="media-add" aria-label={`Add ${id}`} data-testid={`add-${id}`} onClick={onAdd}>
             <Plus size={14} />
@@ -175,6 +184,22 @@ function MediaTile({ project, id, onAdd }: { project: Project; id: string; onAdd
       <div className="media-name">{asset.kind === "font" ? (asset.family ?? id) : id}</div>
       <div className="media-meta">{used ? `used in ${used}` : viaToken ? "brand font" : "unused"}</div>
     </div>
+  );
+}
+
+/** First frame of a video file as a poster; plays silently while hovered. */
+function VideoPoster({ url }: { url: string }) {
+  return (
+    <video
+      src={`${url}${url.includes("#") ? "" : "#t=0.1"}`}
+      muted
+      playsInline
+      loop
+      preload="metadata"
+      draggable={false}
+      onMouseEnter={(e) => void e.currentTarget.play().catch(() => undefined)}
+      onMouseLeave={(e) => e.currentTarget.pause()}
+    />
   );
 }
 

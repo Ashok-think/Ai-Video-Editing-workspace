@@ -5,6 +5,7 @@ import {
   evaluateComposition,
   findNode,
   formatTimecode,
+  isVisualNode,
   resolveFont,
   resolvePaint,
   resolveText,
@@ -18,7 +19,8 @@ import {
 } from "@layerstage/core";
 import { hitTest, itemCorners, paintDisplayList, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "../assets.ts";
-import { addImage } from "@layerstage/edits";
+import { audioPlayhead, onMediaUpdate, playAudio, preloadAudio, settleVideos, stopAudio } from "../media.ts";
+import { addAudio, addImage, addVideo } from "@layerstage/edits";
 import { useComposition, useEditor } from "../store.ts";
 import { IconButton, useSize } from "./common.tsx";
 
@@ -131,6 +133,10 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
     }
   }, [shown, comp.composition_id, tick]);
 
+  // Repaint when a video frame arrives after a seek.
+  const [mediaVersion, setMediaVersion] = useState(0);
+  useEffect(() => onMediaUpdate(() => setMediaVersion((v) => v + 1)), []);
+
   // Paint at device resolution with the same painter the exporter uses.
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -146,35 +152,62 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
     ctx.setTransform(k, 0, 0, k, 0, 0);
     // While editing text in place, hide the canvas copy so the editor shows through.
     const visible = editingTextId ? { ...list, items: list.items.filter((i) => i.node_id !== editingTextId) } : list;
-    paintDisplayList(ctx as unknown as Ctx2D, visible, paintResources(shown));
-  }, [list, shown, assetsVersion, scale, comp.stage.width, comp.stage.height, editingTextId]);
+    paintDisplayList(ctx as unknown as Ctx2D, visible, paintResources(shown, { playing }));
+    settleVideos(
+      new Set(visible.items.filter((i) => i.type === "video").map((i) => i.node_id)),
+      new Set(shown.compositions.flatMap((c) => c.nodes.filter((n) => n.type === "video").map((n) => n.node_id))),
+    );
+  }, [list, shown, assetsVersion, mediaVersion, playing, scale, comp.stage.width, comp.stage.height, editingTextId]);
 
-  // Playback in real time.
+  // Decode the composition's sound ahead of time so play starts at once.
+  useEffect(() => preloadAudio(project, comp.composition_id), [project, comp.composition_id]);
+
+  // Playback in real time. The display clock leads; sound is restarted at the
+  // playhead when it drifts, when someone seeks, on loop and after each edit.
   useEffect(() => {
     if (!playing || comp.kind !== "video") return;
     let raf = 0;
     let last = performance.now();
+    let lastSet = useEditor.getState().tick;
+    let lastResync = 0;
+    playAudio(project, comp.composition_id, lastSet);
     const step = (now: number) => {
       const current = useEditor.getState().tick;
+      const seeked = current !== lastSet;
       let next = current + ((now - last) / 1000) * TICKS_PER_SECOND;
+      let wrapped = false;
       last = now;
       if (next >= comp.duration) {
         if (!useEditor.getState().loop) {
+          stopAudio();
           setTick(comp.duration - 1);
           setPlaying(false);
           return;
         }
         next = 0;
+        wrapped = true;
+      }
+      const clock = audioPlayhead();
+      const drifted = clock !== undefined && Math.abs(clock - next) > 0.08 * TICKS_PER_SECOND && now - lastResync > 500;
+      if (seeked || wrapped || drifted) {
+        playAudio(project, comp.composition_id, Math.floor(next));
+        lastResync = now;
       }
       setTick(Math.floor(next));
+      lastSet = useEditor.getState().tick;
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [playing, comp, setTick, setPlaying, loop]);
+    return () => {
+      cancelAnimationFrame(raf);
+      stopAudio();
+    };
+  }, [playing, project, comp, setTick, setPlaying, loop]);
 
   const locked = new Set(comp.nodes.filter((n) => n.locked).map((n) => n.node_id));
-  const selectedNode = selectedNodeId ? comp.nodes.find((n) => n.node_id === selectedNodeId) : undefined;
+  const anyNode = selectedNodeId ? comp.nodes.find((n) => n.node_id === selectedNodeId) : undefined;
+  // Audio layers are not on the stage: nothing to outline or drag.
+  const selectedNode = anyNode && isVisualNode(anyNode) ? anyNode : undefined;
   const selectedItem = list?.items.find((i) => i.node_id === selectedNodeId);
   const hoverItem = hoverId && hoverId !== selectedNodeId ? list?.items.find((i) => i.node_id === hoverId) : undefined;
   const animated = new Set(selectedNode?.animations?.map((a) => a.property) ?? []);
@@ -191,7 +224,7 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
     select(hit?.node_id);
     if (!hit) return;
     const node = findNode(project, hit.node_id)?.node;
-    if (!node || node.locked) return;
+    if (!node || node.locked || !isVisualNode(node)) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     setGesture({ kind: "move", nodeId: hit.node_id, start: p, orig: node.transform, moved: false });
   };
@@ -285,7 +318,9 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
     e.preventDefault();
     const p = toStage(e);
     try {
-      const { ops, id } = addImage(project, comp, assetId, useEditor.getState().tick, p);
+      const kind = project.assets[assetId]?.kind;
+      const tick = useEditor.getState().tick;
+      const { ops, id } = kind === "video" ? addVideo(project, comp, assetId, tick) : kind === "audio" ? addAudio(project, comp, assetId, tick) : addImage(project, comp, assetId, tick, p);
       void edit(`Add ${assetId}`, ops).then((ok) => ok && select(id));
     } catch (error) {
       useEditor.getState().setNotice({ kind: "error", text: (error as Error).message });
