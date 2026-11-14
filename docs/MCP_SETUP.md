@@ -86,13 +86,27 @@ args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/
 | `project_apply_patch` | Any atomic, revision-checked patch; returns `inverse_patch` for undo |
 | `storyboard_create` | Generate a new editable video from a title, up to 5 points and a call to action, using the brand kit |
 | `composition_create` | Add an empty still or video composition (9:16, 4:5, 1:1 or 16:9) |
-| `captions_add` | Word-by-word captions from a script as timed text clips, in a style, at the top, middle or bottom |
+| `captions_add` | Word-by-word captions as timed text clips, in a style, at the top, middle or bottom. Pass `words` (each with start and end seconds) or a text-to-speech `alignment` (character timing, as ElevenLabs returns it) for exact timing; with only `text` the timing is estimated |
 | `style_apply` | Give text layers a look: bold captions, highlight box, neon, explainer, minimal, retro or news |
 | `motion_apply` | Entrance or exit animation for layers: pop, zoom-punch, slide-up, slide-left, drop, spin-in, bounce, shake, fades |
-| `media_add` | Place a video or audio file that is already in the project on a video composition's timeline (start, length, trim into the file, volume, role). Agents cannot import new files: no tool takes a path |
+| `media_import` | Bring in an image, video or audio file made by another tool, for example a voice-over or an AI video clip: a public `https` link, or the full path of a file in the project, Downloads, Desktop, Movies or Videos, Music, the temp folder or a folder in `LAYERSTAGE_IMPORT_DIRS`. At most 500 MB; the file must decode as real media; links to this computer or the local network are refused. `generator` records what made it |
+| `media_add` | Place a video or audio file that is in the project on a video composition's timeline (start, length, trim into the file, volume, role) |
 | `project_validate` | Validate the project and check asset hashes |
 | `render_preview` | PNG of one frame (≤ 720 px wide) returned to the agent |
 | `export_composition` | Local PNG, MP4 (H.264) or WebM (VP9) into `exports/`. The file's metadata says it was made with LayerStage and which agent helped; `label` ("ai" by default, "always" or "never") controls the visible "Made with AI · LayerStage" label |
+
+`media_import` is the only tool that reads outside the project folder, and only media files from the folders above. No tool writes outside the project.
+
+## Generated media from other MCP servers
+
+LayerStage does not integrate voice or video services. Connect their MCP servers to your agent, and the agent moves the results into the project:
+
+1. The agent calls the generator, for example ElevenLabs text-to-speech or a Higgsfield video model.
+2. It calls `media_import` with the link or saved file it got back.
+3. It places the clip with `media_add`, and for a voice-over passes the word timing to `captions_add`.
+4. Titles and captions stay LayerStage text layers on top, so they remain editable. The generated clip itself is flattened pixels.
+
+Hosted servers that sign in with OAuth (ElevenLabs at `https://api.elevenlabs.io/v1/mcp`, Higgsfield at `https://mcp.higgsfield.ai/mcp`) are added to Claude Code with `claude mcp add --transport http --scope user <name> <url>`, then `/mcp` to sign in; or to Codex with `codex mcp add <name> --url <url>` and `codex mcp login <name>`. Inside the desktop app, **Settings → MCP servers** shows these steps and also starts servers that take an API key for every agent in the chat.
 
 Every change made through these tools is recorded in the project's `history.jsonl` under `mcp:<your client's name>`, taken from the MCP connection. See [AGENTS.md](AGENTS.md#ai-disclosure).
 

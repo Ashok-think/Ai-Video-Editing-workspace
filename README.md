@@ -4,7 +4,7 @@ A local-first desktop app for Windows, macOS and Linux where an AI agent and a p
 
 > **Name status:** "LayerStage" is the working product name. It has passed only a registry screen (no US word mark found; `.com` is taken by someone else) and is **not trademark-cleared**. See `docs/research/editable-media/BRAND_NAME_SCREENING.md`.
 
-**Download a preview build:** open the repository's Actions tab, choose the latest *Desktop installers* run, and download your platform under Artifacts. The builds are unsigned; [docs/PLATFORMS.md](docs/PLATFORMS.md) explains how to open them.
+**Download a preview build:** published versions are at <https://github.com/Ashok-think/layerstage-releases/releases/latest> once the release setup in [docs/RELEASING.md](docs/RELEASING.md) is done, and installed copies update themselves from there. Builds of other commits: Actions → *Desktop installers* → **Run workflow**, then download your platform under Artifacts. The builds are unsigned; [docs/PLATFORMS.md](docs/PLATFORMS.md) explains how to open them.
 
 This repository is the **thin proof of concept** defined in section 5 of the independent audit ([docs/research/INDEPENDENT_AUDIT.md](docs/research/INDEPENDENT_AUDIT.md)). It is not the full product. AI decomposition of flat images and videos is deliberately **not** included yet.
 
@@ -55,9 +55,14 @@ Shortcuts follow CapCut's desktop defaults where the same action exists: Space p
 | Home screen, new video and poster, recent projects; settings with themes; CapCut-style shortcuts; full screen with Esc | Done | `apps/desktop/e2e/workspace.spec.ts`, Electron smoke test |
 | Agent connections that really test; one-click setup for Claude Desktop, Claude Code and Codex (MCP follow mode); OpenAI-compatible API keys with model lists; skills | Done | `packages/agents/test/openai.test.ts`, `mcp.test.ts`, Electron smoke test |
 | AI disclosure: history of who changed what, metadata in PNG/MP4/WebM, optional visible label, AI badges | Done | `packages/core/test/credits.test.ts`, `packages/engine/test/disclosure.test.ts`, `mcp.test.ts`, e2e |
+| Bring-your-own generators: agents use the MCP servers people connect (ElevenLabs, Higgsfield, ...), import the results with `media_import`, and time captions to the voice-over | Done; real ElevenLabs and Higgsfield not run here (accounts needed) | `packages/mcp-server/test/media-import.test.ts`, `mcp.test.ts`, `packages/agents/test/session.test.ts`, `openai.test.ts`, e2e, Electron smoke test |
+| Settings → MCP servers: add servers (program or URL) with encrypted keys, Test lists their tools; Claude Code and Codex chats can use servers set up in those programs | Done | `packages/agents/test/*.test.ts`, e2e, Electron smoke test |
+| Auto-update from GitHub releases (no server of our own): background download, SHA-512 check, "Restart to update"; unsigned macOS and Linux .deb show a download link | Done; needs the one-time setup in [docs/RELEASING.md](docs/RELEASING.md) | `apps/desktop/test/updates.test.ts`, e2e, Electron smoke test |
+| Home: rename, duplicate and delete (to the Recycle Bin or Trash) projects | Done | e2e, Electron smoke test |
+| Several layers at once (Shift or Ctrl/Cmd-click): align, space evenly, move, duplicate, delete; J/K/L shuttle with reverse and 2×/4× | Done | `packages/edits/test/selection.test.ts`, e2e |
 | Image-to-layers, OCR, object cut-outs, video decomposition | **Not started** (next stage per the audit) | |
 | Electron app launched and driven end to end (edit, agent edit, MP4 export) | Done in CI on macOS and Linux; Windows in progress | `apps/desktop/e2e-electron/app.spec.ts` |
-| Installers for Windows (.exe), macOS (.dmg) and Linux (.AppImage, .deb) | Linux AppImage built locally; all three built by the *Desktop installers* workflow | [docs/PLATFORMS.md](docs/PLATFORMS.md) |
+| Installers for Windows (.exe), macOS (.dmg) and Linux (.AppImage, .deb) | Built by the *Release* workflow on a version tag, or by *Desktop installers* when started by hand | [docs/PLATFORMS.md](docs/PLATFORMS.md), [docs/RELEASING.md](docs/RELEASING.md) |
 
 ## Stack and why
 
@@ -105,7 +110,7 @@ Exports go to `<project>/exports/` with a `.report.json` next to each file. The 
 
 ## Connect an AI agent
 
-**In the installed app:** open **Settings → Connect agents** (or **Connect Claude** on the home screen). It checks what is installed, has a **Test** button that really starts the agent, and adds LayerStage to Claude Desktop, Claude Code or Codex with one click. **API keys** connects any OpenAI-compatible provider or a local model (base URL, key, model list), and **Skills** adds instructions every agent follows. **How it works** explains it all. Step-by-step guide: [docs/AGENTS.md](docs/AGENTS.md#connect-claude-step-by-step).
+**In the installed app:** open **Settings → Connect agents** (or **Connect Claude** on the home screen). It checks what is installed, has a **Test** button that really starts the agent, and adds LayerStage to Claude Desktop, Claude Code or Codex with one click. **API keys** connects any OpenAI-compatible provider or a local model (base URL, key, model list), **MCP servers** connects your own voice, music and video generators (ElevenLabs, Higgsfield, ...), and **Skills** adds instructions every agent follows. **How it works** explains it all. Step-by-step guide: [docs/AGENTS.md](docs/AGENTS.md#connect-claude-step-by-step).
 
 **From a checkout of this repository:**
 
@@ -128,7 +133,7 @@ packages/mcp-server  stdio MCP server scoped to one project folder
 apps/desktop         Electron editor (main, preload, React renderer) and its browser build
 examples/launch-kit  example project: poster + reel sharing copy, brand tokens, fonts and logo
 skills/layerstage          agent skill describing the project contract
-docs/                architecture, platforms, OpenFilm reference, specs (audit corrections), MCP setup, PoC results, research
+docs/                architecture, platforms, releasing and auto-update, OpenFilm reference, specs (audit corrections), MCP setup, PoC results, research
 ```
 
 ## Licensing notes (not legal advice)
