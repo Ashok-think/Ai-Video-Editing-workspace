@@ -51,6 +51,34 @@ test.describe("home screen", () => {
 });
 
 test.describe("settings", () => {
+  test("MCP servers: steps for ElevenLabs and Higgsfield, and adding a server with a key", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("home-settings").click();
+    await page.getByTestId("settings-tab-mcp").click();
+    await page.getByTestId("hosted-higgsfield").locator("summary").click();
+    await expect(page.getByTestId("hosted-higgsfield")).toContainText("claude mcp add --transport http --scope user higgsfield https://mcp.higgsfield.ai/mcp");
+    await expect(page.getByTestId("allow-agent-mcp").locator("input")).toBeChecked();
+
+    await page.getByTestId("add-mcp-server").click();
+    await page.getByTestId("mcp-preset-ElevenLabs (API key)").click();
+    await expect(page.getByTestId("mcp-command")).toHaveValue("uvx elevenlabs-mcp");
+    await page.getByTestId("mcp-secrets").fill("ELEVENLABS_API_KEY=sk_test_123");
+    await page.getByTestId("mcp-save").click();
+    const row = page.getByTestId("mcp-server-elevenlabs");
+    await expect(row).toContainText("ELEVENLABS_API_KEY saved");
+    // The key itself is never shown again.
+    await expect(row).not.toContainText("sk_test_123");
+    await expect(row.getByTestId("test-result")).toContainText("MCP servers run in the desktop app");
+
+    // Bad input is explained.
+    await page.getByTestId("add-mcp-server").click();
+    await page.getByTestId("mcp-name").fill("Clips");
+    await page.getByTestId("mcp-kind-http").click();
+    await page.getByTestId("mcp-url").fill("http://clips.example.com/mcp");
+    await page.getByTestId("mcp-save").click();
+    await expect(page.getByTestId("mcp-form").getByTestId("test-result")).toContainText("Use https://");
+  });
+
   test("About shows updates, and a downloaded update offers a restart", async ({ page }) => {
     await page.goto("/?project=example");
     await page.getByTestId("open-settings").click();

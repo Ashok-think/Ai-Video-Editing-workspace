@@ -218,6 +218,12 @@ export interface WorkspaceBridge {
   setSkillEnabled(name: string, enabled: boolean): Promise<void>;
   installSkillInClaudeCode(name: string): Promise<string>;
   connectExternal(app: ExternalApp): Promise<ExternalResult>;
+  listMcpServers(): Promise<McpServersInfo>;
+  saveMcpServer(input: McpServerInput): Promise<McpServerInfo>;
+  removeMcpServer(id: string): Promise<void>;
+  /** Starts the server, lists its tools and stops it. */
+  testMcpServer(id: string): Promise<McpServerCheck>;
+  setAllowAgentMcp(allow: boolean): Promise<McpServersInfo>;
   updateState(): Promise<UpdateState>;
   /** Looks for a newer version now. */
   checkForUpdates(): Promise<UpdateState>;
@@ -225,6 +231,47 @@ export interface WorkspaceBridge {
   installUpdate(): Promise<void>;
   setAutoUpdate(auto: boolean): Promise<UpdateState>;
   onUpdateChange(listener: (state: UpdateState) => void): () => void;
+}
+
+/** An MCP server the person adds in Settings → MCP servers, for example a voice or video generator. */
+export interface McpServerInput {
+  /** Set when editing an existing server. */
+  id?: string;
+  name: string;
+  transport: "stdio" | "http";
+  command?: string;
+  args?: string[];
+  url?: string;
+  /** Environment variables (stdio) and headers (http). A null value keeps the saved one. */
+  env?: Record<string, string | null>;
+  headers?: Record<string, string | null>;
+  enabled?: boolean;
+}
+
+/** What the editor sees: secret values are never sent to it, only their names. */
+export interface McpServerInfo {
+  id: string;
+  name: string;
+  transport: "stdio" | "http";
+  command?: string;
+  args?: string[];
+  url?: string;
+  env_keys: string[];
+  header_keys: string[];
+  enabled: boolean;
+}
+
+export interface McpServersInfo {
+  servers: McpServerInfo[];
+  /** Let Claude Code and Codex in LayerStage's chat use the MCP servers set up in those programs. */
+  allow_agent_mcp: boolean;
+}
+
+export interface McpServerCheck {
+  ok: boolean;
+  message: string;
+  tools: string[];
+  ms: number;
 }
 
 /** Public page with installers. The source repository is private, so releases live in their own public repository. */
@@ -290,6 +337,11 @@ export const IPC = {
   setSkillEnabled: "layerstage:set-skill-enabled",
   installSkill: "layerstage:install-skill",
   connectExternal: "layerstage:connect-external",
+  listMcpServers: "layerstage:list-mcp-servers",
+  saveMcpServer: "layerstage:save-mcp-server",
+  removeMcpServer: "layerstage:remove-mcp-server",
+  testMcpServer: "layerstage:test-mcp-server",
+  setAllowAgentMcp: "layerstage:set-allow-agent-mcp",
   updateState: "layerstage:update-state",
   updateCheck: "layerstage:update-check",
   updateInstall: "layerstage:update-install",

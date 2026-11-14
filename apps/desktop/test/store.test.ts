@@ -52,6 +52,13 @@ function fakeBackend() {
     addSkill: async () => null,
     removeSkill: async () => undefined,
     setSkillEnabled: async () => undefined,
+    listMcpServers: async () => ({ servers: [], allow_agent_mcp: true }),
+    saveMcpServer: async () => {
+      throw new Error("n/a");
+    },
+    removeMcpServer: async () => undefined,
+    testMcpServer: async () => ({ ok: false, message: "n/a", tools: [], ms: 0 }),
+    setAllowAgentMcp: async () => ({ servers: [], allow_agent_mcp: true }),
     updateState: async () => ({ status: "off", current: "test", manual: true, auto: false }),
     checkForUpdates: async () => ({ status: "off", current: "test", manual: true, auto: false }),
     installUpdate: async () => undefined,

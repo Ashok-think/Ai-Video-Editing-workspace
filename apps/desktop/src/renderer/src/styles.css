@@ -3411,3 +3411,43 @@ code {
   background: var(--accent);
   transition: width 0.3s;
 }
+
+/* Settings → MCP servers */
+.mcp-servers .provider-form textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--text);
+  font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+.mcp-servers .segmented {
+  align-self: flex-start;
+}
+.hosted-servers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.hosted {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.hosted summary {
+  cursor: pointer;
+}
+.hosted-steps {
+  margin: 8px 0 4px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mcp-servers .segmented button {
+  white-space: nowrap;
+}

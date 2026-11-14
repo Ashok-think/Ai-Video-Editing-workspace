@@ -3,9 +3,10 @@ import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type IpcMainInvok
 import { writeFile } from "node:fs/promises";
 import { isApiAgent, isCliAgent, type AgentId, type TurnRequest } from "@layerstage/agents/types";
 import { AUDIO_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_EXTENSIONS, VIDEO_EXTENSIONS } from "@layerstage/engine";
-import { ASSET_SCHEME, IPC, type ExportRequest, type ExternalApp, type NewProjectRequest, type OpenedProject, type ProviderCheck, type ProviderInput } from "../shared/api.ts";
+import { ASSET_SCHEME, IPC, type ExportRequest, type ExternalApp, type McpServerInput, type NewProjectRequest, type OpenedProject, type ProviderCheck, type ProviderInput } from "../shared/api.ts";
 import { AgentService } from "./agent-service.ts";
 import { connectExternal } from "./connect-external.ts";
+import { McpServerStore } from "./mcp-servers.ts";
 import { ProviderStore } from "./providers.ts";
 import { SkillStore } from "./skills-store.ts";
 import { buildMenu } from "./menu.ts";
@@ -29,6 +30,7 @@ const service = new ProjectService(
 
 const providers = new ProviderStore(app.getPath("userData"));
 const skills = new SkillStore(app.getPath("userData"));
+const mcpServers = new McpServerStore(app.getPath("userData"));
 /** Which project is open, for MCP servers started by Claude Desktop, Claude Code or Codex in follow mode. */
 const pointerFile = path.join(app.getPath("userData"), "current-project.json");
 
@@ -38,6 +40,7 @@ const agents = new AgentService(
   providers,
   skills,
   pointerFile,
+  mcpServers,
 );
 const updates = new UpdateService({
   current: app.getVersion(),
@@ -189,6 +192,23 @@ function registerIpc() {
   handle(IPC.connectExternal, async (appName: ExternalApp) => {
     if (!["claude-code", "codex", "claude-desktop"].includes(appName)) throw new Error("Unknown app");
     return connectExternal(appName, agents.followLaunch());
+  });
+  // Changing servers starts fresh conversations, so agents see the new list.
+  handle(IPC.listMcpServers, () => mcpServers.list());
+  handle(IPC.saveMcpServer, async (input: McpServerInput) => {
+    const saved = await mcpServers.save(input);
+    agents.resetAll();
+    return saved;
+  });
+  handle(IPC.removeMcpServer, async (id: string) => {
+    await mcpServers.remove(String(id));
+    agents.resetAll();
+  });
+  handle(IPC.testMcpServer, (id: string) => agents.testServer(String(id)));
+  handle(IPC.setAllowAgentMcp, async (allow: boolean) => {
+    const info = await mcpServers.setAllowAgentMcp(Boolean(allow));
+    agents.resetAll();
+    return info;
   });
   handle(IPC.updateState, async () => updates.get());
   handle(IPC.updateCheck, () => updates.check());

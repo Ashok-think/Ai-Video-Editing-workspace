@@ -26,6 +26,10 @@ import {
   type ProviderCheck,
   type ProviderInput,
   type RecentProject,
+  type McpServerCheck,
+  type McpServerInfo,
+  type McpServerInput,
+  type McpServersInfo,
   type SkillInfo,
   type UpdateState,
 } from "../../shared/api.ts";
@@ -67,6 +71,11 @@ export interface Backend {
   setSkillEnabled(name: string, enabled: boolean): Promise<void>;
   installSkillInClaudeCode?(name: string): Promise<string>;
   connectExternal?(app: ExternalApp): Promise<ExternalResult>;
+  listMcpServers(): Promise<McpServersInfo>;
+  saveMcpServer(input: McpServerInput): Promise<McpServerInfo>;
+  removeMcpServer(id: string): Promise<void>;
+  testMcpServer(id: string): Promise<McpServerCheck>;
+  setAllowAgentMcp(allow: boolean): Promise<McpServersInfo>;
   updateState(): Promise<UpdateState>;
   checkForUpdates(): Promise<UpdateState>;
   installUpdate(): Promise<void>;
@@ -116,6 +125,11 @@ export function desktopBackend(): Backend | undefined {
     setSkillEnabled: (name, enabled) => bridge.setSkillEnabled(name, enabled),
     installSkillInClaudeCode: (name) => bridge.installSkillInClaudeCode(name),
     connectExternal: (app) => bridge.connectExternal(app),
+    listMcpServers: () => bridge.listMcpServers(),
+    saveMcpServer: (input) => bridge.saveMcpServer(input),
+    removeMcpServer: (id) => bridge.removeMcpServer(id),
+    testMcpServer: (id) => bridge.testMcpServer(id),
+    setAllowAgentMcp: (allow) => bridge.setAllowAgentMcp(allow),
     updateState: () => bridge.updateState(),
     checkForUpdates: () => bridge.checkForUpdates(),
     installUpdate: () => bridge.installUpdate(),
@@ -231,6 +245,9 @@ export function webBackend(): Backend {
   // The browser preview never updates itself; tests drive this state through the hooks.
   let update: UpdateState = { status: "off", current: "preview", manual: true, auto: false, message: "Updates work in the installed app." };
   const updateListeners = new Set<(s: UpdateState) => void>();
+  /** MCP servers added in this browser session (they only run in the desktop app). */
+  const mcp = new Map<string, McpServerInfo>();
+  let allowAgentMcp = true;
 
   const loadExample = async () => {
     if (!pristineExample) pristineExample = parseProject(await (await fetch("./project.json")).json());
@@ -459,6 +476,31 @@ export function webBackend(): Backend {
     onAgentEvent(listener) {
       agentListeners.add(listener);
       return () => agentListeners.delete(listener);
+    },
+    listMcpServers: async () => ({ servers: [...mcp.values()], allow_agent_mcp: allowAgentMcp }),
+    async saveMcpServer(input) {
+      const name = String(input.name ?? "").trim();
+      if (!name) throw new Error("Give the server a name");
+      if (input.transport === "stdio" && !input.command?.trim()) throw new Error("Enter the command that starts the server, for example uvx or npx");
+      if (input.transport === "http" && !/^https:\/\//.test(input.url ?? "")) throw new Error("Use https:// (http:// only works for this computer and the local network)");
+      const id = input.id ?? (name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "server");
+      const info: McpServerInfo = {
+        id,
+        name,
+        transport: input.transport,
+        enabled: input.enabled ?? true,
+        ...(input.transport === "stdio" ? { command: input.command!.trim(), args: input.args ?? [] } : { url: input.url! }),
+        env_keys: Object.keys(input.env ?? {}),
+        header_keys: Object.keys(input.headers ?? {}),
+      };
+      mcp.set(id, info);
+      return info;
+    },
+    removeMcpServer: async (id) => void mcp.delete(id),
+    testMcpServer: async () => ({ ok: false, message: "MCP servers run in the desktop app.", tools: [], ms: 0 }),
+    setAllowAgentMcp: async (allow) => {
+      allowAgentMcp = allow;
+      return { servers: [...mcp.values()], allow_agent_mcp: allowAgentMcp };
     },
     updateState: async () => update,
     checkForUpdates: async () => update,

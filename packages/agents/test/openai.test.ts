@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ApiAgent, agentInstructions, formatSkill, listModels, normalizeBaseUrl, parseSkill, skillsInstructions, type AgentEvent } from "../src/index.ts";
+import { ApiAgent, agentInstructions, formatSkill, listModels, normalizeBaseUrl, parseSkill, probeMcpServer, skillsInstructions, type AgentEvent } from "../src/index.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const mcpServer = path.join(root, "packages/mcp-server/dist/server.js");
@@ -188,4 +188,22 @@ describe("skills", () => {
     expect(skillsInstructions([])).toBe("");
     expect(skillsInstructions([s])).toContain("When to use: Short vertical ads");
   });
+});
+
+describe("checking added MCP servers", () => {
+  it("lists the tools of a working server and explains failures", async () => {
+    const dir = await tempProject();
+    const ok = await probeMcpServer({ name: "voice", command: process.execPath, args: [mcpServer, "--project", dir] });
+    expect(ok.ok).toBe(true);
+    expect(ok.tools).toContain("media_import");
+    const missing = await probeMcpServer({ name: "x", command: path.join(root, "no-such-program"), args: [] });
+    expect(missing).toMatchObject({ ok: false, message: expect.stringMatching(/Could not start the program/) });
+    // A web server that wants OAuth sign-in.
+    const server = createServer((_req, res) => res.writeHead(401, { "www-authenticate": 'Bearer resource_metadata="http://127.0.0.1/.well-known/oauth-protected-resource"' }).end());
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    servers.push(server);
+    const oauth = await probeMcpServer({ name: "web", url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp` }, 15_000);
+    expect(oauth.ok).toBe(false);
+    expect(oauth.message).toMatch(/sign in|OAuth|401/i);
+  }, 30000);
 });

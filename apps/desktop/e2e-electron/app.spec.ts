@@ -290,6 +290,29 @@ test("New video on the home screen creates a project folder and opens it", async
   await expect(page.getByTestId("project-Untitled video")).toContainText(/\d(\.\d)? (KB|MB)/);
 });
 
+test("an added MCP server is tested, its key stays hidden, and the chat agent gets it", async () => {
+  const serverJs = path.join(repoRoot, "packages/mcp-server/dist/server.js");
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings-tab-mcp").click();
+  await page.getByTestId("add-mcp-server").click();
+  await page.getByTestId("mcp-name").fill("Voice");
+  // Any stdio MCP server will do; LayerStage's own stands in for a generator here.
+  await page.getByTestId("mcp-command").fill(`"${process.execPath}" "${serverJs}" --project "${projectDir()}"`);
+  await page.getByTestId("mcp-secrets").fill("VOICE_API_KEY=secret-123");
+  await page.getByTestId("mcp-save").click();
+  const row = page.getByTestId("mcp-server-voice");
+  await expect(row.getByTestId("test-result")).toContainText("Connected", { timeout: 60_000 });
+  await expect(row.getByTestId("test-result")).toContainText("media_import");
+  // Saved encrypted (or kept in memory only when the OS key store is unavailable), never in plain text.
+  expect(await readFile(path.join(userData, "mcp-servers.json"), "utf8")).not.toContain("secret-123");
+  await page.keyboard.press("Escape");
+
+  // Changing servers starts a new conversation that includes the server.
+  await page.getByTestId("composer").fill("servers");
+  await page.getByTestId("send").click();
+  await expect(page.getByTestId("agent-reply").last()).toContainText("layerstage:stdio,voice:stdio", { timeout: 60_000 });
+});
+
 test("the update checker reports its state and stays off when told to", async () => {
   const { version } = JSON.parse(await readFile(path.join(appDir, "package.json"), "utf8")) as { version: string };
   const state = await page.evaluate(() => window.layerstage!.updateState());

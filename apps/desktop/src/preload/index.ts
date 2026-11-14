@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { Patch, Project } from "@layerstage/core";
 import type { AgentId, TurnRequest } from "@layerstage/agents/types";
-import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type ExternalApp, type MenuCommand, type NewProjectRequest, type ProviderCheck, type ProviderInput, type UpdateState, type WorkspaceBridge } from "../shared/api.ts";
+import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type ExternalApp, type McpServerInput, type MenuCommand, type NewProjectRequest, type ProviderCheck, type ProviderInput, type UpdateState, type WorkspaceBridge } from "../shared/api.ts";
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const wrapped = (_event: IpcRendererEvent, value: T) => listener(value);
@@ -43,6 +43,11 @@ const bridge: WorkspaceBridge = {
   setSkillEnabled: (name: string, enabled: boolean) => ipcRenderer.invoke(IPC.setSkillEnabled, name, enabled),
   installSkillInClaudeCode: (name: string) => ipcRenderer.invoke(IPC.installSkill, name),
   connectExternal: (app: ExternalApp) => ipcRenderer.invoke(IPC.connectExternal, app),
+  listMcpServers: () => ipcRenderer.invoke(IPC.listMcpServers),
+  saveMcpServer: (input: McpServerInput) => ipcRenderer.invoke(IPC.saveMcpServer, input),
+  removeMcpServer: (id: string) => ipcRenderer.invoke(IPC.removeMcpServer, id),
+  testMcpServer: (id: string) => ipcRenderer.invoke(IPC.testMcpServer, id),
+  setAllowAgentMcp: (allow: boolean) => ipcRenderer.invoke(IPC.setAllowAgentMcp, allow),
   updateState: () => ipcRenderer.invoke(IPC.updateState),
   checkForUpdates: () => ipcRenderer.invoke(IPC.updateCheck),
   installUpdate: () => ipcRenderer.invoke(IPC.updateInstall),

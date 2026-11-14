@@ -8,7 +8,7 @@ export type Theme = "dark" | "midnight" | "slate" | "light" | "system";
 export type Accent = "violet" | "blue" | "teal" | "green" | "orange" | "pink" | "red";
 /** Visible label on exports: never, only when an AI agent was involved, or always. File metadata is always written. */
 export type LabelMode = "never" | "ai" | "always";
-export type SettingsTab = "guide" | "connections" | "api" | "skills" | "appearance" | "shortcuts" | "ai" | "about";
+export type SettingsTab = "guide" | "connections" | "api" | "mcp" | "skills" | "appearance" | "shortcuts" | "ai" | "about";
 
 export const THEMES: { id: Theme; label: string; swatch: [string, string, string] }[] = [
   { id: "dark", label: "Graphite", swatch: ["#0e0f11", "#17181c", "#e8e9ed"] },

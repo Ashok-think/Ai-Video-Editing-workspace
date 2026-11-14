@@ -4,3 +4,4 @@ export * from "./session.ts";
 export * from "./instructions.ts";
 export * from "./skills.ts";
 export * from "./openai.ts";
+export * from "./mcp-probe.ts";

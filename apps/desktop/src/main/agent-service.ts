@@ -4,7 +4,8 @@
  *   the Agent Client Protocol;
  * - any OpenAI-compatible API they added, with LayerStage running the loop.
  * Each agent gets the LayerStage MCP server, started from this app's own copy
- * and scoped to the open project folder, plus the enabled skills.
+ * and scoped to the open project folder, the MCP servers the person added
+ * (voice, video or image generators) and the enabled skills.
  */
 import os from "node:os";
 import path from "node:path";
@@ -16,16 +17,21 @@ import {
   agentInstructions,
   clearProgramCache,
   connectionChecks,
+  isHttpServer,
   listAgents,
+  probeMcpServer,
   resolveLaunch,
+  which,
   type AgentEvent,
+  type ExtraMcpServer,
   type AgentId,
   type AgentInfo,
   type TurnRequest,
 } from "@layerstage/agents";
 import { isApiAgent, isCliAgent } from "@layerstage/agents/types";
 import mcpServerPath from "../../../../packages/mcp-server/src/server.ts?modulePath";
-import type { AgentTestResult, ConnectionInfo, McpLaunch } from "../shared/api.ts";
+import type { AgentTestResult, ConnectionInfo, McpLaunch, McpServerCheck } from "../shared/api.ts";
+import type { McpServerStore } from "./mcp-servers.ts";
 import type { ProviderStore } from "./providers.ts";
 import type { SkillStore } from "./skills-store.ts";
 
@@ -43,7 +49,15 @@ export class AgentService {
     private readonly skills: SkillStore,
     /** File the app rewrites with the open project's folder, for the follow-mode MCP server. */
     private readonly pointerFile: string,
+    private readonly servers: McpServerStore,
   ) {}
+
+  /** Starts an added server (Connect → Test in Settings), lists its tools and stops it. */
+  async testServer(id: string): Promise<McpServerCheck> {
+    const spec = await this.servers.spec(id);
+    if (!spec) return { ok: false, message: "This server was removed.", tools: [], ms: 0 };
+    return probeMcpServer(spec);
+  }
 
   async list(): Promise<AgentInfo[]> {
     const cli = await listAgents();
@@ -87,7 +101,8 @@ export class AgentService {
   }
 
   private async create(agent: AgentId, open: { dir: string; name: string }, onEvent: (e: AgentEvent) => void): Promise<ChatAgent> {
-    const instructions = agentInstructions(open.name, [], await this.skills.enabled());
+    const extraMcp = await this.servers.enabled();
+    const instructions = agentInstructions(open.name, [], await this.skills.enabled(), extraMcp.map((m) => m.name));
     const mcp = { name: "layerstage", ...this.mcpLaunch()! };
     if (isApiAgent(agent)) {
       const provider = await this.providers.get(agent.slice(4));
@@ -98,6 +113,7 @@ export class AgentService {
         providerName: provider.name,
         vision: provider.vision,
         mcp,
+        extraMcp,
         instructions,
         onEvent,
       });
@@ -105,7 +121,15 @@ export class AgentService {
     if (!isCliAgent(agent)) throw new Error("Unknown agent");
     const launch = await resolveLaunch(agent);
     if (!launch) throw new Error(`${AGENTS[agent].name} is not set up on this computer. Open Settings → Connections for the steps.`);
-    return new AgentSession({ launch, cwd: open.dir, mcp, instructions, onEvent });
+    return new AgentSession({
+      launch,
+      cwd: open.dir,
+      mcp,
+      extraMcp: await Promise.all(extraMcp.map(forAgentProgram)),
+      allowAgentMcp: await this.servers.allowAgentMcp(),
+      instructions,
+      onEvent,
+    });
   }
 
   private async sessionFor(agent: AgentId): Promise<ChatAgent> {
@@ -191,6 +215,18 @@ export class AgentService {
   close() {
     this.resetAll();
   }
+}
+
+/**
+ * The agent program starts added servers itself, and on Windows it cannot
+ * start npx, uvx and other .cmd launchers directly. Claude Code's own advice
+ * is to wrap them as "cmd /c npx ...", so LayerStage does that.
+ */
+async function forAgentProgram(server: ExtraMcpServer): Promise<ExtraMcpServer> {
+  if (process.platform !== "win32" || isHttpServer(server)) return server;
+  const full = /[\\/]/.test(server.command) ? server.command : await which(server.command);
+  if (!full || !/\.(cmd|bat)$/i.test(full)) return server;
+  return { ...server, command: "cmd", args: ["/c", server.command, ...server.args] };
 }
 
 /** Turns common start-up failures into what to do about them. */
