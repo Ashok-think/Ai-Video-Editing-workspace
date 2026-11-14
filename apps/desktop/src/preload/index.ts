@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { Patch, Project } from "@layerstage/core";
-import { IPC, type ExportProgress, type ExportRequest, type WorkspaceBridge } from "../shared/api.ts";
+import type { AgentId, TurnRequest } from "@layerstage/agents/types";
+import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type WorkspaceBridge } from "../shared/api.ts";
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const wrapped = (_event: IpcRendererEvent, value: T) => listener(value);
@@ -15,8 +16,14 @@ const bridge: WorkspaceBridge = {
   reload: () => ipcRenderer.invoke(IPC.reload),
   exportComposition: (request: ExportRequest) => ipcRenderer.invoke(IPC.export, request),
   revealInFolder: (file: string) => ipcRenderer.invoke(IPC.reveal, file),
+  importAssets: () => ipcRenderer.invoke(IPC.importAssets),
+  listAgents: () => ipcRenderer.invoke(IPC.listAgents),
+  agentPrompt: (request: TurnRequest) => ipcRenderer.invoke(IPC.agentPrompt, request),
+  agentCancel: (agent: AgentId) => ipcRenderer.invoke(IPC.agentCancel, agent),
+  agentReset: (agent: AgentId) => ipcRenderer.invoke(IPC.agentReset, agent),
   onExternalChange: (listener: (project: Project) => void) => subscribe(IPC.externalChange, listener),
   onExportProgress: (listener: (progress: ExportProgress) => void) => subscribe(IPC.exportProgress, listener),
+  onAgentEvent: (listener: (event: AgentEventEnvelope) => void) => subscribe(IPC.agentEvent, listener),
 };
 
 contextBridge.exposeInMainWorld("layerstage", bridge);

@@ -20,11 +20,13 @@
     "bench": "node packages/engine/dist/cli.js bench examples/launch-kit",
     "icon": "tsx scripts/create-icon.ts",
     "dist": "pnpm --filter @layerstage/desktop run dist",
-    "preview": "pnpm --filter @layerstage/desktop exec vite build --config vite.web.config.ts && node scripts/serve-preview.mjs"
+    "preview": "pnpm --filter @layerstage/desktop exec vite build --config vite.web.config.ts && node scripts/serve-preview.mjs",
+    "demo:agent": "tsx scripts/agent-session-demo.ts"
   },
   "devDependencies": {
     "@layerstage/core": "workspace:*",
     "@layerstage/engine": "workspace:*",
+    "@modelcontextprotocol/client": "2.4.0",
     "@napi-rs/canvas": "1.1.1",
     "@types/node": "26.6.6",
     "tsx": "4.23.15",

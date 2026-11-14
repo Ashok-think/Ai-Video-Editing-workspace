@@ -20,6 +20,30 @@ export interface ExportState {
   total?: number;
 }
 
+export type LeftTab = "media" | "text" | "shapes" | "brand" | "scenes";
+
+export interface Layout {
+  left: number;
+  inspector: number;
+  agent: number;
+  timeline: number;
+  showLeft: boolean;
+  showInspector: boolean;
+  showAgent: boolean;
+}
+
+const LAYOUT_KEY = "layerstage.layout.v1";
+
+function loadLayout(): Layout {
+  const fallback: Layout = { left: 300, inspector: 300, agent: 360, timeline: 260, showLeft: true, showInspector: true, showAgent: true };
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(LAYOUT_KEY) : null;
+    return raw ? { ...fallback, ...(JSON.parse(raw) as Partial<Layout>) } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 interface EditorState {
   backend: Backend | undefined;
   project: Project | undefined;
@@ -28,6 +52,7 @@ interface EditorState {
   selectedNodeId: string | undefined;
   tick: number;
   playing: boolean;
+  loop: boolean;
   undoStack: HistoryEntry[];
   redoStack: HistoryEntry[];
   busy: boolean;
@@ -35,6 +60,14 @@ interface EditorState {
   lastIssues: ValidationIssue[];
   exporting: ExportState | undefined;
   assetsVersion: number;
+  leftTab: LeftTab;
+  layout: Layout;
+  /** Timeline zoom in pixels per second. */
+  pxPerSecond: number;
+  snapping: boolean;
+  safeArea: boolean;
+  /** Node whose text is being edited in place on the canvas. */
+  editingTextId: string | undefined;
 
   init(backend: Backend): Promise<void>;
   setProject(project: Project, dir?: string): void;
@@ -42,6 +75,7 @@ interface EditorState {
   select(nodeId: string | undefined): void;
   setTick(tick: number): void;
   setPlaying(playing: boolean): void;
+  setLoop(loop: boolean): void;
   edit(label: string, ops: PatchOp[]): Promise<boolean>;
   undo(): Promise<void>;
   redo(): Promise<void>;
@@ -49,12 +83,18 @@ interface EditorState {
   setNotice(notice: Notice | undefined): void;
   setExporting(state: ExportState | undefined): void;
   bumpAssets(): void;
+  setLeftTab(tab: LeftTab): void;
+  setLayout(patch: Partial<Layout>): void;
+  setZoom(pxPerSecond: number): void;
+  setSnapping(on: boolean): void;
+  setSafeArea(on: boolean): void;
+  setEditingText(id: string | undefined): void;
 }
 
 function clampTick(project: Project, compositionId: string, tick: number): number {
   const comp = findComposition(project, compositionId);
   if (!comp || comp.kind !== "video") return 0;
-  return Math.max(0, Math.min(tick, comp.duration - 1));
+  return Math.max(0, Math.min(Math.round(tick), comp.duration - 1));
 }
 
 const MAX_HISTORY = 200;
@@ -77,13 +117,16 @@ export const useEditor = create<EditorState>((set, get) => {
     }
     const entry: HistoryEntry = { label, ops: result.inverse.ops };
     set((s) => {
-      const selectionGone = s.selectedNodeId && !result.project.compositions.some((c) => c.nodes.some((n) => n.node_id === s.selectedNodeId));
+      const exists = (id: string | undefined) => Boolean(id && result.project.compositions.some((c) => c.nodes.some((n) => n.node_id === id)));
+      const compStill = result.project.compositions.some((c) => c.composition_id === s.compositionId);
       return {
         project: result.project,
         busy: false,
         lastIssues: [],
         notice: s.notice?.kind === "error" ? undefined : s.notice,
-        selectedNodeId: selectionGone ? undefined : s.selectedNodeId,
+        compositionId: compStill ? s.compositionId : (result.project.compositions[0]?.composition_id ?? ""),
+        selectedNodeId: exists(s.selectedNodeId) ? s.selectedNodeId : undefined,
+        editingTextId: exists(s.editingTextId) ? s.editingTextId : undefined,
         // A fresh edit or a redo can be undone; an undo can be redone. A fresh edit clears redo.
         undoStack: push === "undo" ? s.undoStack : [...s.undoStack, entry].slice(-MAX_HISTORY),
         redoStack: push === "fresh" ? [] : push === "undo" ? [...s.redoStack, entry] : s.redoStack,
@@ -100,6 +143,7 @@ export const useEditor = create<EditorState>((set, get) => {
     selectedNodeId: undefined,
     tick: 0,
     playing: false,
+    loop: true,
     undoStack: [],
     redoStack: [],
     busy: false,
@@ -107,6 +151,12 @@ export const useEditor = create<EditorState>((set, get) => {
     lastIssues: [],
     exporting: undefined,
     assetsVersion: 0,
+    leftTab: "media",
+    layout: loadLayout(),
+    pxPerSecond: 120,
+    snapping: true,
+    safeArea: false,
+    editingTextId: undefined,
 
     async init(backend) {
       set({ backend });
@@ -125,6 +175,7 @@ export const useEditor = create<EditorState>((set, get) => {
         dir: dir ?? get().dir,
         compositionId: first?.composition_id ?? "",
         selectedNodeId: undefined,
+        editingTextId: undefined,
         tick: 0,
         undoStack: [],
         redoStack: [],
@@ -133,11 +184,11 @@ export const useEditor = create<EditorState>((set, get) => {
     },
 
     selectComposition(id) {
-      set({ compositionId: id, selectedNodeId: undefined, tick: 0, playing: false });
+      set({ compositionId: id, selectedNodeId: undefined, editingTextId: undefined, tick: 0, playing: false });
     },
 
     select(nodeId) {
-      set({ selectedNodeId: nodeId });
+      set((s) => ({ selectedNodeId: nodeId, editingTextId: s.editingTextId === nodeId ? s.editingTextId : undefined }));
     },
 
     setTick(tick) {
@@ -145,9 +196,8 @@ export const useEditor = create<EditorState>((set, get) => {
       if (project) set({ tick: clampTick(project, compositionId, tick) });
     },
 
-    setPlaying(playing) {
-      set({ playing });
-    },
+    setPlaying: (playing) => set({ playing }),
+    setLoop: (loop) => set({ loop }),
 
     edit: (label, ops) => run(label, ops, "fresh"),
 
@@ -171,9 +221,13 @@ export const useEditor = create<EditorState>((set, get) => {
       const current = get().project;
       if (current && project.revision <= current.revision) return;
       const stillHasComp = project.compositions.some((c) => c.composition_id === get().compositionId);
+      // When someone else (an agent) creates a composition, open it so the result is visible at once.
+      const known = new Set(current?.compositions.map((c) => c.composition_id) ?? []);
+      const created = current ? project.compositions.find((c) => !known.has(c.composition_id)) : undefined;
       set((s) => ({
         project,
-        compositionId: stillHasComp ? s.compositionId : (project.compositions[0]?.composition_id ?? ""),
+        ...(created ? { selectedNodeId: undefined, tick: 0, playing: false } : {}),
+        compositionId: created ? created.composition_id : stillHasComp ? s.compositionId : (project.compositions[0]?.composition_id ?? ""),
         notice: { kind: "external", text: `Updated from outside the editor (revision ${project.revision}), for example by an agent through MCP.` },
       }));
     },
@@ -181,6 +235,20 @@ export const useEditor = create<EditorState>((set, get) => {
     setNotice: (notice) => set({ notice }),
     setExporting: (exporting) => set({ exporting }),
     bumpAssets: () => set((s) => ({ assetsVersion: s.assetsVersion + 1 })),
+    setLeftTab: (leftTab) => set((s) => ({ leftTab, layout: { ...s.layout, showLeft: true } })),
+    setLayout(patch) {
+      const layout = { ...get().layout, ...patch };
+      set({ layout });
+      try {
+        localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+      } catch {
+        // Storage may be unavailable; layout then lasts for the session only.
+      }
+    },
+    setZoom: (pxPerSecond) => set({ pxPerSecond: Math.max(20, Math.min(800, pxPerSecond)) }),
+    setSnapping: (snapping) => set({ snapping }),
+    setSafeArea: (safeArea) => set({ safeArea }),
+    setEditingText: (editingTextId) => set({ editingTextId, ...(editingTextId ? { selectedNodeId: editingTextId, playing: false } : {}) }),
   };
 });
 

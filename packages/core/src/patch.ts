@@ -17,6 +17,7 @@ import { compositionDependencies, findComposition, findNode } from "./query.ts";
 import {
   Animation,
   Asset,
+  Composition as CompositionSchema,
   DottedName,
   HexColor,
   Id,
@@ -75,6 +76,8 @@ export const PatchOp = z.discriminatedUnion("op", [
     unset: z.array(UnsettableNodeKey).max(10).optional(),
   }),
   z.strictObject({ op: z.literal("set_animations"), node_id: Id, animations: z.array(Animation).max(5) }),
+  z.strictObject({ op: z.literal("add_composition"), composition: CompositionSchema, index: z.number().int().nonnegative().optional() }),
+  z.strictObject({ op: z.literal("remove_composition"), composition_id: Id }),
   z.strictObject({
     op: z.literal("update_composition"),
     composition_id: Id,
@@ -199,6 +202,21 @@ function applyOp(project: Project, op: PatchOp): PatchOp {
       if (op.animations.length === 0) delete loc.node.animations;
       else loc.node.animations = clone(op.animations);
       return { op: "set_animations", node_id: op.node_id, animations: clone(prev) };
+    }
+    case "add_composition": {
+      if (findComposition(project, op.composition.composition_id)) {
+        throw new OpError("duplicate_composition_id", `Composition "${op.composition.composition_id}" already exists`);
+      }
+      const index = Math.min(op.index ?? project.compositions.length, project.compositions.length);
+      project.compositions.splice(index, 0, clone(op.composition));
+      return { op: "remove_composition", composition_id: op.composition.composition_id };
+    }
+    case "remove_composition": {
+      const index = project.compositions.findIndex((c) => c.composition_id === op.composition_id);
+      if (index < 0) throw new OpError("unknown_composition", `Composition "${op.composition_id}" does not exist`);
+      if (project.compositions.length === 1) throw new OpError("last_composition", "A project needs at least one composition");
+      const [removed] = project.compositions.splice(index, 1);
+      return { op: "add_composition", composition: clone(removed!), index };
     }
     case "update_composition": {
       const comp = findComposition(project, op.composition_id);

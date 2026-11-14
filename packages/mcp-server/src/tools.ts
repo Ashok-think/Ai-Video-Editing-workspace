@@ -25,8 +25,10 @@ import {
   secondsToTicks,
   summarizeProject,
   usageOf,
+  TICKS_PER_SECOND,
   type PatchResult,
 } from "@layerstage/core";
+import { FORMAT_PRESETS, addComposition, buildStoryboard } from "@layerstage/edits";
 import { LocalRenderer, ProjectStore, exportPng, exportVideo } from "@layerstage/engine";
 
 export const SERVER_NAME = "layerstage";
@@ -45,7 +47,8 @@ How to edit safely:
 2. For shared copy or brand changes, prefer variable_set and token_set.
 3. For anything else, call project_apply_patch with base_revision set to the revision you read. If you get reason "conflict", someone else edited the project: re-read and retry.
 4. A successful patch returns the new revision, a diff (including affected_compositions) and an inverse_patch you can apply to undo.
-5. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
+5. To make a new video, write the copy (title, up to 5 short points, call to action) and call storyboard_create. It builds a native, editable composition: real text layers, brand colours and fonts, frame-aligned timing and keyframes the person can change on the timeline. Then refine it with project_apply_patch.
+6. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
 
 There is no code execution: do not try to add scripts, HTML or code to the project.`;
 
@@ -161,6 +164,74 @@ export function createServer(store: ProjectStore): McpServer {
         );
         if (result.ok) return json({ ok: true, revision: result.revision, used_in: usageOf(result.project, "token", name), diff: result.diff, inverse_patch: result.inverse });
         return patchResponse(result);
+      }),
+  );
+
+  server.registerTool(
+    "storyboard_create",
+    {
+      title: "Generate an editable video",
+      description:
+        "Create a new, fully editable video composition from structured copy: a title scene, one scene per key point and an optional call-to-action scene, using the project's brand fonts, colours and logo. Every element is a real layer with timing and keyframes that the person can edit on the timeline. Write the copy yourself; keep points short (under 70 characters).",
+      inputSchema: z.object({
+        title: z.string().min(1).max(120),
+        points: z.array(z.string().min(1).max(160)).max(5).optional(),
+        cta: z.string().max(40).optional(),
+        format: z.enum(["9:16", "4:5", "1:1", "16:9"]).optional(),
+        seconds: z.number().min(4).max(30).optional(),
+        name: z.string().max(80).optional(),
+        link_headline: z.boolean().optional(),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        let scenes: ReturnType<typeof buildStoryboard>["scenes"] = [];
+        let compositionId = "";
+        const result = await store.update(
+          (p) => {
+            const built = buildStoryboard(p, input);
+            scenes = built.scenes;
+            compositionId = built.composition_id;
+            return built.ops;
+          },
+          { actor: "mcp-agent", message: `Storyboard "${input.title}"` },
+        );
+        if (!result.ok) return patchResponse(result);
+        return json({ ok: true, revision: result.revision, composition_id: compositionId, scenes, inverse_patch: result.inverse, next: "Call render_preview at a few times to check each scene, then refine with project_apply_patch." });
+      }),
+  );
+
+  server.registerTool(
+    "composition_create",
+    {
+      title: "Create an empty composition",
+      description: "Add an empty still image or video composition in a standard format. Video compositions are 30 fps.",
+      inputSchema: z.object({
+        kind: z.enum(["image", "video"]),
+        format: z.enum(["9:16", "4:5", "1:1", "16:9"]),
+        name: z.string().min(1).max(80).optional(),
+        seconds: z.number().min(1).max(600).optional(),
+      }),
+    },
+    ({ kind, format, name, seconds }) =>
+      guard(async () => {
+        const preset = FORMAT_PRESETS[{ "9:16": 0, "4:5": 1, "1:1": 2, "16:9": 3 }[format]]!;
+        let compositionId = "";
+        const result = await store.update(
+          (p) => {
+            const built = addComposition(p, kind, preset);
+            compositionId = built.id;
+            const op = built.ops[0]!;
+            if (op.op === "add_composition") {
+              if (name) op.composition.name = name;
+              if (op.composition.kind === "video" && seconds) op.composition.duration = Math.round(seconds * 30) * (TICKS_PER_SECOND / 30);
+            }
+            return built.ops;
+          },
+          { actor: "mcp-agent", message: `New ${kind} composition` },
+        );
+        if (!result.ok) return patchResponse(result);
+        return json({ ok: true, revision: result.revision, composition_id: compositionId });
       }),
   );
 

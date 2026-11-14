@@ -1,0 +1,22 @@
+{
+  "name": "@layerstage/edits",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Editing operations (add, duplicate, split, animate, storyboard) that build validated patches. Shared by the editor UI and the MCP server.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@layerstage/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
+}

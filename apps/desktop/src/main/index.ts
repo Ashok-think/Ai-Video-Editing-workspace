@@ -1,6 +1,8 @@
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type IpcMainInvokeEvent } from "electron";
+import type { AgentId, TurnRequest } from "@layerstage/agents/types";
 import { ASSET_SCHEME, IPC, type ExportRequest } from "../shared/api.ts";
+import { AgentService } from "./agent-service.ts";
 import { ProjectService } from "./project-service.ts";
 
 // Lets tests and portable setups keep app data in a chosen folder.
@@ -16,6 +18,12 @@ const service = new ProjectService(
   (project) => mainWindow?.webContents.send(IPC.externalChange, project),
   (progress) => mainWindow?.webContents.send(IPC.exportProgress, progress),
 );
+
+const agents = new AgentService(
+  () => (service.dir && service.projectName ? { dir: service.dir, name: service.projectName } : undefined),
+  (event) => mainWindow?.webContents.send(IPC.agentEvent, event),
+);
+const AGENT_IDS = new Set<AgentId>(["claude", "codex", "gemini", "copilot"]);
 
 /**
  * In development the example lives in the repository; packaged builds ship it
@@ -56,6 +64,22 @@ function registerIpc() {
     // Only reveal files inside the open project.
     const dir = service.dir;
     if (dir && typeof file === "string" && !path.relative(dir, file).startsWith("..")) shell.showItemInFolder(file);
+  });
+  handle(IPC.importAssets, async () => {
+    const result = await dialog.showOpenDialog(mainWindow!, {
+      title: "Import images and fonts",
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "Images and fonts", extensions: ["png", "jpg", "jpeg", "webp", "ttf", "otf"] }],
+    });
+    return result.canceled ? { imported: [], errors: [] } : service.importFiles(result.filePaths);
+  });
+  handle(IPC.listAgents, () => agents.list());
+  handle(IPC.agentPrompt, async (request: TurnRequest) => agents.prompt(request));
+  handle(IPC.agentCancel, async (agent: AgentId) => {
+    if (AGENT_IDS.has(agent)) await agents.cancel(agent);
+  });
+  handle(IPC.agentReset, async (agent: AgentId) => {
+    if (AGENT_IDS.has(agent)) agents.reset(agent);
   });
 }
 
@@ -107,6 +131,7 @@ app.on("window-all-closed", () => {
 // Release file watchers and export workers on every quit path. If shutdown
 // still stalls (seen on Linux under a virtual display), force the exit.
 app.on("before-quit", () => {
+  agents.close();
   service.close();
   setTimeout(() => app.exit(0), 3000).unref();
 });

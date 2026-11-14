@@ -1,11 +1,12 @@
-import { cp, stat } from "node:fs/promises";
+import { cp, readFile, stat } from "node:fs/promises";
 import { watch, type FSWatcher } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { net, utilityProcess, type UtilityProcess } from "electron";
+import { loadImage } from "@napi-rs/canvas";
 import type { PatchResult, Project } from "@layerstage/core";
 import { PROJECT_FILE, ProjectStore, resolveInside } from "@layerstage/engine";
-import type { ExportOutcome, ExportProgress, ExportRequest, OpenedProject } from "../shared/api.ts";
+import type { ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, OpenedProject } from "../shared/api.ts";
 import type { ExportJob, WorkerMessage } from "./export-worker.ts";
 import exportWorkerPath from "./export-worker.ts?modulePath";
 
@@ -28,6 +29,45 @@ export class ProjectService {
 
   get dir(): string | undefined {
     return this.store?.dir;
+  }
+
+  get projectName(): string | undefined {
+    return this.store?.project.name;
+  }
+
+  /** Copies images and fonts into the project's assets folder and registers them. */
+  async importFiles(files: string[]): Promise<ImportOutcome> {
+    const store = this.requireStore();
+    const imported: string[] = [];
+    const errors: string[] = [];
+    for (const file of files.slice(0, 50)) {
+      const ext = path.extname(file).toLowerCase();
+      const base = path.basename(file, ext);
+      const taken = new Set(Object.keys(store.project.assets));
+      let id = base.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 40) || "asset";
+      for (let i = 2; taken.has(id); i++) id = `${id.replace(/-\d+$/, "")}-${i}`;
+      try {
+        let result;
+        if ([".png", ".jpg", ".jpeg", ".webp"].includes(ext)) {
+          const image = await loadImage(await readFile(file));
+          const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+          result = await store.importAsset(file, { asset_id: id, kind: "image", mime, width: image.width, height: image.height });
+        } else if ([".ttf", ".otf"].includes(ext)) {
+          const family = base.replace(/[-_](Regular|Variable|VariableFont.*)$/i, "").replace(/[-_]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+          result = await store.importAsset(file, { asset_id: id, kind: "font", mime: ext === ".otf" ? "font/otf" : "font/ttf", family });
+        } else {
+          errors.push(`${path.basename(file)}: unsupported file type`);
+          continue;
+        }
+        if (result.ok) {
+          imported.push(id);
+          this.lastRevision = result.revision;
+        } else errors.push(`${path.basename(file)}: ${result.issues[0]?.message ?? result.reason}`);
+      } catch (error) {
+        errors.push(`${path.basename(file)}: ${(error as Error).message}`);
+      }
+    }
+    return { imported, errors, project: store.project };
   }
 
   async open(dir: string): Promise<OpenedProject> {

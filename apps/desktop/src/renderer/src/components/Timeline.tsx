@@ -1,0 +1,413 @@
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import {
+  Copy,
+  Eye,
+  EyeOff,
+  Lock,
+  Unlock,
+  Magnet,
+  MousePointer2,
+  Scissors,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+  Type,
+  Image as ImageIcon,
+  Square,
+  GripVertical,
+  Maximize2,
+} from "lucide-react";
+import { TICKS_PER_SECOND, computeEditability, formatTimecode, resolveText, snapToFrame, ticksPerFrame, ticksToSeconds, type Composition, type Node, type Project } from "@layerstage/core";
+import { deleteNode, duplicateNode, splitNode } from "@layerstage/edits";
+import { useComposition, useEditor } from "../store.ts";
+import { LevelBadge } from "../ui.tsx";
+import { IconButton, useSize } from "./common.tsx";
+import { useAssetUrl } from "./hooks.ts";
+
+type VideoComp = Extract<Composition, { kind: "video" }>;
+
+const HEAD_W = 210;
+const ROW_H = 40;
+const RULER_H = 26;
+const SNAP_PX = 7;
+
+const TYPE_ICON: Record<Node["type"], React.ReactNode> = { text: <Type size={13} />, image: <ImageIcon size={13} />, rect: <Square size={13} /> };
+
+function nodeLabel(project: Project, node: Node) {
+  if (node.type === "text") {
+    try {
+      return resolveText(project, node).replace(/\s+/g, " ");
+    } catch {
+      return node.name;
+    }
+  }
+  return node.name;
+}
+
+/** Bottom panel: a multi-track timeline for video compositions and a layer stack for stills. */
+export function BottomPanel() {
+  const comp = useComposition();
+  if (!comp) return null;
+  return comp.kind === "video" ? <VideoTimeline comp={comp} /> : <LayerStack comp={comp} />;
+}
+
+function useLayerActions() {
+  const project = useEditor((s) => s.project);
+  const edit = useEditor((s) => s.edit);
+  const select = useEditor((s) => s.select);
+  return {
+    toggleHidden: (node: Node) => void edit(node.hidden ? `Show ${node.name}` : `Hide ${node.name}`, [node.hidden ? { op: "update_node", node_id: node.node_id, unset: ["hidden"] } : { op: "update_node", node_id: node.node_id, set: { hidden: true } }]),
+    toggleLocked: (node: Node) => void edit(node.locked ? `Unlock ${node.name}` : `Lock ${node.name}`, [node.locked ? { op: "update_node", node_id: node.node_id, unset: ["locked"] } : { op: "update_node", node_id: node.node_id, set: { locked: true } }]),
+    reorder: (node: Node, index: number) => void edit(`Reorder ${node.name}`, [{ op: "reorder_node", node_id: node.node_id, index }]),
+    duplicate: (nodeId: string) => {
+      if (!project) return;
+      const r = duplicateNode(project, nodeId);
+      if (r) void edit("Duplicate layer", r.ops).then((ok) => ok && select(r.id));
+    },
+    remove: (nodeId: string) => project && void edit("Delete layer", deleteNode(project, nodeId)),
+  };
+}
+
+/** One row header used by both views: drag to reorder, eye, lock, editability. */
+function LayerHeader({ project, comp, node, index, selected, onSelect, dragState, showBadges = false }: {
+  showBadges?: boolean;
+  project: Project;
+  comp: Composition;
+  node: Node;
+  index: number;
+  selected: boolean;
+  onSelect(): void;
+  dragState: { from: number | undefined; setFrom(i: number | undefined): void; over: number | undefined; setOver(i: number | undefined): void };
+}) {
+  const actions = useLayerActions();
+  const e = computeEditability(node);
+  const shared = node.type === "text" && "variable" in node.text ? node.text.variable : undefined;
+  return (
+    <div
+      className={`track-head${selected ? " selected" : ""}${node.hidden ? " is-hidden" : ""}${dragState.over === index ? " drop-target" : ""}`}
+      data-testid={`layer-${node.node_id}`}
+      onClick={onSelect}
+      draggable
+      onDragStart={(ev) => {
+        dragState.setFrom(index);
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData("text/plain", node.node_id);
+      }}
+      onDragOver={(ev) => {
+        if (dragState.from === undefined) return;
+        ev.preventDefault();
+        dragState.setOver(index);
+      }}
+      onDragEnd={() => {
+        dragState.setFrom(undefined);
+        dragState.setOver(undefined);
+      }}
+      onDrop={(ev) => {
+        ev.preventDefault();
+        const from = dragState.from;
+        dragState.setFrom(undefined);
+        dragState.setOver(undefined);
+        if (from === undefined || from === index) return;
+        // Rows are listed top of stack first; node order is bottom first.
+        const total = comp.nodes.length;
+        const moving = comp.nodes[total - 1 - from];
+        if (moving) actions.reorder(moving, total - 1 - index);
+      }}
+      title={e.note}
+    >
+      <GripVertical size={12} className="grip" />
+      <span className={`track-icon t-${node.type}`}>{TYPE_ICON[node.type]}</span>
+      <span className="track-name">
+        <span className="track-title">{node.name}</span>
+        {shared && <span className="shared-chip" title={`Shared copy: ${shared}`}>{shared}</span>}
+      </span>
+      {showBadges ? (
+        <span className="track-badges">
+          <LevelBadge level={e.container} compact prefix="Container" />
+          <LevelBadge level={e.inner_content} compact prefix="Content" />
+        </span>
+      ) : (
+        <span />
+      )}
+      <button className={`row-toggle${node.hidden ? " on" : ""}`} aria-label={node.hidden ? "Show layer" : "Hide layer"} onClick={(ev) => (ev.stopPropagation(), actions.toggleHidden(node))}>
+        {node.hidden ? <EyeOff size={13} /> : <Eye size={13} />}
+      </button>
+      <button className={`row-toggle${node.locked ? " on" : ""}`} aria-label={node.locked ? "Unlock layer" : "Lock layer"} onClick={(ev) => (ev.stopPropagation(), actions.toggleLocked(node))}>
+        {node.locked ? <Lock size={13} /> : <Unlock size={13} />}
+      </button>
+    </div>
+  );
+}
+
+function LayerStack({ comp }: { comp: Extract<Composition, { kind: "image" }> }) {
+  const project = useEditor((s) => s.project)!;
+  const selectedNodeId = useEditor((s) => s.selectedNodeId);
+  const select = useEditor((s) => s.select);
+  const actions = useLayerActions();
+  const [from, setFrom] = useState<number>();
+  const [over, setOver] = useState<number>();
+  const nodes = [...comp.nodes].reverse();
+  return (
+    <div className="timeline layers-view" data-testid="layers">
+      <div className="tl-toolbar">
+        <span className="tl-title">Layers</span>
+        <span className="muted small">{comp.nodes.length} layers · top of the list is in front · drag to reorder</span>
+        <div className="tl-spacer" />
+        <IconButton icon={<Copy size={14} />} label="Duplicate" shortcut="Ctrl+D" disabled={!selectedNodeId} onClick={() => selectedNodeId && actions.duplicate(selectedNodeId)} />
+        <IconButton icon={<Trash2 size={14} />} label="Delete" shortcut="Del" disabled={!selectedNodeId} onClick={() => selectedNodeId && actions.remove(selectedNodeId)} />
+      </div>
+      <div className="layer-rows">
+        {nodes.map((node, i) => (
+          <div key={node.node_id} className="layer-row">
+            <LayerHeader project={project} comp={comp} node={node} index={i} selected={node.node_id === selectedNodeId} onSelect={() => select(node.node_id)} dragState={{ from, setFrom, over, setOver }} showBadges />
+            <div className={`layer-preview t-${node.type}`} onClick={() => select(node.node_id)}>
+              <span className="muted">{nodeLabel(project, node)}</span>
+              <span className="muted small">
+                {Math.round(node.transform.width)}×{Math.round(node.transform.height)} at {Math.round(node.transform.x)}, {Math.round(node.transform.y)}
+              </span>
+            </div>
+          </div>
+        ))}
+        {nodes.length === 0 && <p className="empty">This composition is empty. Add text, shapes or media from the left panel.</p>}
+      </div>
+    </div>
+  );
+}
+
+interface ClipDrag {
+  nodeId: string;
+  mode: "move" | "trim-start" | "trim-end";
+  startX: number;
+  origStart: number;
+  origDuration: number;
+  start: number;
+  duration: number;
+}
+
+function ImageStrip({ project, assetId }: { project: Project; assetId: string }) {
+  const url = useAssetUrl(project, assetId);
+  return url ? <span className="clip-strip" style={{ backgroundImage: `url("${url}")` }} /> : null;
+}
+
+function VideoTimeline({ comp }: { comp: VideoComp }) {
+  const project = useEditor((s) => s.project)!;
+  const tick = useEditor((s) => s.tick);
+  const selectedNodeId = useEditor((s) => s.selectedNodeId);
+  const pxPerSecond = useEditor((s) => s.pxPerSecond);
+  const snapping = useEditor((s) => s.snapping);
+  const setTick = useEditor((s) => s.setTick);
+  const setPlaying = useEditor((s) => s.setPlaying);
+  const select = useEditor((s) => s.select);
+  const edit = useEditor((s) => s.edit);
+  const setZoom = useEditor((s) => s.setZoom);
+  const setSnapping = useEditor((s) => s.setSnapping);
+  const actions = useLayerActions();
+  const [drag, setDrag] = useState<ClipDrag>();
+  const [snapLine, setSnapLine] = useState<number>();
+  const [scrubbing, setScrubbing] = useState(false);
+  const [from, setFrom] = useState<number>();
+  const [over, setOver] = useState<number>();
+  const [bodyRef, body] = useSize<HTMLDivElement>();
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const tpf = ticksPerFrame(comp.fps);
+  const pxPerTick = pxPerSecond / TICKS_PER_SECOND;
+  const contentWidth = Math.max(comp.duration * pxPerTick + 120, body.width - HEAD_W);
+  const x = (t: number) => t * pxPerTick;
+  const nodes = [...comp.nodes].reverse();
+
+  // Fit the whole composition into view the first time it opens.
+  const fittedFor = useRef<string>("");
+  useEffect(() => {
+    if (body.width > 0 && fittedFor.current !== comp.composition_id) {
+      fittedFor.current = comp.composition_id;
+      setZoom(((body.width - HEAD_W - 60) / comp.duration) * TICKS_PER_SECOND);
+    }
+  }, [body.width, comp.composition_id, comp.duration, setZoom]);
+
+  // Keep the playhead in view while playing.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const px = x(tick);
+    if (px < el.scrollLeft || px > el.scrollLeft + el.clientWidth - HEAD_W - 40) el.scrollLeft = Math.max(0, px - 80);
+  }, [tick]);
+
+  const tickAt = (clientX: number) => {
+    const el = scrollRef.current!;
+    const rect = el.getBoundingClientRect();
+    const px = clientX - rect.left - HEAD_W + el.scrollLeft;
+    return Math.max(0, Math.min(comp.duration - 1, snapToFrame(px / pxPerTick, comp.fps)));
+  };
+
+  /** Snap candidates: playhead, 0, end and every other clip's edges. */
+  const snapTargets = (exclude: string) => [0, comp.duration, tick, ...comp.nodes.filter((n) => n.node_id !== exclude).flatMap((n) => [n.timing?.start ?? 0, (n.timing?.start ?? 0) + (n.timing?.duration ?? comp.duration)])];
+  const snapValue = (value: number, exclude: string): { value: number; line?: number } => {
+    if (!snapping) return { value };
+    let best: number | undefined;
+    for (const t of snapTargets(exclude)) if (Math.abs(x(t) - x(value)) <= SNAP_PX && (best === undefined || Math.abs(t - value) < Math.abs(best - value))) best = t;
+    return best === undefined ? { value } : { value: best, line: best };
+  };
+
+  const beginClip = (e: RPointerEvent, node: Node, mode: ClipDrag["mode"]) => {
+    e.stopPropagation();
+    select(node.node_id);
+    if (node.locked || e.button !== 0) return;
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const start = node.timing?.start ?? 0;
+    const duration = node.timing?.duration ?? comp.duration;
+    setDrag({ nodeId: node.node_id, mode, startX: e.clientX, origStart: start, origDuration: duration, start, duration });
+  };
+
+  const moveClip = (e: RPointerEvent) => {
+    if (!drag) return;
+    const delta = snapToFrame((e.clientX - drag.startX) / pxPerTick, comp.fps);
+    if (drag.mode === "move") {
+      let start = Math.max(0, Math.min(drag.origStart + delta, comp.duration - drag.origDuration));
+      const a = snapValue(start, drag.nodeId);
+      const b = snapValue(start + drag.origDuration, drag.nodeId);
+      let line: number | undefined;
+      if (a.line !== undefined) ((start = a.value), (line = a.line));
+      else if (b.line !== undefined) ((start = b.value - drag.origDuration), (line = b.line));
+      start = Math.max(0, Math.min(start, comp.duration - drag.origDuration));
+      setSnapLine(line);
+      setDrag({ ...drag, start });
+    } else if (drag.mode === "trim-end") {
+      const s = snapValue(drag.origStart + drag.origDuration + delta, drag.nodeId);
+      const end = Math.max(drag.origStart + tpf, Math.min(s.value, comp.duration));
+      setSnapLine(s.line);
+      setDrag({ ...drag, duration: end - drag.origStart });
+    } else {
+      const s = snapValue(drag.origStart + delta, drag.nodeId);
+      const start = Math.max(0, Math.min(s.value, drag.origStart + drag.origDuration - tpf));
+      setSnapLine(s.line);
+      setDrag({ ...drag, start, duration: drag.origStart + drag.origDuration - start });
+    }
+  };
+
+  const endClip = () => {
+    const d = drag;
+    setDrag(undefined);
+    setSnapLine(undefined);
+    if (!d || (d.start === d.origStart && d.duration === d.origDuration)) return;
+    const node = comp.nodes.find((n) => n.node_id === d.nodeId);
+    void edit(`${d.mode === "move" ? "Move in time" : "Trim"} (${node?.name ?? d.nodeId})`, [{ op: "update_node", node_id: d.nodeId, set: { timing: { start: d.start, duration: d.duration } } }]);
+  };
+
+  const split = () => {
+    if (!selectedNodeId) return;
+    const r = splitNode(project, selectedNodeId, tick);
+    if (r) void edit("Split at playhead", r.ops).then((ok) => ok && select(r.id));
+    else useEditor.getState().setNotice({ kind: "info", text: "Move the playhead inside the selected clip to split it." });
+  };
+
+  // Ruler labels adapt to zoom.
+  const seconds = ticksToSeconds(comp.duration);
+  const stepSec = [0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60].find((s) => s * pxPerSecond >= 64) ?? 60;
+  const marks: number[] = [];
+  for (let s = 0; s <= seconds + 1e-6; s += stepSec) marks.push(Math.round(s * 1000) / 1000);
+  const minor = stepSec >= 1 ? Math.max(tpf, Math.round((stepSec * TICKS_PER_SECOND) / 5)) : stepSec * TICKS_PER_SECOND / 2;
+
+  const onWheel = (e: React.WheelEvent) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      setZoom(pxPerSecond * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
+    }
+  };
+
+  return (
+    <div className="timeline" data-testid="timeline" ref={bodyRef}>
+      <div className="tl-toolbar">
+        <IconButton icon={<MousePointer2 size={14} />} label="Select" active />
+        <IconButton icon={<Scissors size={14} />} label="Split at playhead" shortcut="S" testId="split" disabled={!selectedNodeId} onClick={split} />
+        <IconButton icon={<Copy size={14} />} label="Duplicate" shortcut="Ctrl+D" disabled={!selectedNodeId} onClick={() => selectedNodeId && actions.duplicate(selectedNodeId)} />
+        <IconButton icon={<Trash2 size={14} />} label="Delete" shortcut="Del" testId="delete" disabled={!selectedNodeId} onClick={() => selectedNodeId && actions.remove(selectedNodeId)} />
+        <span className="vsep" />
+        <IconButton icon={<Magnet size={14} />} label="Snapping" shortcut="N" testId="snap" active={snapping} onClick={() => setSnapping(!snapping)} />
+        <div className="tl-spacer" />
+        <span className="tc small" data-testid="timeline-timecode">
+          {formatTimecode(tick, comp.fps)}
+        </span>
+        <span className="vsep" />
+        <IconButton icon={<ZoomOut size={14} />} label="Zoom out" onClick={() => setZoom(pxPerSecond / 1.4)} />
+        <input className="zoom" type="range" min={20} max={800} value={Math.round(pxPerSecond)} aria-label="Timeline zoom" onChange={(e) => setZoom(Number(e.target.value))} />
+        <IconButton icon={<ZoomIn size={14} />} label="Zoom in" onClick={() => setZoom(pxPerSecond * 1.4)} />
+        <IconButton icon={<Maximize2 size={14} />} label="Fit timeline" onClick={() => setZoom(((body.width - HEAD_W - 60) / comp.duration) * TICKS_PER_SECOND)} />
+      </div>
+      <div className="tl-scroll" ref={scrollRef} onWheel={onWheel}>
+        <div className="tl-content" style={{ width: HEAD_W + contentWidth }}>
+          <div className="tl-ruler-row" style={{ height: RULER_H }}>
+            <div className="tl-corner" style={{ width: HEAD_W }}>
+              <span className="muted small">
+                {nodes.length} tracks · {comp.fps.num}/{comp.fps.den} fps
+              </span>
+            </div>
+            <div
+              className="tl-ruler"
+              data-testid="ruler"
+              style={{ width: contentWidth }}
+              onPointerDown={(e) => {
+                (e.currentTarget as Element).setPointerCapture(e.pointerId);
+                setScrubbing(true);
+                setPlaying(false);
+                setTick(tickAt(e.clientX));
+              }}
+              onPointerMove={(e) => scrubbing && setTick(tickAt(e.clientX))}
+              onPointerUp={() => setScrubbing(false)}
+            >
+              {Array.from({ length: Math.ceil(comp.duration / minor) + 1 }, (_, i) => (
+                <span key={`m${i}`} className="minor-tick" style={{ left: x(i * minor) }} />
+              ))}
+              {marks.map((s) => (
+                <span key={s} className="tick-mark" style={{ left: x(s * TICKS_PER_SECOND) }}>
+                  {stepSec < 1 ? `${s.toFixed(stepSec < 0.5 ? 2 : 1)}s` : formatTimecode(s * TICKS_PER_SECOND, comp.fps).slice(0, 5)}
+                </span>
+              ))}
+              <span className="comp-end" style={{ left: x(comp.duration) }} />
+            </div>
+          </div>
+          {nodes.map((node, i) => {
+            const live = drag?.nodeId === node.node_id ? drag : undefined;
+            const start = live ? live.start : (node.timing?.start ?? 0);
+            const duration = live ? live.duration : (node.timing?.duration ?? comp.duration);
+            const selected = node.node_id === selectedNodeId;
+            return (
+              <div key={node.node_id} className={`tl-row${selected ? " selected" : ""}`} style={{ height: ROW_H }}>
+                <div className="tl-head-cell" style={{ width: HEAD_W }}>
+                  <LayerHeader project={project} comp={comp} node={node} index={i} selected={selected} onSelect={() => select(node.node_id)} dragState={{ from, setFrom, over, setOver }} />
+                </div>
+                <div className="tl-lane" style={{ width: contentWidth }} onPointerDown={() => select(undefined)}>
+                  <div
+                    className={`clip t-${node.type}${node.locked ? " locked" : ""}${node.hidden ? " is-hidden" : ""}${selected ? " selected" : ""}`}
+                    data-testid={`clip-${node.node_id}`}
+                    style={{ left: x(start), width: Math.max(6, x(duration)) }}
+                    onPointerDown={(e) => beginClip(e, node, "move")}
+                    onPointerMove={moveClip}
+                    onPointerUp={endClip}
+                    title={`${node.name}: ${ticksToSeconds(start).toFixed(2)}s to ${ticksToSeconds(start + duration).toFixed(2)}s`}
+                  >
+                    {node.type === "image" && <ImageStrip project={project} assetId={node.asset_id} />}
+                    <span className="clip-label">
+                      {TYPE_ICON[node.type]}
+                      <span>{nodeLabel(project, node)}</span>
+                      <span className="clip-dur">{ticksToSeconds(duration).toFixed(1)}s</span>
+                    </span>
+                    {node.animations?.flatMap((a) => a.keys.map((k, ki) => <span key={`${a.property}-${ki}`} className="keyframe" style={{ left: x(k.at) }} title={`${a.property} = ${Math.round(k.value * 100) / 100}`} />))}
+                    <span className="trim trim-start" data-testid={`trim-start-${node.node_id}`} onPointerDown={(e) => beginClip(e, node, "trim-start")} onPointerMove={moveClip} onPointerUp={endClip} />
+                    <span className="trim trim-end" data-testid={`trim-end-${node.node_id}`} onPointerDown={(e) => beginClip(e, node, "trim-end")} onPointerMove={moveClip} onPointerUp={endClip} />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          <div className="tl-overlay" style={{ left: HEAD_W, width: contentWidth }}>
+            <span className="playhead" style={{ left: x(tick) }}>
+              <span className="playhead-cap" />
+            </span>
+            {snapLine !== undefined && <span className="snap-line" style={{ left: x(snapLine) }} />}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

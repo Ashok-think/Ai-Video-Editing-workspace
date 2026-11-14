@@ -137,6 +137,16 @@ describe("undo through inverse patches", () => {
     ["reorder", [{ op: "reorder_node", node_id: "poster-band", index: 4 }]],
     ["animations", [{ op: "set_animations", node_id: "reel-logo", animations: [] }]],
     ["composition", [{ op: "update_composition", composition_id: "reel", set: { name: "Story", stage: { background: "#123456" } } }]],
+    ["remove composition", [{ op: "remove_composition", composition_id: "poster" }]],
+    [
+      "add composition",
+      [
+        {
+          op: "add_composition",
+          composition: { composition_id: "square", name: "Square", kind: "image", stage: { width: 1080, height: 1080, background: { token: "brand.paper" } }, nodes: [] },
+        },
+      ],
+    ],
     [
       "several",
       [

@@ -8,8 +8,19 @@ A local-first desktop app for Windows, macOS and Linux where an AI agent and a p
 
 This repository is the **thin proof of concept** defined in section 5 of the independent audit ([docs/research/INDEPENDENT_AUDIT.md](docs/research/INDEPENDENT_AUDIT.md)). It is not the full product. AI decomposition of flat images and videos is deliberately **not** included yet.
 
-![Poster composition in the editor](docs/images/editor-poster.png)
-![Reel composition with timeline](docs/images/editor-reel.png)
+![Reel on the timeline with the agent chat](docs/images/editor-reel.png)
+![A video generated from the chat, editable on the timeline](docs/images/editor-generated-video.png)
+![Poster with the brand kit](docs/images/editor-poster.png)
+
+## The workspace
+
+- **Left rail:** Media (import images and fonts, drag onto the canvas), Text presets, Shapes, Brand kit (colours, fonts, shared copy) and Scenes (compositions with live thumbnails; new 9:16, 4:5, 1:1 or 16:9 still or video).
+- **Viewer:** composition tabs and click-to-select. Move, resize and rotate handles with snapping guides; double-click text to type on the canvas; drag media in; safe-area guides; frame-accurate transport.
+- **Inspector:** per-axis editability badges; text and shared copy; typography; brand swatches; position and size with alignment; drag-to-scrub number fields; timing; animation presets and keyframes at the playhead.
+- **Timeline:** a track per layer, with drag to reorder, hide, lock, move, trim at either edge, and split at the playhead (S). Also duplicate, delete, snapping to the playhead and clip edges (N), zoom, keyframe markers and image filmstrips. Still compositions show a layer stack instead.
+- **Agent chat:** your own Claude Code, Codex, Gemini CLI or Copilot over ACP, with the LayerStage MCP server attached. It shows steps live, takes `@` mentions, and opens agent-generated videos automatically. See [docs/AGENTS.md](docs/AGENTS.md).
+
+Shortcuts: Space play, ←/→ frame (Shift ×10), Home/End, Ctrl+Z / Ctrl+Shift+Z, Ctrl+D duplicate, Del delete, S split, N snapping, Enter edit text, arrow keys nudge (Shift ×10), Esc deselect.
 
 ## What works today
 
@@ -25,6 +36,9 @@ This repository is the **thin proof of concept** defined in section 5 of the ind
 | Local stdio MCP server: change the headline and `brand.primary`, apply patches, render previews, export | Done, for 2026-07-28 and 2025-era MCP clients | `packages/mcp-server/test/mcp.test.ts` |
 | Local PNG export, H.264 MP4 and VP9 WebM export with a licence report per file | Done (dev FFmpeg build is GPL; see below) | `packages/engine/test/export.test.ts` |
 | Per-axis editability: container, inner content, per property (Native / AI reconstructed / Flattened) | Done | `packages/core/test/evaluate.test.ts`, inspector |
+| Agent generates a new **editable** video (`storyboard_create`): title, points and CTA scenes as real layers with brand tokens, timing and keyframes | Done; opens on the timeline | `packages/edits/test/storyboard.test.ts`, `mcp.test.ts`, e2e test, `pnpm demo:agent` |
+| Chat panel drives an ACP agent that edits through the bundled MCP server | Done with a scripted ACP agent; real Claude, Codex, Gemini and Copilot not run here (accounts needed) | `packages/agents/test/session.test.ts`, Electron smoke test |
+| Split, duplicate, trim from both edges, animation presets, keyframe at the playhead, new compositions | Done | `packages/edits/test/operations.test.ts`, e2e |
 | Image-to-layers, OCR, object cut-outs, video decomposition | **Not started** (next stage per the audit) | |
 | Electron app launched and driven end to end (edit, agent edit, MP4 export) | Done in CI on macOS and Linux; Windows in progress | `apps/desktop/e2e-electron/app.spec.ts` |
 | Installers for Windows (.exe), macOS (.dmg) and Linux (.AppImage, .deb) | Linux AppImage built locally; all three built by the *Desktop installers* workflow | [docs/PLATFORMS.md](docs/PLATFORMS.md) |
@@ -35,11 +49,13 @@ This repository is the **thin proof of concept** defined in section 5 of the ind
 |---|---|---|
 | Language | TypeScript everywhere (TS 7) | One project model shared by the editor, the exporter and the MCP server |
 | Project model | `@layerstage/core`: Zod 4 schema, validator, id-addressed patch engine, integer tick timebase | Strict, declarative data (no code execution), exact frame times, atomic edits |
+| Editing operations | `@layerstage/edits`: add, duplicate, split, animate, storyboard | One implementation shared by the editor UI and the MCP server |
+| Agents | `@layerstage/agents`: ACP client (official SDK, Apache-2.0) and agent registry | Runs the person's own agent with their own sign-in |
 | Rendering | `@layerstage/render`: one Canvas 2D painter used by the preview and the exporter | What you see in the editor is what gets exported |
 | Local engine | `@layerstage/engine`: Skia via `@napi-rs/canvas` (MIT, prebuilt for Win/macOS/Linux) plus FFmpeg as a child process | Fast CPU rendering with no browser or GPU needed; ~3.8 ms per 1080×1920 frame measured |
 | Desktop shell | Electron 45 + electron-vite + React 19 + Zustand; installers by electron-builder | One code base for Windows, macOS and Linux with the same Chromium everywhere; sandboxed renderer; utility process for exports. Plain-language explanation in [docs/PLATFORMS.md](docs/PLATFORMS.md) |
 | Agent integration | `@layerstage/mcp-server` on the official MCP TypeScript SDK v2 (stdio) | Negotiates 2026-07-28 and still serves 2025-era clients |
-| Tests | Vitest (unit and integration), Playwright (UI end to end) | 73 unit and integration tests plus 10 end-to-end tests |
+| Tests | Vitest (unit and integration), Playwright (UI end to end, Electron smoke) | 90 unit and integration tests, 17 UI end-to-end tests, 6 Electron app tests |
 | Package manager | pnpm workspaces | Strict, fast, monorepo friendly |
 
 ## Quick start
@@ -55,6 +71,8 @@ pnpm test:e2e        # editor UI end-to-end tests (Playwright, Chromium)
 pnpm dev             # desktop app (Electron)
 pnpm dev:web         # same editor in a browser, in-memory, at http://localhost:5174
 pnpm dist            # installer for the current OS into apps/desktop/release/
+pnpm preview         # build and serve the browser preview at http://127.0.0.1:4180
+pnpm demo:agent      # act as an agent over MCP: generate, check, edit and export a video
 ```
 
 CLI:
@@ -82,6 +100,8 @@ The repository includes a `.mcp.json` for Claude Code that starts the server on 
 
 ```
 packages/core        project schema, validation, patches, time model, evaluation (pure TS, no I/O)
+packages/edits       editing operations and the storyboard (editable video) generator
+packages/agents      ACP client that runs Claude Code, Codex, Gemini CLI or Copilot with the MCP server attached
 packages/render      Canvas 2D painter and hit testing (browser and Node)
 packages/engine      project store (locking, atomic writes), PNG/MP4/WebM export, layerstage CLI
 packages/mcp-server  stdio MCP server scoped to one project folder
