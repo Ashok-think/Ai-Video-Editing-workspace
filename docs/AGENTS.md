@@ -29,6 +29,13 @@ Both paths use the same MCP tools and the same validated, revision-checked patch
 
 The snippet runs the MCP server inside LayerStage's own program (`LayerStage.exe` with `ELECTRON_RUN_AS_NODE=1`), so nothing else needs installing. Each snippet serves one project folder. For **Claude Code** in a terminal, copy the `claude mcp add …` command instead.
 
+### If it does not work
+
+- **Do not run the `npx … claude-agent-acp` command yourself.** It is the adapter LayerStage talks to in the background, and it only understands machine messages. Typing into it prints `"Parse error"`, which is expected.
+- `'C:\Program' is not recognized` in the chat: fixed in LayerStage after 0.1.0 (PR #5). Older builds could not start agents when Node.js is installed in `C:\Program Files`. Install the newer build.
+- `Claude Code is not set up` or a sign-in error: run `claude` once in a terminal and finish signing in, then restart LayerStage.
+- After the first start, `npx` downloads the adapter once (a few seconds). Later starts are quicker.
+
 ## AI disclosure
 
 Every accepted change is appended to the project's `history.jsonl` with who made it: `desktop-editor` for you, `mcp:<client name>` for an agent (for example `mcp:claude-code`). The name comes from the agent's MCP connection; a patch cannot set it, so an agent edit is never recorded as yours. Layers an agent creates carry `provenance.source: "agent"` with the same name.
