@@ -292,6 +292,9 @@ test("New video on the home screen creates a project folder and opens it", async
 
 test("an added MCP server is tested, its key stays hidden, and the chat agent gets it", async () => {
   const serverJs = path.join(repoRoot, "packages/mcp-server/dist/server.js");
+  // The test before ends on the home screen: open the example, which the chat works on.
+  await page.getByTestId("project-Launch kit").getByRole("button").first().click();
+  await expect(page.getByTestId("project-name")).toHaveText("Launch kit");
   await page.getByTestId("open-settings").click();
   await page.getByTestId("settings-tab-mcp").click();
   await page.getByTestId("add-mcp-server").click();
