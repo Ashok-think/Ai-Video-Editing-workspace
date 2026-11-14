@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { Patch, Project } from "@layerstage/core";
 import type { AgentId, TurnRequest } from "@layerstage/agents/types";
-import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type MenuCommand, type NewProjectRequest, type WorkspaceBridge } from "../shared/api.ts";
+import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type ExternalApp, type MenuCommand, type NewProjectRequest, type ProviderCheck, type ProviderInput, type WorkspaceBridge } from "../shared/api.ts";
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const wrapped = (_event: IpcRendererEvent, value: T) => listener(value);
@@ -32,6 +32,17 @@ const bridge: WorkspaceBridge = {
   connectionInfo: () => ipcRenderer.invoke(IPC.connectionInfo),
   credits: (compositionId: string) => ipcRenderer.invoke(IPC.credits, compositionId),
   onMenuCommand: (listener: (command: MenuCommand) => void) => subscribe(IPC.menuCommand, listener),
+  testAgent: (agent: AgentId) => ipcRenderer.invoke(IPC.testAgent, agent),
+  listProviders: () => ipcRenderer.invoke(IPC.listProviders),
+  checkProvider: (check: ProviderCheck) => ipcRenderer.invoke(IPC.checkProvider, check),
+  saveProvider: (input: ProviderInput) => ipcRenderer.invoke(IPC.saveProvider, input),
+  removeProvider: (id: string) => ipcRenderer.invoke(IPC.removeProvider, id),
+  listSkills: () => ipcRenderer.invoke(IPC.listSkills),
+  addSkill: (text?: string) => ipcRenderer.invoke(IPC.addSkill, text),
+  removeSkill: (name: string) => ipcRenderer.invoke(IPC.removeSkill, name),
+  setSkillEnabled: (name: string, enabled: boolean) => ipcRenderer.invoke(IPC.setSkillEnabled, name, enabled),
+  installSkillInClaudeCode: (name: string) => ipcRenderer.invoke(IPC.installSkill, name),
+  connectExternal: (app: ExternalApp) => ipcRenderer.invoke(IPC.connectExternal, app),
 };
 
 contextBridge.exposeInMainWorld("layerstage", bridge);

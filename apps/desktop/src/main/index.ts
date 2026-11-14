@@ -1,9 +1,13 @@
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type IpcMainInvokeEvent } from "electron";
-import type { AgentId, TurnRequest } from "@layerstage/agents/types";
+import { writeFile } from "node:fs/promises";
+import { isApiAgent, isCliAgent, type AgentId, type TurnRequest } from "@layerstage/agents/types";
 import { AUDIO_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_EXTENSIONS, VIDEO_EXTENSIONS } from "@layerstage/engine";
-import { ASSET_SCHEME, IPC, type ExportRequest, type NewProjectRequest, type OpenedProject } from "../shared/api.ts";
+import { ASSET_SCHEME, IPC, type ExportRequest, type ExternalApp, type NewProjectRequest, type OpenedProject, type ProviderCheck, type ProviderInput } from "../shared/api.ts";
 import { AgentService } from "./agent-service.ts";
+import { connectExternal } from "./connect-external.ts";
+import { ProviderStore } from "./providers.ts";
+import { SkillStore } from "./skills-store.ts";
 import { buildMenu } from "./menu.ts";
 import { ProjectService } from "./project-service.ts";
 import { RecentProjects } from "./recent.ts";
@@ -22,11 +26,19 @@ const service = new ProjectService(
   (progress) => mainWindow?.webContents.send(IPC.exportProgress, progress),
 );
 
+const providers = new ProviderStore(app.getPath("userData"));
+const skills = new SkillStore(app.getPath("userData"));
+/** Which project is open, for MCP servers started by Claude Desktop, Claude Code or Codex in follow mode. */
+const pointerFile = path.join(app.getPath("userData"), "current-project.json");
+
 const agents = new AgentService(
   () => (service.dir && service.projectName ? { dir: service.dir, name: service.projectName } : undefined),
   (event) => mainWindow?.webContents.send(IPC.agentEvent, event),
+  providers,
+  skills,
+  pointerFile,
 );
-const AGENT_IDS = new Set<AgentId>(["claude", "codex", "gemini", "copilot"]);
+const validAgent = (agent: unknown): agent is AgentId => typeof agent === "string" && (isCliAgent(agent) || isApiAgent(agent));
 
 /**
  * In development the example lives in the repository; packaged builds ship it
@@ -57,6 +69,7 @@ let recent: RecentProjects;
 async function opened(open: Promise<OpenedProject>): Promise<OpenedProject> {
   const result = await open;
   await recent.touch(result.dir).catch(() => undefined);
+  await writeFile(pointerFile, JSON.stringify({ dir: result.dir, name: result.project.name })).catch(() => undefined);
   return result;
 }
 
@@ -116,12 +129,59 @@ function registerIpc() {
     return result.canceled ? { imported: [], errors: [] } : service.importFiles(result.filePaths);
   });
   handle(IPC.listAgents, () => agents.list());
+  handle(IPC.testAgent, async (agent: AgentId) => {
+    if (!validAgent(agent)) throw new Error("Unknown agent");
+    return agents.test(agent);
+  });
+  handle(IPC.listProviders, () => providers.list());
+  handle(IPC.checkProvider, (check: ProviderCheck) => providers.check(check ?? { base_url: "" }));
+  handle(IPC.saveProvider, async (input: ProviderInput) => {
+    const saved = await providers.save(input);
+    agents.reset(`api:${saved.id}`);
+    return saved;
+  });
+  handle(IPC.removeProvider, async (id: string) => {
+    if (typeof id !== "string") return;
+    agents.reset(`api:${id}`);
+    await providers.remove(id);
+  });
+  handle(IPC.listSkills, () => skills.list());
+  handle(IPC.addSkill, async (text?: string) => {
+    let body = text;
+    let fileName: string | undefined;
+    if (typeof body !== "string") {
+      const picked = await dialog.showOpenDialog(mainWindow!, { title: "Add a skill (SKILL.md)", properties: ["openFile"], filters: [{ name: "Skill", extensions: ["md", "markdown", "txt"] }] });
+      const file = picked.filePaths[0];
+      if (picked.canceled || !file) return null;
+      const { readFile, stat } = await import("node:fs/promises");
+      if ((await stat(file)).size > 64 * 1024) throw new Error("A skill can be at most 64 KB");
+      body = await readFile(file, "utf8");
+      // A file called SKILL.md is named after its folder, as in Claude Code.
+      fileName = /^skill\.md$/i.test(path.basename(file)) ? path.basename(path.dirname(file)) : path.basename(file);
+    }
+    const added = await skills.add(body, fileName);
+    agents.resetAll(); // the next message starts fresh conversations that include the skill
+    return added;
+  });
+  handle(IPC.removeSkill, async (name: string) => {
+    await skills.remove(String(name));
+    agents.resetAll();
+  });
+  handle(IPC.setSkillEnabled, async (name: string, enabled: boolean) => {
+    await skills.setEnabled(String(name), Boolean(enabled));
+    agents.resetAll();
+  });
+  handle(IPC.installSkill, (name: string) => skills.installInClaudeCode(String(name)));
+  handle(IPC.connectExternal, async (appName: ExternalApp) => {
+    if (!["claude-code", "codex", "claude-desktop"].includes(appName)) throw new Error("Unknown app");
+    return connectExternal(appName, agents.followLaunch());
+  });
   handle(IPC.agentPrompt, async (request: TurnRequest) => agents.prompt(request));
   handle(IPC.agentCancel, async (agent: AgentId) => {
-    if (AGENT_IDS.has(agent)) await agents.cancel(agent);
+    if (validAgent(agent)) await agents.cancel(agent);
   });
   handle(IPC.agentReset, async (agent: AgentId) => {
-    if (AGENT_IDS.has(agent)) agents.reset(agent);
+    if (validAgent(agent)) agents.reset(agent);
   });
 }
 

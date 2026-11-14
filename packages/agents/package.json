@@ -2,21 +2,22 @@
   "name": "@layerstage/agents",
   "version": "0.1.0",
   "private": true,
-  "description": "Connects the person's own coding agent (Claude Code, Codex, Gemini CLI, GitHub Copilot) to a LayerStage project over the Agent Client Protocol, with the LayerStage MCP server attached.",
+  "description": "Connects the person's own agent to a LayerStage project: Claude Code, Codex, Gemini CLI and GitHub Copilot over the Agent Client Protocol, or any OpenAI-compatible API, always through the LayerStage MCP server.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./types": "./src/types.ts"
+    "./types": "./src/types.ts",
+    "./skills": "./src/skills.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "pnpm --filter @layerstage/mcp-server run build && vitest run"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.6.0"
+    "@agentclientprotocol/sdk": "2.6.0",
+    "@modelcontextprotocol/client": "2.4.0"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.4.0",
     "@types/node": "26.6.6",
     "tsx": "4.23.15",
     "typescript": "7.0.2",

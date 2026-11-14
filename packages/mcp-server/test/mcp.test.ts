@@ -1,4 +1,4 @@
-import { cp, mkdtemp, readFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -187,6 +187,26 @@ describe("Video Director MCP over stdio", () => {
     expect(exported.ai_disclosure).toEqual({ metadata: "Created with LayerStage. AI-assisted by layerstage-test (1 edited).", visible_label: "Made with AI · LayerStage" });
     const quiet = data(await client.callTool({ name: "export_composition", arguments: { composition_id: "poster", label: "never" } }));
     expect(quiet.ai_disclosure.visible_label).toBeNull();
+  }, 30000);
+
+  it("in --follow mode, one connection works on whichever project the app has open", async () => {
+    const a = await tempProject();
+    const b = await tempProject();
+    const pointer = path.join(await mkdtemp(path.join(os.tmpdir(), "layerstage-follow-")), "current-project.json");
+    const client = new Client({ name: "follow-test", version: "0.0.0" });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverJs, "--follow", pointer], stderr: "pipe" }));
+    clients.push(client);
+    // Nothing open yet: a clear message instead of a crash.
+    const none = await client.callTool({ name: "project_summary", arguments: {} });
+    expect(none.isError).toBe(true);
+    expect(JSON.stringify(none.content)).toContain("No project is open in LayerStage");
+
+    await writeFile(pointer, JSON.stringify({ dir: a }));
+    expect(data(await client.callTool({ name: "variable_set", arguments: { name: "headline", value: "In A" } })).ok).toBe(true);
+    await writeFile(pointer, JSON.stringify({ dir: b }));
+    expect(data(await client.callTool({ name: "variable_set", arguments: { name: "headline", value: "In B" } })).ok).toBe(true);
+    expect((await readProject(a)).variables.headline.value).toBe("In A");
+    expect((await readProject(b)).variables.headline.value).toBe("In B");
   }, 30000);
 
   it("renders a preview image without touching the project", async () => {

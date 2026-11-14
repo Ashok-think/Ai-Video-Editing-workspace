@@ -48,7 +48,7 @@ export function isAgentActor(actor: string | undefined): boolean {
 
 const KNOWN_AGENTS: [RegExp, string][] = [
   [/claude/i, "Claude"],
-  [/codex|openai/i, "Codex"],
+  [/codex/i, "Codex"],
   [/gemini/i, "Gemini"],
   [/copilot/i, "GitHub Copilot"],
   [/cursor/i, "Cursor"],
@@ -58,6 +58,9 @@ const KNOWN_AGENTS: [RegExp, string][] = [
 /** Readable name for an agent actor or provenance entry. */
 export function agentName(raw: string | undefined): string {
   if (!raw) return "an AI agent";
+  // Models used through an API key: "gpt-4.1 via OpenAI", recorded as the model and provider the person chose.
+  const via = /^(?:mcp:)?(.{1,60}? via .{1,40})$/.exec(raw);
+  if (via) return via[1]!;
   if (/claude[-_ ]?code/i.test(raw)) return "Claude Code";
   for (const [re, name] of KNOWN_AGENTS) if (re.test(raw)) return name;
   const rest = raw.replace(/^(mcp|agent)[:-]?/i, "").trim();

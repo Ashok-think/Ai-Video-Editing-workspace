@@ -82,6 +82,45 @@ test.describe("settings", () => {
   });
 });
 
+test.describe("connections, API keys and skills", () => {
+  test("the guide explains how connecting works and answers the terminal question", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("home-guide").click();
+    const guide = page.getByTestId("guide");
+    await expect(guide).toContainText("What happens when you ask the agent for a video");
+    await guide.getByText("I ran claude in a terminal").click();
+    await expect(guide).toContainText("LayerStage starts Claude Code for you in the background");
+    await guide.getByText("Parse error").first().click();
+    await expect(guide).toContainText("Close that window");
+  });
+
+  test("skills can be written, turned off and deleted", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("home-settings").click();
+    await page.getByTestId("settings-tab-skills").click();
+    await expect(page.getByTestId("skill-layerstage")).toContainText("built in");
+    await page.getByTestId("skill-write").click();
+    await page.getByTestId("skill-text").fill("---\nname: Caption style\ndescription: Captions for every video\n---\n\nAdd captions at the bottom in white.");
+    await page.getByTestId("skill-save").click();
+    await expect(page.getByTestId("skill-caption-style")).toContainText("Captions for every video");
+    await page.getByTestId("skill-caption-style").locator(".switch").click();
+    await expect(page.getByTestId("skill-toggle-caption-style")).not.toBeChecked();
+    await page.getByTestId("skill-caption-style").getByRole("button", { name: "Delete caption-style" }).click();
+    await expect(page.getByTestId("skill-caption-style")).toHaveCount(0);
+  });
+
+  test("the chat picker leads to agent setup and API keys", async ({ page }) => {
+    await page.goto("/?project=example");
+    await page.getByTestId("agent-picker").click();
+    await page.getByTestId("picker-api").click();
+    await expect(page.getByTestId("api-keys")).toContainText("tool calling");
+    // The browser preview cannot keep keys; it says so instead of failing later.
+    await expect(page.getByTestId("api-keys")).toContainText("API keys work in the desktop app");
+    await page.getByTestId("settings-tab-connections").click();
+    await expect(page.getByTestId("connections")).toContainText("you install and sign in to your agent once");
+  });
+});
+
 test.describe("full screen", () => {
   test("the preview goes full screen from its button and Esc brings it back", async ({ page }) => {
     await page.goto("/?project=example");

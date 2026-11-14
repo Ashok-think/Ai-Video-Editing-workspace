@@ -72,6 +72,12 @@ test("home, settings and light theme screenshots", async ({ page }) => {
   await page.getByTestId("home-connections").click();
   await expect(page.getByTestId("connection-claude")).toBeVisible();
   await page.screenshot({ path: path.join(out, "settings-connections.png") });
+  await page.getByTestId("settings-tab-guide").click();
+  await page.getByTestId("guide").getByText("I ran claude in a terminal").click();
+  await page.screenshot({ path: path.join(out, "settings-guide.png") });
+  await page.getByTestId("settings-tab-skills").click();
+  await page.getByTestId("skill-write").click();
+  await page.screenshot({ path: path.join(out, "settings-skills.png") });
 
   await page.getByTestId("settings-tab-appearance").click();
   await page.getByTestId("theme-light").click();

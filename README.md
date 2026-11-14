@@ -51,6 +51,7 @@ Shortcuts follow CapCut's desktop defaults where the same action exists: Space p
 | Video and audio layers: import (probed with FFmpeg), video drawn on the stage, music and sound effects with volume and fades, waveforms, in-point trim, split; preview sound via WebAudio; export decodes the video and mixes the sound (AAC in MP4, Opus in WebM) | Done | `packages/engine/test/media.test.ts`, `packages/core/test/media.test.ts`, `apps/desktop/e2e/media.spec.ts`, Electron smoke test |
 | Agents place media (`media_add`) and generated videos get the project's music bed | Done | `mcp.test.ts`, `storyboard.test.ts` |
 | Home screen, new video and poster, recent projects; settings with themes; CapCut-style shortcuts; full screen with Esc | Done | `apps/desktop/e2e/workspace.spec.ts`, Electron smoke test |
+| Agent connections that really test; one-click setup for Claude Desktop, Claude Code and Codex (MCP follow mode); OpenAI-compatible API keys with model lists; skills | Done | `packages/agents/test/openai.test.ts`, `mcp.test.ts`, Electron smoke test |
 | AI disclosure: history of who changed what, metadata in PNG/MP4/WebM, optional visible label, AI badges | Done | `packages/core/test/credits.test.ts`, `packages/engine/test/disclosure.test.ts`, `mcp.test.ts`, e2e |
 | Image-to-layers, OCR, object cut-outs, video decomposition | **Not started** (next stage per the audit) | |
 | Electron app launched and driven end to end (edit, agent edit, MP4 export) | Done in CI on macOS and Linux; Windows in progress | `apps/desktop/e2e-electron/app.spec.ts` |
@@ -102,7 +103,7 @@ Exports go to `<project>/exports/` with a `.report.json` next to each file. The 
 
 ## Connect an AI agent
 
-**In the installed app:** open **Settings → Connections** (or **Connect Claude** on the home screen). It checks what is installed, lists the setup steps, and gives copy-paste commands for Claude Desktop, Claude Code, Codex and VS Code that point at the open project. Step-by-step guide: [docs/AGENTS.md](docs/AGENTS.md#connect-claude-step-by-step).
+**In the installed app:** open **Settings → Connect agents** (or **Connect Claude** on the home screen). It checks what is installed, has a **Test** button that really starts the agent, and adds LayerStage to Claude Desktop, Claude Code or Codex with one click. **API keys** connects any OpenAI-compatible provider or a local model (base URL, key, model list), and **Skills** adds instructions every agent follows. **How it works** explains it all. Step-by-step guide: [docs/AGENTS.md](docs/AGENTS.md#connect-claude-step-by-step).
 
 **From a checkout of this repository:**
 

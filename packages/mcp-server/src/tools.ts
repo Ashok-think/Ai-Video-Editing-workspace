@@ -81,7 +81,15 @@ async function guard(fn: () => Promise<ToolResult>): Promise<ToolResult> {
 
 const PREVIEW_MAX = 720;
 
-export function createServer(store: ProjectStore): McpServer {
+/**
+ * A fixed project, or a function that returns the project to work on for each
+ * call. LayerStage's desktop app uses the second form, so one connection
+ * follows whichever project is open in the editor.
+ */
+export type ProjectSource = ProjectStore | (() => Promise<ProjectStore>);
+
+export function createServer(source: ProjectSource): McpServer {
+  const current = async () => (typeof source === "function" ? source() : source);
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
 
   /**
@@ -93,7 +101,10 @@ export function createServer(store: ProjectStore): McpServer {
     const client = server.server.getClientVersion()?.name?.replace(/[^\w .@/-]/g, "").slice(0, 80);
     return client ? `mcp:${client}` : "mcp:agent";
   };
-  const credit = async (compositionId: string) => creditsFor(store.project, compositionId, await store.history());
+  const credit = async (compositionId: string) => {
+    const store = await current();
+    return creditsFor(store.project, compositionId, await store.history());
+  };
   /** Marks nodes an agent creates with who made them. */
   const stamp = (ops: PatchOp[], tool: string) => {
     const provenance = { source: "agent" as const, actor: actor(), tool };
@@ -112,7 +123,7 @@ export function createServer(store: ProjectStore): McpServer {
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
-    () => guard(async () => json(summarizeProject(await store.reload()))),
+    () => guard(async () => json(summarizeProject(await (await current()).reload()))),
   );
 
   server.registerTool(
@@ -125,6 +136,7 @@ export function createServer(store: ProjectStore): McpServer {
     },
     ({ node_id }) =>
       guard(async () => {
+        const store = await current();
         const project = await store.reload();
         const loc = findNode(project, node_id);
         if (!loc) return json({ ok: false, error: `Unknown node "${node_id}"` }, true);
@@ -148,7 +160,7 @@ export function createServer(store: ProjectStore): McpServer {
         "Apply id-addressed operations atomically. base_revision must equal the current revision. Ops: set_variable, remove_variable, set_token, remove_token, add_node, remove_node, reorder_node, update_node (set/unset), set_animations, update_composition, add_asset, remove_asset. All ops apply or none do. Times are integer ticks (705600000 per second).",
       inputSchema: Patch,
     },
-    (patch) => guard(async () => patchResponse(await store.apply({ ...patch, actor: actor() }))),
+    (patch) => guard(async () => patchResponse(await (await current()).apply({ ...patch, actor: actor() }))),
   );
 
   server.registerTool(
@@ -161,6 +173,7 @@ export function createServer(store: ProjectStore): McpServer {
     },
     ({ name, value }) =>
       guard(async () => {
+        const store = await current();
         const result = await store.update(
           (p) => [{ op: "set_variable", name, variable: { ...(p.variables[name] ?? {}), type: "text", value } }],
           { actor: actor(), message: `Set ${name}` },
@@ -180,6 +193,7 @@ export function createServer(store: ProjectStore): McpServer {
     },
     ({ name, value }) =>
       guard(async () => {
+        const store = await current();
         const result = await store.update(
           (p) => {
             const existing = p.tokens[name];
@@ -214,6 +228,7 @@ export function createServer(store: ProjectStore): McpServer {
     },
     (input) =>
       guard(async () => {
+        const store = await current();
         let scenes: ReturnType<typeof buildStoryboard>["scenes"] = [];
         let compositionId = "";
         const result = await store.update(
@@ -252,6 +267,7 @@ export function createServer(store: ProjectStore): McpServer {
     },
     ({ kind, format, name, seconds }) =>
       guard(async () => {
+        const store = await current();
         const preset = FORMAT_PRESETS[{ "9:16": 0, "4:5": 1, "1:1": 2, "16:9": 3 }[format]]!;
         let compositionId = "";
         const result = await store.update(
@@ -290,6 +306,7 @@ export function createServer(store: ProjectStore): McpServer {
     },
     ({ composition_id, asset_id, start_seconds, duration_seconds, source_start_seconds, volume, role }) =>
       guard(async () => {
+        const store = await current();
         let nodeId = "";
         const result = await store.update(
           (p) => {
@@ -335,6 +352,7 @@ export function createServer(store: ProjectStore): McpServer {
     },
     () =>
       guard(async () => {
+        const store = await current();
         await store.reload();
         const issues = await store.verifyAssets();
         return json({ ok: issues.length === 0, revision: store.project.revision, issues }, issues.length > 0);
@@ -351,6 +369,7 @@ export function createServer(store: ProjectStore): McpServer {
     },
     ({ composition_id, time_seconds }) =>
       guard(async () => {
+        const store = await current();
         const project = await store.reload();
         const comp = findComposition(project, composition_id);
         if (!comp) return json({ ok: false, error: `Unknown composition "${composition_id}"` }, true);
@@ -388,6 +407,7 @@ export function createServer(store: ProjectStore): McpServer {
     },
     ({ composition_id, format, label }) =>
       guard(async () => {
+        const store = await current();
         const project = await store.reload();
         const comp = findComposition(project, composition_id);
         if (!comp) return json({ ok: false, error: `Unknown composition "${composition_id}"` }, true);

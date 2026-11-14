@@ -1,0 +1,144 @@
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import { cp, mkdtemp, readFile } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { ApiAgent, agentInstructions, formatSkill, listModels, normalizeBaseUrl, parseSkill, skillsInstructions, type AgentEvent } from "../src/index.ts";
+
+const root = path.resolve(import.meta.dirname, "../../..");
+const mcpServer = path.join(root, "packages/mcp-server/dist/server.js");
+
+async function tempProject() {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "layerstage-api-"));
+  await cp(path.join(root, "examples/launch-kit"), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}exports`) });
+  return dir;
+}
+
+const servers: Server[] = [];
+afterEach(() => servers.splice(0).forEach((s) => s.close()));
+
+interface Seen {
+  path: string;
+  auth?: string;
+  body?: { model: string; messages: { role: string; content: unknown; tool_call_id?: string }[]; tools?: { function: { name: string } }[] };
+}
+
+/** A fake OpenAI-compatible server. `/v1` only, a fixed key, and a scripted conversation. */
+async function fakeProvider(script: ((seen: Seen) => unknown)[]) {
+  const seen: Seen[] = [];
+  const read = (req: IncomingMessage) => new Promise<string>((resolve) => {
+    let b = "";
+    req.on("data", (c) => (b += c));
+    req.on("end", () => resolve(b));
+  });
+  const server = createServer(async (req, res) => {
+    const body = await read(req);
+    const entry: Seen = { path: req.url ?? "", ...(req.headers.authorization ? { auth: req.headers.authorization } : {}), ...(body ? { body: JSON.parse(body) } : {}) };
+    seen.push(entry);
+    const json = (status: number, value: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
+    if (req.headers.authorization !== "Bearer sk-test") return json(401, { error: { message: "Incorrect API key provided" } });
+    if (req.url === "/v1/models") return json(200, { object: "list", data: [{ id: "model-b" }, { id: "model-a" }] });
+    if (req.url === "/v1/chat/completions") {
+      const step = script.shift();
+      return step ? json(200, { choices: [{ message: step(entry) }] }) : json(500, { error: "script ended" });
+    }
+    json(404, { error: { message: "Not found" } });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  servers.push(server);
+  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen };
+}
+
+const call = (id: string, name: string, args: unknown) => ({ id, type: "function", function: { name, arguments: JSON.stringify(args) } });
+
+describe("OpenAI-compatible providers", () => {
+  it("checks the connection, finds /v1 by itself and lists the models", async () => {
+    const p = await fakeProvider([]);
+    const result = await listModels({ base_url: `${p.base}/`, api_key: "sk-test" });
+    expect(result).toEqual({ base_url: `${p.base}/v1`, models: ["model-a", "model-b"] });
+    await expect(listModels({ base_url: `${p.base}/v1`, api_key: "wrong" })).rejects.toThrow(/HTTP 401: Incorrect API key provided\. Check the API key/);
+  });
+
+  it("refuses unsafe base URLs", () => {
+    expect(normalizeBaseUrl(" https://api.openai.com/v1/ ")).toBe("https://api.openai.com/v1");
+    expect(normalizeBaseUrl("http://localhost:11434/v1")).toBe("http://localhost:11434/v1");
+    expect(() => normalizeBaseUrl("http://api.example.com/v1")).toThrow(/https/);
+    expect(() => normalizeBaseUrl("https://user:key@api.example.com")).toThrow(/API key field/);
+    expect(() => normalizeBaseUrl("api.openai.com")).toThrow(/full URL/);
+  });
+
+  it("edits the project through the LayerStage tools and answers", async () => {
+    const dir = await tempProject();
+    const p = await fakeProvider([
+      () => ({ content: null, tool_calls: [call("c1", "project_summary", {})] }),
+      (seen) => {
+        // The tool result reached the model.
+        expect(JSON.stringify(seen.body!.messages.at(-1))).toContain("revision");
+        return { content: null, tool_calls: [call("c2", "variable_set", { name: "headline", value: "Hello from an API model" })] };
+      },
+      () => ({ content: "Changed the headline in LayerStage. Every layer stays editable." }),
+    ]);
+    const events: AgentEvent[] = [];
+    const agent = new ApiAgent({
+      endpoint: { base_url: `${p.base}/v1`, api_key: "sk-test" },
+      model: "model-a",
+      providerName: "Test provider",
+      mcp: { name: "layerstage", command: process.execPath, args: [mcpServer, "--project", dir] },
+      instructions: agentInstructions("Launch kit", [], [parseSkill("---\nname: Brand voice\ndescription: Copy rules\n---\nAlways write in a friendly voice.")]),
+      onEvent: (e) => events.push(e),
+    });
+    try {
+      expect(await agent.prompt("Change the headline")).toBe("end_turn");
+    } finally {
+      agent.close();
+    }
+    const project = JSON.parse(await readFile(path.join(dir, "project.json"), "utf8"));
+    expect(project.variables.headline.value).toBe("Hello from an API model");
+    // Recorded as AI, under the model and provider.
+    const history = (await readFile(path.join(dir, "history.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l).actor);
+    expect(history).toEqual(["mcp:model-a via Test provider"]);
+    const first = p.seen.find((s) => s.path === "/v1/chat/completions")!;
+    expect(first.auth).toBe("Bearer sk-test");
+    expect(first.body!.model).toBe("model-a");
+    expect(first.body!.tools!.map((t) => t.function.name)).toContain("storyboard_create");
+    const system = String(first.body!.messages[0]!.content);
+    expect(system).toContain("Always build editable results");
+    expect(system).toContain("Skill: brand-voice");
+    expect(events.filter((e) => e.type === "tool").map((e) => (e as { status: string }).status)).toEqual(["in_progress", "completed", "in_progress", "completed"]);
+    expect(events.find((e) => e.type === "message")).toEqual({ type: "message", text: "Changed the headline in LayerStage. Every layer stays editable." });
+  }, 30000);
+
+  it("reports provider errors in the chat and keeps working afterwards", async () => {
+    const dir = await tempProject();
+    const p = await fakeProvider([() => ({ content: "Second try works." })]);
+    const events: AgentEvent[] = [];
+    const agent = new ApiAgent({
+      endpoint: { base_url: `${p.base}/v1`, api_key: "sk-wrong" },
+      model: "model-a",
+      providerName: "Test",
+      mcp: { name: "layerstage", command: process.execPath, args: [mcpServer, "--project", dir] },
+      instructions: agentInstructions("Launch kit"),
+      onEvent: (e) => events.push(e),
+    });
+    try {
+      expect(await agent.prompt("hi")).toBe("error");
+      expect(events.find((e) => e.type === "error")).toMatchObject({ message: expect.stringMatching(/HTTP 401.*Check the API key/) });
+    } finally {
+      agent.close();
+    }
+  }, 30000);
+});
+
+describe("skills", () => {
+  it("reads SKILL.md files with or without front matter", () => {
+    const s = parseSkill('---\nname: "Ad Maker"\ndescription: Short vertical ads\n---\n\n# Ad maker\n\nUse 9:16 and three scenes.\r\n');
+    expect(s).toEqual({ name: "ad-maker", description: "Short vertical ads", body: "# Ad maker\n\nUse 9:16 and three scenes." });
+    expect(parseSkill("# Captions\n\nAlways add captions at the bottom.")).toMatchObject({ name: "captions", description: "Always add captions at the bottom." });
+    expect(() => parseSkill("---\nname: x\n---\n")).toThrow(/no instructions/);
+    expect(() => parseSkill("x".repeat(70 * 1024))).toThrow(/64 KB/);
+    expect(parseSkill(formatSkill(s))).toEqual(s);
+    expect(skillsInstructions([])).toBe("");
+    expect(skillsInstructions([s])).toContain("When to use: Short vertical ads");
+  });
+});

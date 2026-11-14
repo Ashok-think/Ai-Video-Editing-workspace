@@ -39,6 +39,8 @@ describe("AI disclosure credits", () => {
     expect(["mcp:claude-code", "mcp-agent", "agent", "demo-assistant"].map(isAgentActor)).toEqual([true, true, true, true]);
     expect(["desktop-editor", "import", "example", undefined].map(isAgentActor)).toEqual([false, false, false, false]);
     expect(agentName("mcp:some-new-tool")).toBe("some-new-tool");
+    expect(agentName("mcp:gpt-4.1 via OpenAI")).toBe("gpt-4.1 via OpenAI");
+    expect(agentName("mcp:llama3.1 via Ollama")).toBe("llama3.1 via Ollama");
     expect(agentName("mcp:agent")).toBe("an AI agent");
     const text = `${JSON.stringify(entry("mcp:claude-code", ["a"], ["reel"]))}\n{"revision": 2, "actor": "mcp:cl`;
     expect(parseHistory(text)).toHaveLength(1);

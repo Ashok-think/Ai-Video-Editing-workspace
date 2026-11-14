@@ -285,10 +285,10 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: 2.6.0
         version: 2.6.0(@modelcontextprotocol/server@2.4.0)(zod@4.6.7)
-    devDependencies:
       '@modelcontextprotocol/client':
         specifier: 2.4.0
         version: 2.4.0
+    devDependencies:
       '@types/node':
         specifier: 26.6.6
         version: 26.6.6

@@ -11,23 +11,52 @@ Both paths use the same MCP tools and the same validated, revision-checked patch
 
 ## Connect Claude step by step
 
-**Settings → Connections** in the app shows the same steps, checks each one on your computer, and fills in the exact paths.
+**Settings → Connect agents** in the app shows the same steps, checks each one on your computer, and has a **Test** button that really starts the agent.
+
+**How it works:** you install and sign in to Claude Code once, in a terminal. After that LayerStage starts it for you in the background whenever you chat (through Claude Code's official ACP adapter, fetched with `npx`), connected to the open project. You do not type into a terminal again.
 
 **A. Claude in LayerStage's chat panel** (Windows, macOS or Linux):
 
 1. Install Claude Code from https://claude.com/download.
-2. Open a terminal (on Windows: Start → Terminal), run `claude`, and sign in with your Claude account. You only do this once.
-3. Install Node.js 22 or newer from https://nodejs.org. LayerStage starts Claude Code through its ACP adapter with `npx`.
-4. Restart LayerStage. Settings → Connections should show **Claude Code · Ready**.
-5. Open a project, choose **Claude Code** at the top of the chat panel, and type what you want, for example *"Make a 10 second video about our summer sale"*.
+2. Open a terminal (on Windows: Start → Terminal), run `claude`, and sign in with your Claude account. If `claude` already works for you, this step is done.
+3. Install Node.js 22 or newer from https://nodejs.org.
+4. In LayerStage, open a project, then Settings → **Connect agents** → **Test** next to Claude Code. The first test can take up to a minute while the adapter downloads. It should say **Ready**.
+5. Choose **Claude Code** at the top of the chat panel and type what you want, for example *"Make a 10 second video about our summer sale"*.
 
-**B. LayerStage's tools inside the Claude Desktop app:**
+**B. LayerStage's tools inside Claude Desktop, Claude Code or Codex:**
 
-1. Open a project in LayerStage, then Settings → Connections.
-2. Copy the **Claude Desktop** snippet. In Claude Desktop open Settings → Developer → Edit config, paste the `layerstage` entry under `mcpServers` and save. On Windows the file is `%APPDATA%\Claude\claude_desktop_config.json`.
-3. Restart Claude Desktop. The `layerstage` tools appear in the chat's tool list.
+1. Settings → Connect agents → **Use LayerStage from your agent app** → **Add LayerStage to Claude Desktop** (or Claude Code, or Codex).
+   - Claude Desktop: LayerStage adds an entry to `claude_desktop_config.json` and keeps a backup (`…before-layerstage.json`). Quit Claude Desktop completely and open it again.
+   - Claude Code: LayerStage runs `claude mcp add --scope user …`. Start a new `claude` session and type `/mcp`.
+   - Codex: LayerStage runs `codex mcp add …`. Start a new `codex` session and type `/mcp`.
+2. Keep LayerStage open. The server always works on the project that is open in LayerStage (follow mode), so you set it up once for every project.
 
-The snippet runs the MCP server inside LayerStage's own program (`LayerStage.exe` with `ELECTRON_RUN_AS_NODE=1`), so nothing else needs installing. Each snippet serves one project folder. For **Claude Code** in a terminal, copy the `claude mcp add …` command instead.
+The server runs inside LayerStage's own program (`LayerStage.exe` with `ELECTRON_RUN_AS_NODE=1`), so nothing else needs installing. "Set it up by hand instead" shows the same entries to copy.
+
+## API keys (OpenAI-compatible)
+
+No agent program? Settings → **API keys** connects any service that speaks the OpenAI chat completions API, or a model on your own computer:
+
+1. Pick a preset (OpenAI, OpenRouter, Google Gemini, Groq, DeepSeek, Mistral, Together, Ollama, LM Studio) or type a base URL.
+2. Paste the API key (not needed for Ollama or LM Studio).
+3. **Check connection and load models.** LayerStage calls `GET <base>/models`, adds `/v1` itself if needed, and lists the models.
+4. Pick a model, name the connection, and **Save**. It appears in the chat panel's agent list.
+
+LayerStage runs the conversation: it offers the model the same LayerStage MCP tools, runs each tool call through the MCP server and shows the steps. The model must support **tool calling**. Turn on "Model accepts images" for vision models so they can look at preview frames.
+
+Keys are encrypted with the operating system's key store (DPAPI on Windows, Keychain on macOS, the Secret Service on Linux), stay in the main process, and are sent only to the base URL you entered. `http://` is allowed only for this computer and the local network. Edits are recorded as `mcp:<model> via <connection name>`.
+
+## Skills
+
+Settings → **Skills** holds instructions every agent follows, in Claude Code's `SKILL.md` format (front matter with `name` and `description`, then markdown). Write one, or import a `SKILL.md` file. Enabled skills are added to each agent's first message, for Claude Code, Codex and API models alike. LayerStage's own `layerstage` skill is built in. **Install in Claude Code** copies a skill to `~/.claude/skills/<name>/SKILL.md` so Claude Code uses it outside LayerStage too.
+
+### If it does not work
+
+- **Do not run the `npx … claude-agent-acp` command yourself.** It is the adapter LayerStage talks to in the background, and it only understands machine messages. Typing into it prints `"Parse error"`, which is expected.
+- `'C:\Program' is not recognized` in the chat: fixed in this version. Older builds could not start agents when Node.js is installed in `C:\Program Files`.
+- `Claude Code is not set up` or a sign-in error: run `claude` once in a terminal and finish signing in, then press **Test** again.
+- An API model chats but never edits: it does not support tool calling. Pick another model.
+- After the first start, `npx` downloads the adapter once (a few seconds). Later starts are quicker.
 
 ## AI disclosure
 

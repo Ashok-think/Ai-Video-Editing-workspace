@@ -1,8 +1,8 @@
-import { cp, mkdtemp, readFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { AgentSession, agentInstructions, listAgents, resolveLaunch, type AgentEvent } from "../src/index.ts";
+import { AgentSession, agentInstructions, listAgents, quoteForCmd, resolveLaunch, spawnSpec, type AgentEvent } from "../src/index.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const tsxCli = path.join(root, "node_modules/tsx/dist/cli.mjs");
@@ -24,6 +24,43 @@ function session(dir: string, events: AgentEvent[]) {
     onEvent: (e) => events.push(e),
   });
 }
+
+describe("starting agents on Windows", () => {
+  it("quotes .cmd launchers whose path has spaces, and starts other programs directly", () => {
+    expect(spawnSpec("C:\\Program Files\\nodejs\\npx.cmd", ["-y", "@agentclientprotocol/claude-agent-acp@0.107.0"], "win32")).toEqual({
+      command: '"C:\\Program Files\\nodejs\\npx.cmd"',
+      args: ["-y", "@agentclientprotocol/claude-agent-acp@0.107.0"],
+      shell: true,
+    });
+    expect(spawnSpec("C:\\Program Files\\Claude\\claude.exe", ["--acp"], "win32")).toEqual({ command: "C:\\Program Files\\Claude\\claude.exe", args: ["--acp"], shell: false });
+    expect(spawnSpec("/usr/bin/npx", ["-y", "x"], "linux").shell).toBe(false);
+    expect(quoteForCmd('say "hi"')).toBe('"say ""hi"""');
+    expect(quoteForCmd("")).toBe('""');
+  });
+
+  it.runIf(process.platform === "win32")("runs an agent through a .cmd file in a folder with a space in its name", async () => {
+    const dir = await tempProject();
+    const bin = path.join(await mkdtemp(path.join(os.tmpdir(), "layerstage ")), "Program Files");
+    await mkdir(bin, { recursive: true });
+    const launcher = path.join(bin, "agent.cmd");
+    await writeFile(launcher, `@"${process.execPath}" "${tsxCli}" "${mockAgent}" %*\r\n`);
+    const events: AgentEvent[] = [];
+    const s = new AgentSession({
+      launch: { command: launcher, args: [] },
+      cwd: dir,
+      mcp: { name: "layerstage", command: process.execPath, args: [mcpServer, "--project", dir] },
+      instructions: agentInstructions("Launch kit"),
+      onEvent: (e) => events.push(e),
+    });
+    try {
+      expect(await s.prompt("headline: Started from a .cmd")).toBe("end_turn");
+      const project = JSON.parse(await readFile(path.join(dir, "project.json"), "utf8"));
+      expect(project.variables.headline.value).toBe("Started from a .cmd");
+    } finally {
+      s.close();
+    }
+  }, 60000);
+});
 
 describe("agent session over ACP with the LayerStage MCP server", () => {
   it("edits the shared headline through MCP and streams tool calls and a reply", async () => {

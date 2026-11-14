@@ -4,7 +4,7 @@
  * methods, and the main process validates every argument.
  */
 import type { Patch, PatchResult, Project } from "@layerstage/core";
-import type { AgentEvent, AgentId, AgentInfo, TurnRequest } from "@layerstage/agents/types";
+import type { AgentEvent, AgentId, AgentInfo, ApiProviderInfo, TurnRequest } from "@layerstage/agents/types";
 
 export interface OpenedProject {
   project: Project;
@@ -81,10 +81,54 @@ export interface McpLaunch {
   project_dir: string;
 }
 
+/** Add or update an OpenAI-compatible connection. `api_key` undefined keeps the saved key; "" removes it. */
+export interface ProviderInput {
+  id?: string;
+  name: string;
+  base_url: string;
+  api_key?: string;
+  model: string;
+  vision?: boolean;
+}
+
+/** Check a base URL and list its models, with a typed key or the saved key of `id`. */
+export interface ProviderCheck {
+  id?: string;
+  base_url: string;
+  api_key?: string;
+}
+
+export interface SkillInfo {
+  name: string;
+  description: string;
+  body: string;
+  builtin: boolean;
+  enabled: boolean;
+}
+
+export type ExternalApp = "claude-code" | "codex" | "claude-desktop";
+
+export interface ExternalResult {
+  ok: boolean;
+  message: string;
+  output?: string;
+}
+
+/** Result of really starting an agent and opening a session, without sending a message. */
+export interface AgentTestResult {
+  ok: boolean;
+  message: string;
+  ms: number;
+}
+
 export interface ConnectionInfo {
   agents: AgentConnection[];
-  /** Undefined when no project is open. */
+  /** Server for the open project only. Undefined when no project is open. */
   mcp?: McpLaunch;
+  /** Server that follows whichever project is open in LayerStage: set up once, works for every project. */
+  follow?: McpLaunch;
+  /** False on some Linux setups: API keys are then kept only until LayerStage closes. */
+  keys_saved_securely?: boolean;
   /** Where Claude Desktop keeps its MCP server list on this computer. */
   claude_desktop_config?: string;
   platform: "win32" | "darwin" | "linux" | "web";
@@ -161,6 +205,19 @@ export interface WorkspaceBridge {
   connectionInfo(): Promise<ConnectionInfo>;
   credits(compositionId: string): Promise<CreditsSummary>;
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
+  /** Starts the agent for real (no message is sent) and reports whether it connected. */
+  testAgent(agent: AgentId): Promise<AgentTestResult>;
+  listProviders(): Promise<ApiProviderInfo[]>;
+  checkProvider(check: ProviderCheck): Promise<{ base_url: string; models: string[] }>;
+  saveProvider(input: ProviderInput): Promise<ApiProviderInfo>;
+  removeProvider(id: string): Promise<void>;
+  listSkills(): Promise<SkillInfo[]>;
+  /** Adds a skill from SKILL.md text, or (without text) from a file the person picks. Resolves null if cancelled. */
+  addSkill(text?: string): Promise<SkillInfo | null>;
+  removeSkill(name: string): Promise<void>;
+  setSkillEnabled(name: string, enabled: boolean): Promise<void>;
+  installSkillInClaudeCode(name: string): Promise<string>;
+  connectExternal(app: ExternalApp): Promise<ExternalResult>;
 }
 
 export const ASSET_SCHEME = "layerstage-asset";
@@ -193,4 +250,15 @@ export const IPC = {
   connectionInfo: "layerstage:connection-info",
   credits: "layerstage:credits",
   menuCommand: "layerstage:menu-command",
+  testAgent: "layerstage:test-agent",
+  listProviders: "layerstage:list-providers",
+  checkProvider: "layerstage:check-provider",
+  saveProvider: "layerstage:save-provider",
+  removeProvider: "layerstage:remove-provider",
+  listSkills: "layerstage:list-skills",
+  addSkill: "layerstage:add-skill",
+  removeSkill: "layerstage:remove-skill",
+  setSkillEnabled: "layerstage:set-skill-enabled",
+  installSkill: "layerstage:install-skill",
+  connectExternal: "layerstage:connect-external",
 } as const;

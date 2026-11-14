@@ -34,6 +34,24 @@ export interface SessionOptions {
   env?: NodeJS.ProcessEnv;
 }
 
+/** Quotes one argument for cmd.exe, so paths such as C:\Program Files\nodejs\npx.cmd stay one argument. */
+export function quoteForCmd(arg: string): string {
+  if (arg === "") return '""';
+  if (!/[\s"&|<>^%!()]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '""')}"`;
+}
+
+/**
+ * How to start a program. Windows can only start .cmd and .bat files (such as
+ * npx.cmd) through cmd.exe, and cmd.exe splits an unquoted path at its first
+ * space ("'C:\Program' is not recognized"). So on Windows those run through
+ * the shell with every part quoted; everything else starts directly.
+ */
+export function spawnSpec(command: string, args: string[], platform: NodeJS.Platform = process.platform): { command: string; args: string[]; shell: boolean } {
+  if (platform === "win32" && /\.(cmd|bat)$/i.test(command)) return { command: quoteForCmd(command), args: args.map(quoteForCmd), shell: true };
+  return { command, args, shell: false };
+}
+
 const TOOL_STATUS: Record<string, ToolStatus> = { pending: "pending", in_progress: "in_progress", completed: "completed", failed: "failed" };
 
 function defaultDecision(request: acp.RequestPermissionRequest): string | undefined {
@@ -67,11 +85,12 @@ export class AgentSession {
     this.connected ??= new Promise<void>((resolveReady, rejectReady) => {
       const { launch, cwd, env } = this.options;
       this.emit({ type: "status", status: "connecting", detail: [launch.command, ...launch.args].join(" ") });
-      const child = spawn(launch.command, launch.args, {
+      const spec = spawnSpec(launch.command, launch.args);
+      const child = spawn(spec.command, spec.args, {
         cwd,
         env: { ...process.env, ...env },
         stdio: ["pipe", "pipe", "pipe"],
-        shell: process.platform === "win32" && /\.(cmd|bat)$/i.test(launch.command),
+        shell: spec.shell,
         windowsHide: true,
       });
       this.child = child;

@@ -7,19 +7,26 @@
  */
 import { TICKS_PER_SECOND, applyPatch, creditsFor, parseProject, ticksToSeconds, type Asset, type HistoryEntry, type Patch, type PatchOp, type PatchResult, type Project } from "@layerstage/core";
 import { newProject, slugify } from "@layerstage/edits";
-import type { AgentId, AgentInfo, TurnRequest } from "@layerstage/agents/types";
+import type { AgentId, AgentInfo, ApiProviderInfo, TurnRequest } from "@layerstage/agents/types";
+import { parseSkill } from "@layerstage/agents/skills";
 import {
   assetUrl,
   type AgentEventEnvelope,
+  type AgentTestResult,
   type ConnectionInfo,
   type CreditsSummary,
   type ExportOutcome,
   type ExportProgress,
   type ExportRequest,
+  type ExternalApp,
+  type ExternalResult,
   type ImportOutcome,
   type MenuCommand,
   type NewProjectRequest,
+  type ProviderCheck,
+  type ProviderInput,
   type RecentProject,
+  type SkillInfo,
 } from "../../shared/api.ts";
 import { runDemoTurn } from "./demo-agent.ts";
 
@@ -48,6 +55,17 @@ export interface Backend {
   connectionInfo(): Promise<ConnectionInfo>;
   credits(compositionId: string): Promise<CreditsSummary>;
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
+  testAgent(agent: AgentId): Promise<AgentTestResult>;
+  listProviders(): Promise<ApiProviderInfo[]>;
+  checkProvider(check: ProviderCheck): Promise<{ base_url: string; models: string[] }>;
+  saveProvider(input: ProviderInput): Promise<ApiProviderInfo>;
+  removeProvider(id: string): Promise<void>;
+  listSkills(): Promise<SkillInfo[]>;
+  addSkill(text?: string): Promise<SkillInfo | null>;
+  removeSkill(name: string): Promise<void>;
+  setSkillEnabled(name: string, enabled: boolean): Promise<void>;
+  installSkillInClaudeCode?(name: string): Promise<string>;
+  connectExternal?(app: ExternalApp): Promise<ExternalResult>;
 }
 
 export function desktopBackend(): Backend | undefined {
@@ -81,6 +99,17 @@ export function desktopBackend(): Backend | undefined {
     connectionInfo: () => bridge.connectionInfo(),
     credits: (compositionId) => bridge.credits(compositionId),
     onMenuCommand: (listener) => bridge.onMenuCommand(listener),
+    testAgent: (agent) => bridge.testAgent(agent),
+    listProviders: () => bridge.listProviders(),
+    checkProvider: (check) => bridge.checkProvider(check),
+    saveProvider: (input) => bridge.saveProvider(input),
+    removeProvider: (id) => bridge.removeProvider(id),
+    listSkills: () => bridge.listSkills(),
+    addSkill: (text) => bridge.addSkill(text),
+    removeSkill: (name) => bridge.removeSkill(name),
+    setSkillEnabled: (name, enabled) => bridge.setSkillEnabled(name, enabled),
+    installSkillInClaudeCode: (name) => bridge.installSkillInClaudeCode(name),
+    connectExternal: (app) => bridge.connectExternal(app),
   };
 }
 
@@ -169,6 +198,10 @@ function describe(dir: string, m: MemoryProject, example: boolean): RecentProjec
     ...(example ? { example } : {}),
   };
 }
+
+let webSkills: SkillInfo[] = [
+  { name: "layerstage", description: "Create and edit structured, editable image and video projects.", body: "Built into the desktop app.", builtin: true, enabled: true },
+];
 
 export function webBackend(): Backend {
   /** Projects of this browser session; nothing is written to disk. */
@@ -296,6 +329,32 @@ export function webBackend(): Backend {
       return { ai_involved: c.ai_involved, agents: c.agents, ai_created: c.ai_created.length, ai_edited: c.ai_edited.length, text: c.text };
     },
     onMenuCommand: () => () => undefined,
+    testAgent: async () => ({ ok: false, message: "Agents run in the LayerStage desktop app. The browser preview has the demo assistant only.", ms: 0 }),
+    listProviders: async () => [],
+    checkProvider: async () => {
+      throw new Error("API connections are made by the desktop app, which keeps your key on your computer. The browser preview cannot.");
+    },
+    saveProvider: async () => {
+      throw new Error("API connections are made in the LayerStage desktop app.");
+    },
+    removeProvider: async () => undefined,
+    // Skills last for this browser tab, so the Skills page can be tried here.
+    async listSkills() {
+      return webSkills.map((s) => ({ ...s }));
+    },
+    async addSkill(text) {
+      if (typeof text !== "string") return null;
+      const skill = parseSkill(text);
+      const info: SkillInfo = { ...skill, builtin: false, enabled: true };
+      webSkills = [...webSkills.filter((s) => s.name !== skill.name), info];
+      return info;
+    },
+    async removeSkill(name) {
+      webSkills = webSkills.filter((s) => s.name !== name || s.builtin);
+    },
+    async setSkillEnabled(name, enabled) {
+      webSkills = webSkills.map((s) => (s.name === name ? { ...s, enabled } : s));
+    },
     async reload() {
       if (!project) throw new Error("No project loaded");
       return project;
