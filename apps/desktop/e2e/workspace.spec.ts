@@ -139,9 +139,9 @@ test.describe("CapCut-style editing", () => {
 
   test("copy and paste a layer, and the split tool cuts where you click", async ({ page }) => {
     await page.getByTestId("layer-reel-cta").click();
-    await page.keyboard.press("Control+c");
+    await page.keyboard.press("ControlOrMeta+c");
     await seek(page, 1);
-    await page.keyboard.press("Control+v");
+    await page.keyboard.press("ControlOrMeta+v");
     await expect(page.getByTestId("revision")).toContainText("r1");
     // Pasted at the playhead with its own id and length (3.5 s).
     const pasted = (await reelNodes(page)).find((n) => n.node_id.startsWith("reel-cta-copy"))!;
