@@ -2,16 +2,16 @@
 
 This page covers running LayerStage's tools inside your agent. To run your agent inside LayerStage's chat panel instead, see [AGENTS.md](AGENTS.md).
 
-**Installed app:** you do not need Node.js or this repository. Open the project in LayerStage, go to Settings → Connections, and copy the snippet for your agent. It runs the server inside the app's own program:
+**Installed app:** you do not need Node.js or this repository. In LayerStage open Settings → Connect agents → **Add LayerStage to Claude Desktop / Claude Code / Codex**. It writes an entry like this (with the real paths), which runs the server inside the app's own program in **follow mode**: it always serves the project open in LayerStage, so one setup works for every project.
 
 ```json
 { "mcpServers": { "layerstage": {
   "command": "C:\\Users\\you\\AppData\\Local\\Programs\\LayerStage\\LayerStage.exe",
-  "args": ["<the app's bundled server.js>", "--project", "C:\\Users\\you\\Documents\\LayerStage\\my-video"],
+  "args": ["<the app's bundled server.js>", "--follow", "C:\\Users\\you\\AppData\\Roaming\\LayerStage\\current-project.json"],
   "env": { "ELECTRON_RUN_AS_NODE": "1" } } } }
 ```
 
-The app fills in the real paths. The rest of this page is for running the server from a checkout of the repository.
+`--follow <file>` reads the open project's folder from that file on every call (the app rewrites it when you open a project). With no project open, tools answer "No project is open in LayerStage". The rest of this page is for running the server from a checkout of the repository.
 
 Build once:
 
