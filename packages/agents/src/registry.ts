@@ -8,7 +8,7 @@
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { AgentId, AgentInfo } from "./types.ts";
+import type { CliAgentId as AgentId, AgentInfo } from "./types.ts";
 
 const run = promisify(execFile);
 

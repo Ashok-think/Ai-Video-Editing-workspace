@@ -1,0 +1,254 @@
+/**
+ * An agent that runs on any OpenAI-compatible chat completions API: OpenAI,
+ * OpenRouter, Groq, Together, DeepSeek, Mistral, a company gateway, or a local
+ * server such as Ollama or LM Studio. The person enters a base URL and key.
+ *
+ * LayerStage runs the conversation loop itself. The model is offered the
+ * LayerStage MCP tools; every tool call goes through the same MCP server and
+ * patch engine as Claude Code's, so edits are validated, undoable and recorded
+ * as AI-assisted under "<model> via <provider>".
+ */
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import type { McpServerSpec } from "./session.ts";
+import type { AgentEvent } from "./types.ts";
+
+export interface ApiEndpoint {
+  base_url: string;
+  api_key?: string;
+}
+
+export class ProviderError extends Error {
+  override name = "ProviderError";
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
+/** Trims and checks a base URL. http is allowed only for this computer and the local network (Ollama, LM Studio). */
+export function normalizeBaseUrl(input: string): string {
+  let url: URL;
+  try {
+    url = new URL(input.trim());
+  } catch {
+    throw new ProviderError("Enter a full URL, for example https://api.openai.com/v1");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new ProviderError("The URL must start with https:// (or http:// for a server on this computer)");
+  const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[a-z0-9-]+\.local)$/i.test(url.hostname);
+  if (url.protocol === "http:" && !local) throw new ProviderError("Use https:// for servers on the internet, so your API key is not sent unencrypted");
+  if (url.username || url.password) throw new ProviderError("Put the API key in the API key field, not in the URL");
+  url.search = "";
+  url.hash = "";
+  return url.toString().replace(/\/+$/, "");
+}
+
+function headers(endpoint: ApiEndpoint): Record<string, string> {
+  return { "Content-Type": "application/json", ...(endpoint.api_key ? { Authorization: `Bearer ${endpoint.api_key}` } : {}) };
+}
+
+/** A readable error from an API response, without echoing the key. */
+async function responseError(res: Response, what: string): Promise<ProviderError> {
+  let detail = "";
+  try {
+    const text = await res.text();
+    const parsed = JSON.parse(text) as { error?: { message?: string } | string; message?: string };
+    detail = typeof parsed.error === "string" ? parsed.error : (parsed.error?.message ?? parsed.message ?? text);
+  } catch {
+    // Not JSON.
+  }
+  const hint = res.status === 401 || res.status === 403 ? " Check the API key." : res.status === 404 ? " Check the base URL (it usually ends in /v1)." : res.status === 429 ? " The provider is rate limiting or out of credit." : "";
+  return new ProviderError(`${what} failed: HTTP ${res.status}${detail ? `: ${detail.slice(0, 300)}` : ""}.${hint}`, res.status);
+}
+
+/**
+ * Checks the connection by listing the provider's models. If the URL has no
+ * /v1 and that fails, also tries with /v1, since many providers serve there.
+ * Returns the base URL that worked and the model ids, sorted.
+ */
+export async function listModels(endpoint: ApiEndpoint, fetchImpl: typeof fetch = fetch): Promise<{ base_url: string; models: string[] }> {
+  const base = normalizeBaseUrl(endpoint.base_url);
+  const candidates = /\/v\d+$/.test(base) ? [base] : [base, `${base}/v1`];
+  let last: ProviderError | undefined;
+  for (const candidate of candidates) {
+    let res: Response;
+    try {
+      res = await fetchImpl(`${candidate}/models`, { headers: headers(endpoint), signal: AbortSignal.timeout(15000) });
+    } catch (error) {
+      last = new ProviderError(`Could not reach ${new URL(candidate).host}: ${(error as Error).message}. Check the URL and your internet connection.`);
+      continue;
+    }
+    if (!res.ok) {
+      last = await responseError(res, "Listing models");
+      if (res.status === 401 || res.status === 403) break;
+      continue;
+    }
+    const body = (await res.json().catch(() => ({}))) as { data?: { id?: unknown }[]; models?: { id?: unknown; name?: unknown }[] };
+    const list = body.data ?? body.models ?? [];
+    const models = [...new Set(list.map((m) => (typeof m.id === "string" ? m.id : typeof (m as { name?: unknown }).name === "string" ? (m as { name: string }).name : "")).filter(Boolean))].sort();
+    if (models.length === 0) last = new ProviderError("The provider answered but listed no models. You can still type a model name.");
+    return { base_url: candidate, models };
+  }
+  throw last ?? new ProviderError("Could not list models");
+}
+
+interface ToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
+type ChatMessage =
+  | { role: "system" | "user"; content: string | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] }
+  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
+  | { role: "tool"; tool_call_id: string; content: string };
+
+export interface ApiAgentOptions {
+  endpoint: ApiEndpoint;
+  model: string;
+  /** Shown in history and exports: "<model> via <provider name>". */
+  providerName: string;
+  /** Send render_preview images back to the model as images. */
+  vision?: boolean;
+  mcp: McpServerSpec;
+  instructions: string;
+  onEvent(event: AgentEvent): void;
+  /** Tool calls per turn before the agent is stopped. */
+  maxSteps?: number;
+  fetchImpl?: typeof fetch;
+}
+
+/** Same shape as AgentSession, so the app treats both kinds of agent alike. */
+export class ApiAgent {
+  private client: Client | undefined;
+  private tools: { type: "function"; function: { name: string; description?: string; parameters: unknown } }[] = [];
+  private messages: ChatMessage[] = [];
+  private abort: AbortController | undefined;
+  private busy = false;
+  private closed = false;
+
+  constructor(private readonly options: ApiAgentOptions) {}
+
+  private emit(event: AgentEvent) {
+    this.options.onEvent(event);
+  }
+
+  /** Starts the LayerStage MCP server for this agent and reads its tools. */
+  async start(): Promise<void> {
+    if (this.client) return;
+    this.emit({ type: "status", status: "connecting", detail: `${this.options.model} via ${this.options.providerName}` });
+    const { mcp } = this.options;
+    const client = new Client({ name: `${this.options.model} via ${this.options.providerName}`.slice(0, 80), version: "1.0.0" });
+    await client.connect(new StdioClientTransport({ command: mcp.command, args: mcp.args, env: { ...(process.env as Record<string, string>), ...(mcp.env ?? {}) }, stderr: "pipe" }));
+    this.client = client;
+    const { tools } = await client.listTools();
+    this.tools = tools.map((t) => {
+      const { $schema: _s, ...parameters } = (t.inputSchema ?? { type: "object", properties: {} }) as Record<string, unknown>;
+      return { type: "function" as const, function: { name: t.name, ...(t.description ? { description: t.description.slice(0, 1024) } : {}), parameters } };
+    });
+    this.messages = [{ role: "system", content: this.options.instructions.replace(/\n+The person's request:\s*$/, "") }];
+    this.emit({ type: "status", status: "idle" });
+  }
+
+  private async complete(signal: AbortSignal): Promise<{ content: string | null; tool_calls?: ToolCall[] }> {
+    const { endpoint, model } = this.options;
+    const fetchImpl = this.options.fetchImpl ?? fetch;
+    const res = await fetchImpl(`${normalizeBaseUrl(endpoint.base_url)}/chat/completions`, {
+      method: "POST",
+      headers: headers(endpoint),
+      body: JSON.stringify({ model, messages: this.messages, tools: this.tools, tool_choice: "auto" }),
+      signal,
+    });
+    if (!res.ok) throw await responseError(res, "The model request");
+    const body = (await res.json()) as { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] } }[] };
+    const message = body.choices?.[0]?.message;
+    if (!message) throw new ProviderError("The provider returned no answer");
+    return { content: message.content ?? null, ...(message.tool_calls?.length ? { tool_calls: message.tool_calls } : {}) };
+  }
+
+  /** One turn: the model calls tools until it answers in text. Resolves with the stop reason. */
+  async prompt(text: string): Promise<string> {
+    if (this.busy) throw new Error("The agent is still working on the previous message");
+    this.busy = true;
+    const started = Date.now();
+    const abort = new AbortController();
+    this.abort = abort;
+    try {
+      await this.start();
+      this.emit({ type: "status", status: "working" });
+      this.messages.push({ role: "user", content: text });
+      const maxSteps = this.options.maxSteps ?? 30;
+      for (let step = 0; ; step++) {
+        if (abort.signal.aborted) return this.finish("cancelled", started);
+        const reply = await this.complete(abort.signal);
+        this.messages.push({ role: "assistant", content: reply.content, ...(reply.tool_calls ? { tool_calls: reply.tool_calls } : {}) });
+        if (reply.content) this.emit({ type: "message", text: reply.content });
+        if (!reply.tool_calls) return this.finish("end_turn", started);
+        if (step >= maxSteps) {
+          this.emit({ type: "message", text: `\n\n(Stopped after ${maxSteps} tool calls in one turn.)` });
+          return this.finish("max_turn_requests", started);
+        }
+        const images: string[] = [];
+        for (const call of reply.tool_calls) {
+          if (abort.signal.aborted) return this.finish("cancelled", started);
+          this.emit({ type: "tool", id: call.id, title: `layerstage ${call.function.name}`, status: "in_progress", kind: "other" });
+          let args: Record<string, unknown> = {};
+          let output: string;
+          let failed = false;
+          try {
+            args = call.function.arguments ? (JSON.parse(call.function.arguments) as Record<string, unknown>) : {};
+          } catch {
+            failed = true;
+          }
+          if (failed) output = JSON.stringify({ ok: false, error: "The tool arguments were not valid JSON. Send a JSON object." });
+          else {
+            const result = (await this.client!.callTool({ name: call.function.name, arguments: args })) as { content?: { type: string; text?: string; data?: string; mimeType?: string }[]; isError?: boolean };
+            failed = Boolean(result.isError);
+            const parts = result.content ?? [];
+            output = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n") || "(no text output)";
+            for (const p of parts) if (p.type === "image" && p.data) images.push(`data:${p.mimeType ?? "image/png"};base64,${p.data}`);
+            if (images.length && !this.options.vision) output += "\n(A preview image was rendered. This model is set up without image input, so check layout from the summary instead.)";
+          }
+          this.messages.push({ role: "tool", tool_call_id: call.id, content: output.slice(0, 60000) });
+          this.emit({ type: "tool", id: call.id, title: `layerstage ${call.function.name}`, status: failed ? "failed" : "completed", kind: "other" });
+        }
+        if (this.options.vision && images.length) {
+          this.messages.push({ role: "user", content: [{ type: "text", text: "Preview images from render_preview:" }, ...images.slice(-3).map((url) => ({ type: "image_url" as const, image_url: { url } }))] });
+        }
+      }
+    } catch (error) {
+      if (abort.signal.aborted) return this.finish("cancelled", started);
+      this.emit({ type: "error", message: error instanceof Error ? error.message : String(error) });
+      this.emit({ type: "status", status: "idle" });
+      // Keep the conversation usable: drop a half-finished assistant step.
+      while (this.messages.length > 1 && this.messages.at(-1)!.role !== "user" && this.messages.at(-1)!.role !== "system") this.messages.pop();
+      return "error";
+    } finally {
+      this.busy = false;
+      this.abort = undefined;
+    }
+  }
+
+  private finish(reason: string, started: number): string {
+    this.emit({ type: "done", stop_reason: reason, elapsed_ms: Date.now() - started });
+    this.emit({ type: "status", status: "idle" });
+    return reason;
+  }
+
+  async cancel(): Promise<void> {
+    this.abort?.abort();
+  }
+
+  close() {
+    this.closed = true;
+    this.abort?.abort();
+    void this.client?.close().catch(() => undefined);
+    this.client = undefined;
+  }
+
+  get isClosed() {
+    return this.closed;
+  }
+}
