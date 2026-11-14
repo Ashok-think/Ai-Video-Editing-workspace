@@ -27,7 +27,7 @@ const readProject = async () => JSON.parse(await readFile(path.join(projectDir()
 test.beforeAll(async () => {
   userData = await mkdtemp(path.join(os.tmpdir(), "layerstage-electron-"));
   const started = Date.now();
-  const env = { ...process.env, LAYERSTAGE_USER_DATA: userData, LAYERSTAGE_PROJECTS_DIR: path.join(userData, "Documents"), LAYERSTAGE_AGENT_CLAUDE: mockAgent } as Record<string, string>;
+  const env = { ...process.env, LAYERSTAGE_USER_DATA: userData, LAYERSTAGE_PROJECTS_DIR: path.join(userData, "Documents"), LAYERSTAGE_AGENT_CLAUDE: mockAgent, LAYERSTAGE_NO_UPDATES: "1" } as Record<string, string>;
   // LAYERSTAGE_APP_EXECUTABLE points at an installed or unpacked build (for example
   // release/linux-unpacked/layerstage) to smoke-test the packaged app instead of out/.
   const executable = process.env.LAYERSTAGE_APP_EXECUTABLE;
@@ -288,4 +288,12 @@ test("New video on the home screen creates a project folder and opens it", async
   // Back on home, it is listed first with its size.
   await page.getByTestId("go-home").click();
   await expect(page.getByTestId("project-Untitled video")).toContainText(/\d(\.\d)? (KB|MB)/);
+});
+
+test("the update checker reports its state and stays off when told to", async () => {
+  const { version } = JSON.parse(await readFile(path.join(appDir, "package.json"), "utf8")) as { version: string };
+  const state = await page.evaluate(() => window.layerstage!.updateState());
+  expect(state).toMatchObject({ status: "off", current: version });
+  // Checking does nothing while updates are off: no network, no error.
+  expect((await page.evaluate(() => window.layerstage!.checkForUpdates())).status).toBe("off");
 });

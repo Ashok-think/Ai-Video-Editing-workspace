@@ -2,11 +2,11 @@ name: Desktop installers
 
 # Builds unsigned preview installers of LayerStage for Windows, macOS and Linux
 # and uploads them as workflow artifacts (Actions tab → this run → Artifacts).
+# Tagged versions are built and published by release.yml instead.
 on:
   pull_request:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 concurrency:
@@ -60,6 +60,7 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           export LAYERSTAGE_APP_EXECUTABLE="$PWD/release/linux-unpacked/layerstage"
           export LAYERSTAGE_FFMPEG="$(node -p "require('ffmpeg-static')")"
+          export LAYERSTAGE_NO_UPDATES=1
           xvfb-run --auto-servernum pnpm test:electron
 
       - name: Upload installer

@@ -218,6 +218,35 @@ export interface WorkspaceBridge {
   setSkillEnabled(name: string, enabled: boolean): Promise<void>;
   installSkillInClaudeCode(name: string): Promise<string>;
   connectExternal(app: ExternalApp): Promise<ExternalResult>;
+  updateState(): Promise<UpdateState>;
+  /** Looks for a newer version now. */
+  checkForUpdates(): Promise<UpdateState>;
+  /** Restarts LayerStage and installs the downloaded update. */
+  installUpdate(): Promise<void>;
+  setAutoUpdate(auto: boolean): Promise<UpdateState>;
+  onUpdateChange(listener: (state: UpdateState) => void): () => void;
+}
+
+/** Public page with installers. The source repository is private, so releases live in their own public repository. */
+export const RELEASES_URL = "https://github.com/Ashok-think/layerstage-releases/releases/latest";
+
+export type UpdateStatus = "off" | "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error";
+
+export interface UpdateState {
+  status: UpdateStatus;
+  /** Version that is running now. */
+  current: string;
+  /** Newer version that was found. */
+  version?: string;
+  /** Download progress, 0–100. */
+  percent?: number;
+  /** Short, plain message for "error" and "off". */
+  message?: string;
+  /** True when this build cannot install updates by itself (unsigned macOS, Linux .deb): show a download link instead. */
+  manual: boolean;
+  /** Check for updates when the app starts and every few hours. */
+  auto: boolean;
+  checked_at?: number;
 }
 
 export const ASSET_SCHEME = "layerstage-asset";
@@ -261,4 +290,9 @@ export const IPC = {
   setSkillEnabled: "layerstage:set-skill-enabled",
   installSkill: "layerstage:install-skill",
   connectExternal: "layerstage:connect-external",
+  updateState: "layerstage:update-state",
+  updateCheck: "layerstage:update-check",
+  updateInstall: "layerstage:update-install",
+  updateSetAuto: "layerstage:update-set-auto",
+  updateChanged: "layerstage:update-changed",
 } as const;

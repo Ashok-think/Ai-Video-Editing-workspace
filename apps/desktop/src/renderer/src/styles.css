@@ -3366,3 +3366,48 @@ code {
   background: #111;
   padding: 6px 8px;
 }
+
+/* Updates */
+.update-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.update-chip:hover {
+  background: var(--accent-2);
+}
+.update-section {
+  margin-top: 18px;
+}
+.update-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 10px 0;
+}
+.update-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.update-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.update-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}

@@ -1,0 +1,104 @@
+name: Release
+
+# Publishes a new version that installed apps update to.
+#   1. Set "version" in apps/desktop/package.json (for example 0.2.0) and merge.
+#   2. Push a tag with the same number: git tag v0.2.0 && git push origin v0.2.0
+# The installers and the latest*.yml files go to the public repository
+# Ashok-think/layerstage-releases as a draft, and the draft is published only
+# after Windows, macOS and Linux all uploaded, so apps never see half a release.
+# Needs the RELEASES_TOKEN secret (see docs/RELEASING.md).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  RELEASES_REPO: Ashok-think/layerstage-releases
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    name: Create draft release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag must match the app version
+        run: |
+          version="$(node -p "require('./apps/desktop/package.json').version")"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match apps/desktop/package.json version $version"
+            exit 1
+          fi
+
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Add the RELEASES_TOKEN secret first (docs/RELEASING.md)"
+            exit 1
+          fi
+          if gh release view "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists; the builds will add to it."
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" --draft \
+              --title "LayerStage ${GITHUB_REF_NAME#v}" \
+              --notes "Download the installer for your computer below. Installed copies of LayerStage update by themselves."
+          fi
+
+  build:
+    name: ${{ matrix.name }}
+    needs: draft
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            target: --win
+          - name: macos
+            os: macos-latest
+            target: --mac
+          - name: linux
+            os: ubuntu-latest
+            target: --linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace
+        run: pnpm build
+
+      - name: Package and upload
+        working-directory: apps/desktop
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: pnpm exec electron-builder ${{ matrix.target }} --publish always
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make the draft public
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" --draft=false --latest

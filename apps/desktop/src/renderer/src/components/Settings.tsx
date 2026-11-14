@@ -11,7 +11,9 @@ import { useAgent } from "../agent-store.ts";
 import { ACCENTS, THEMES, useSettings, type LabelMode, type SettingsTab } from "../settings.ts";
 import { SHORTCUTS } from "../shortcuts.ts";
 import { useEditor } from "../store.ts";
+import { useUpdates } from "../updates.ts";
 import { Modal } from "./common.tsx";
+import { UpdateSection } from "./UpdateNotice.tsx";
 
 const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
   { id: "guide", label: "How it works", icon: <BookOpen size={15} /> },
@@ -812,13 +814,15 @@ function Disclosure() {
 }
 
 function About() {
+  const version = useUpdates((s) => s.state?.current);
   return (
     <div>
       <p>
-        <strong>LayerStage 0.1.0</strong>: a local editor for AI-made videos and images that stay editable layer by layer.
+        <strong data-testid="about-version">LayerStage {version && version !== "preview" ? version : "preview"}</strong>: a local editor for AI-made videos and images that stay editable layer by layer.
       </p>
       <p className="muted">Your projects, renders and exports stay on this computer. Agents run as your own programs with your own accounts, or through the API keys you add.</p>
       <p className="muted">Video export needs FFmpeg on this computer: on Windows run winget install ffmpeg.</p>
+      <UpdateSection />
     </div>
   );
 }

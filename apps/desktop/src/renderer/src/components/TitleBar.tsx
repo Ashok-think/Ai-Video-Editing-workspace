@@ -10,6 +10,7 @@ import { MOD } from "../shortcuts.ts";
 import { useComposition, useEditor } from "../store.ts";
 import type { CreditsSummary, ExportFormat } from "../../../shared/api.ts";
 import { AppMark, IconButton, MenuButton } from "./common.tsx";
+import { UpdateChip } from "./UpdateNotice.tsx";
 
 /** In the export menu: what the file will say about AI involvement, and the visible label choice. */
 function ExportCredits({ compositionId }: { compositionId: string }) {
@@ -129,6 +130,7 @@ export function TitleBar() {
       </div>
 
       <div className="tb-right">
+        <UpdateChip />
         <IconButton icon={<PanelLeft size={15} />} label="Toggle media panel" active={layout.showLeft} onClick={() => setLayout({ showLeft: !layout.showLeft })} />
         <IconButton icon={<PanelRight size={15} />} label="Toggle inspector" active={layout.showInspector} onClick={() => setLayout({ showInspector: !layout.showInspector })} />
         <IconButton icon={<MessageSquare size={15} />} label="Toggle agent chat" testId="toggle-agent" active={layout.showAgent} onClick={() => setLayout({ showAgent: !layout.showAgent })} />

@@ -52,6 +52,11 @@ function fakeBackend() {
     addSkill: async () => null,
     removeSkill: async () => undefined,
     setSkillEnabled: async () => undefined,
+    updateState: async () => ({ status: "off", current: "test", manual: true, auto: false }),
+    checkForUpdates: async () => ({ status: "off", current: "test", manual: true, auto: false }),
+    installUpdate: async () => undefined,
+    setAutoUpdate: async () => ({ status: "off", current: "test", manual: true, auto: false }),
+    onUpdateChange: () => () => undefined,
   };
   /** Writes behind the editor's back, like the MCP server does. */
   const external = (patch: Omit<Patch, "base_revision">) => {

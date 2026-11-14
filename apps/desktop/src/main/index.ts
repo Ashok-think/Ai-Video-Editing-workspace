@@ -11,6 +11,7 @@ import { SkillStore } from "./skills-store.ts";
 import { buildMenu } from "./menu.ts";
 import { ProjectService } from "./project-service.ts";
 import { RecentProjects } from "./recent.ts";
+import { UpdateService, type Updater } from "./update-service.ts";
 
 // Lets tests and portable setups keep app data in a chosen folder.
 if (process.env.LAYERSTAGE_USER_DATA) app.setPath("userData", path.resolve(process.env.LAYERSTAGE_USER_DATA));
@@ -38,6 +39,19 @@ const agents = new AgentService(
   skills,
   pointerFile,
 );
+const updates = new UpdateService({
+  current: app.getVersion(),
+  // Only installed builds update. Tests and development runs never check.
+  enabled: app.isPackaged && process.env.LAYERSTAGE_NO_UPDATES !== "1",
+  offMessage: app.isPackaged ? "Updates are turned off on this computer (LAYERSTAGE_NO_UPDATES=1)." : "Updates are off in development builds.",
+  userData: app.getPath("userData"),
+  send: (state) => mainWindow?.webContents.send(IPC.updateChanged, state),
+  load: async () => {
+    const { default: electronUpdater } = await import("electron-updater");
+    return electronUpdater.autoUpdater as unknown as Updater;
+  },
+});
+
 const validAgent = (agent: unknown): agent is AgentId => typeof agent === "string" && (isCliAgent(agent) || isApiAgent(agent));
 
 /**
@@ -176,6 +190,10 @@ function registerIpc() {
     if (!["claude-code", "codex", "claude-desktop"].includes(appName)) throw new Error("Unknown app");
     return connectExternal(appName, agents.followLaunch());
   });
+  handle(IPC.updateState, async () => updates.get());
+  handle(IPC.updateCheck, () => updates.check());
+  handle(IPC.updateInstall, () => updates.install());
+  handle(IPC.updateSetAuto, (auto: boolean) => updates.setAuto(Boolean(auto)));
   handle(IPC.agentPrompt, async (request: TurnRequest) => agents.prompt(request));
   handle(IPC.agentCancel, async (agent: AgentId) => {
     if (validAgent(agent)) await agents.cancel(agent);
@@ -226,6 +244,7 @@ app.whenReady().then(() => {
   registerIpc();
   buildMenu(() => mainWindow);
   createWindow();
+  void updates.start();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -241,5 +260,6 @@ app.on("window-all-closed", () => {
 app.on("before-quit", () => {
   agents.close();
   service.close();
+  updates.stop();
   setTimeout(() => app.exit(0), 3000).unref();
 });

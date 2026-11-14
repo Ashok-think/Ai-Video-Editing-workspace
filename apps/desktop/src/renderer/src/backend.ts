@@ -27,6 +27,7 @@ import {
   type ProviderInput,
   type RecentProject,
   type SkillInfo,
+  type UpdateState,
 } from "../../shared/api.ts";
 import { runDemoTurn } from "./demo-agent.ts";
 
@@ -66,6 +67,11 @@ export interface Backend {
   setSkillEnabled(name: string, enabled: boolean): Promise<void>;
   installSkillInClaudeCode?(name: string): Promise<string>;
   connectExternal?(app: ExternalApp): Promise<ExternalResult>;
+  updateState(): Promise<UpdateState>;
+  checkForUpdates(): Promise<UpdateState>;
+  installUpdate(): Promise<void>;
+  setAutoUpdate(auto: boolean): Promise<UpdateState>;
+  onUpdateChange(listener: (state: UpdateState) => void): () => void;
 }
 
 export function desktopBackend(): Backend | undefined {
@@ -110,6 +116,11 @@ export function desktopBackend(): Backend | undefined {
     setSkillEnabled: (name, enabled) => bridge.setSkillEnabled(name, enabled),
     installSkillInClaudeCode: (name) => bridge.installSkillInClaudeCode(name),
     connectExternal: (app) => bridge.connectExternal(app),
+    updateState: () => bridge.updateState(),
+    checkForUpdates: () => bridge.checkForUpdates(),
+    installUpdate: () => bridge.installUpdate(),
+    setAutoUpdate: (auto) => bridge.setAutoUpdate(auto),
+    onUpdateChange: (listener) => bridge.onUpdateChange(listener),
   };
 }
 
@@ -117,6 +128,8 @@ export function desktopBackend(): Backend | undefined {
 export interface WebTestHooks {
   externalPatch(patch: Patch): PatchResult;
   current(): Project | undefined;
+  /** Pretends the updater reported something, to test the update notices. */
+  setUpdate(state: Partial<UpdateState>): void;
 }
 
 declare global {
@@ -215,6 +228,9 @@ export function webBackend(): Backend {
   const blobs = new Map<string, string>();
 
   const notify = (p: Project) => listeners.forEach((l) => l(p));
+  // The browser preview never updates itself; tests drive this state through the hooks.
+  let update: UpdateState = { status: "off", current: "preview", manual: true, auto: false, message: "Updates work in the installed app." };
+  const updateListeners = new Set<(s: UpdateState) => void>();
 
   const loadExample = async () => {
     if (!pristineExample) pristineExample = parseProject(await (await fetch("./project.json")).json());
@@ -255,6 +271,10 @@ export function webBackend(): Backend {
       return result;
     },
     current: () => project,
+    setUpdate(state) {
+      update = { ...update, ...state };
+      updateListeners.forEach((l) => l(update));
+    },
   };
   window.__layerstageWeb = hooks;
 
@@ -439,6 +459,17 @@ export function webBackend(): Backend {
     onAgentEvent(listener) {
       agentListeners.add(listener);
       return () => agentListeners.delete(listener);
+    },
+    updateState: async () => update,
+    checkForUpdates: async () => update,
+    installUpdate: async () => hooks.setUpdate({ status: "idle", message: "Restarting is simulated in the browser preview." }),
+    setAutoUpdate: async (auto) => {
+      hooks.setUpdate({ auto });
+      return update;
+    },
+    onUpdateChange(listener) {
+      updateListeners.add(listener);
+      return () => updateListeners.delete(listener);
     },
   };
 }

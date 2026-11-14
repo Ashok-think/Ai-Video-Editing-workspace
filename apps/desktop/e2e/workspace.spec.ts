@@ -51,6 +51,26 @@ test.describe("home screen", () => {
 });
 
 test.describe("settings", () => {
+  test("About shows updates, and a downloaded update offers a restart", async ({ page }) => {
+    await page.goto("/?project=example");
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("settings-tab-about").click();
+    await expect(page.getByTestId("update-text")).toHaveText("Updates work in the installed app.");
+    await expect(page.getByTestId("update-check")).toBeDisabled();
+    await expect(page.getByTestId("update-restart")).toHaveCount(0);
+
+    await page.evaluate(() => window.__layerstageWeb!.setUpdate({ status: "downloading", version: "0.2.0", percent: 40, manual: false, auto: true }));
+    await expect(page.getByTestId("update-text")).toHaveText("Downloading version 0.2.0… 40%");
+    await page.evaluate(() => window.__layerstageWeb!.setUpdate({ status: "ready", percent: undefined }));
+    await expect(page.getByTestId("update-install")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("update-restart")).toBeVisible();
+
+    // Builds that cannot replace themselves link to the download page instead.
+    await page.evaluate(() => window.__layerstageWeb!.setUpdate({ status: "available", version: "0.3.0", manual: true }));
+    await expect(page.getByTestId("update-download")).toHaveAttribute("href", /layerstage-releases\/releases\/latest$/);
+  });
+
   test("themes and accent colours apply at once and are remembered", async ({ page }) => {
     await page.goto("/?project=example");
     await page.getByTestId("open-settings").click();

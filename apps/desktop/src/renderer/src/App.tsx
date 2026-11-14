@@ -17,6 +17,7 @@ import { Viewer } from "./components/Viewer.tsx";
 import { createAndOpen, goHome, saveThumbnail } from "./actions.ts";
 import { exitFullscreen, fullscreenMode, toggleFullscreen } from "./fullscreen.ts";
 import { useSettings } from "./settings.ts";
+import { watchUpdates } from "./updates.ts";
 import { useComposition, useEditor } from "./store.ts";
 
 function isEditingText(target: EventTarget | null) {
@@ -203,10 +204,12 @@ export function App() {
       if (current) useEditor.getState().setExporting({ ...current, frame: p.frame, total: p.total });
     });
     const offMenu = backend.onMenuCommand(runMenuCommand);
+    const offUpdates = watchUpdates(backend);
     return () => {
       offChange();
       offProgress();
       offMenu();
+      offUpdates();
     };
   }, [backend]);
 

@@ -10,6 +10,7 @@ import { TEMPLATE_COPY, createFromTemplate } from "../actions.ts";
 import { useSettings } from "../settings.ts";
 import { useEditor } from "../store.ts";
 import { AppMark } from "./common.tsx";
+import { UpdateChip } from "./UpdateNotice.tsx";
 
 const VIDEO_FORMATS: { format: NewProjectFormat; label: string; hint: string }[] = [
   { format: "9:16", label: "9:16", hint: "Reels, Shorts, TikTok" },
@@ -99,6 +100,7 @@ export function Home() {
           <Settings size={16} /> Settings
         </button>
         <div className="home-side-foot">
+          <UpdateChip />
           <span className="muted small">Editable AI video and images. Everything runs on this computer.</span>
           {backend.kind === "web" && <span className="pill warn">Browser preview · projects are not saved</span>}
         </div>
