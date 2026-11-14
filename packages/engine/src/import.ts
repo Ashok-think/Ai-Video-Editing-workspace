@@ -7,7 +7,7 @@ import path from "node:path";
 import { loadImage } from "@napi-rs/canvas";
 import type { PatchResult } from "@layerstage/core";
 import { probeMedia } from "./media.ts";
-import type { ProjectStore } from "./store.ts";
+import type { ImportAssetOptions, ProjectStore } from "./store.ts";
 
 export const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 export const FONT_EXTENSIONS = [".ttf", ".otf"];
@@ -37,14 +37,31 @@ export interface MediaImportOutcome {
   result: PatchResult;
 }
 
-export async function importMediaFile(store: ProjectStore, file: string, ffmpegPath?: string): Promise<MediaImportOutcome> {
+export interface MediaImportOptions {
+  ffmpegPath?: string;
+  /** Name for the asset id instead of the file name. */
+  name?: string;
+  /** Recorded in history.jsonl; default "import" (the person). */
+  actor?: string;
+  message?: string;
+  license?: ImportAssetOptions["license"];
+  /** Only accept these kinds (for example no fonts from agents). */
+  kinds?: MediaImportOutcome["kind"][];
+}
+
+export async function importMediaFile(store: ProjectStore, file: string, options: string | MediaImportOptions = {}): Promise<MediaImportOutcome> {
+  const opts: MediaImportOptions = typeof options === "string" ? { ffmpegPath: options } : options;
+  const ffmpegPath = opts.ffmpegPath;
   const ext = path.extname(file).toLowerCase();
-  const id = assetIdFor(file, new Set(Object.keys(store.project.assets)));
+  const id = assetIdFor(opts.name ?? file, new Set(Object.keys(store.project.assets)));
   const mime = MIME[ext];
   if (!mime) throw new Error(`${path.basename(file)}: unsupported file type`);
+  const kind: MediaImportOutcome["kind"] = IMAGE_EXTENSIONS.includes(ext) ? "image" : FONT_EXTENSIONS.includes(ext) ? "font" : VIDEO_EXTENSIONS.includes(ext) ? "video" : "audio";
+  if (opts.kinds && !opts.kinds.includes(kind)) throw new Error(`${path.basename(file)}: ${kind} files are not accepted here`);
+  const meta = { ...(opts.actor ? { actor: opts.actor } : {}), ...(opts.message ? { message: opts.message } : {}), ...(opts.license ? { license: opts.license } : {}) };
   if (IMAGE_EXTENSIONS.includes(ext)) {
     const image = await loadImage(await readFile(file));
-    return { asset_id: id, kind: "image", result: await store.importAsset(file, { asset_id: id, kind: "image", mime, width: image.width, height: image.height }) };
+    return { asset_id: id, kind: "image", result: await store.importAsset(file, { asset_id: id, kind: "image", mime, width: image.width, height: image.height, ...meta }) };
   }
   if (FONT_EXTENSIONS.includes(ext)) {
     const family = path
@@ -52,16 +69,16 @@ export async function importMediaFile(store: ProjectStore, file: string, ffmpegP
       .replace(/[-_](Regular|Variable|VariableFont.*)$/i, "")
       .replace(/[-_]+/g, " ")
       .replace(/([a-z])([A-Z])/g, "$1 $2");
-    return { asset_id: id, kind: "font", result: await store.importAsset(file, { asset_id: id, kind: "font", mime, family }) };
+    return { asset_id: id, kind: "font", result: await store.importAsset(file, { asset_id: id, kind: "font", mime, family, ...meta }) };
   }
   const info = await probeMedia(file, ffmpegPath);
   if (info.video && VIDEO_EXTENSIONS.includes(ext)) {
     return {
       asset_id: id,
       kind: "video",
-      result: await store.importAsset(file, { asset_id: id, kind: "video", mime, width: info.video.width, height: info.video.height, duration: info.duration, has_audio: Boolean(info.audio) }),
+      result: await store.importAsset(file, { asset_id: id, kind: "video", mime, width: info.video.width, height: info.video.height, duration: info.duration, has_audio: Boolean(info.audio), ...meta }),
     };
   }
   if (!info.audio) throw new Error(`${path.basename(file)}: no audio stream found`);
-  return { asset_id: id, kind: "audio", result: await store.importAsset(file, { asset_id: id, kind: "audio", mime, duration: info.duration }) };
+  return { asset_id: id, kind: "audio", result: await store.importAsset(file, { asset_id: id, kind: "audio", mime, duration: info.duration, ...meta }) };
 }

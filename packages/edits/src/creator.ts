@@ -177,9 +177,50 @@ export function applyStyleToText(project: Project, node: TextNode, styleId: Styl
 
 // ------------------------------------------------------------------ captions
 
-export interface CaptionsInput {
-  /** The words to show, for example the script of the voice-over. */
+/** One spoken word with its time in seconds, from the start of the voice-over. */
+export interface TimedWord {
   text: string;
+  start: number;
+  end: number;
+}
+
+/** Character timing as text-to-speech services return it (for example ElevenLabs' "alignment"). */
+export interface CharacterAlignment {
+  characters: string[];
+  character_start_times_seconds: number[];
+  character_end_times_seconds: number[];
+}
+
+/** Joins timed characters into timed words. */
+export function wordsFromAlignment(a: CharacterAlignment): TimedWord[] {
+  const n = Math.min(a.characters.length, a.character_start_times_seconds.length, a.character_end_times_seconds.length);
+  const words: TimedWord[] = [];
+  let text = "";
+  let start = 0;
+  let end = 0;
+  const flush = () => {
+    if (text.trim()) words.push({ text: text.trim(), start, end });
+    text = "";
+  };
+  for (let i = 0; i < n; i++) {
+    const c = a.characters[i]!;
+    if (/\s/.test(c)) {
+      flush();
+      continue;
+    }
+    if (!text) start = a.character_start_times_seconds[i]!;
+    text += c;
+    end = a.character_end_times_seconds[i]!;
+  }
+  flush();
+  return words;
+}
+
+export interface CaptionsInput {
+  /** The words to show, for example the script of the voice-over. Ignored when words are given. */
+  text?: string;
+  /** Exact word timing from a transcript or text-to-speech, in seconds from start_seconds. */
+  words?: TimedWord[];
   start_seconds?: number;
   /** How long all captions take together. Default: the rest of the composition. */
   duration_seconds?: number;
@@ -208,27 +249,20 @@ export function captionChunks(text: string, perCaption: number): string[] {
 }
 
 /**
- * Word-by-word captions as text clips: one clip per chunk, timed in
- * proportion to its length (longer chunks stay up longer, punctuation adds a
- * pause), frame-aligned, each with the style's entrance. Without a
- * transcript the timing is an estimate; each clip can be moved and trimmed.
+ * Word-by-word captions as text clips, frame-aligned, each with the style's
+ * entrance. With `words` (from a transcript or text-to-speech) each caption
+ * shows exactly while it is spoken. Without them, captions are timed in
+ * proportion to their length (punctuation adds a pause), which is an
+ * estimate. Every clip can be moved and trimmed.
  */
 export function buildCaptions(project: Project, comp: Composition, input: CaptionsInput): { ops: PatchOp[]; ids: string[] } {
   if (comp.kind !== "video") throw new Error("Captions belong in video compositions.");
   const per = Math.min(6, Math.max(1, Math.round(input.words_per_caption ?? 2)));
-  const chunks = captionChunks(input.text.slice(0, 4000), per);
-  if (chunks.length === 0) throw new Error("Write the words for the captions first.");
-  if (chunks.length > 300) throw new Error("That is more than 300 captions. Split the script over several compositions.");
-  const style = styleById(input.style ?? "bold") ?? STYLES[0]!;
   const tpf = ticksPerFrame(comp.fps);
   const start = Math.min(Math.round(secondsToTicks(input.start_seconds ?? 0) / tpf) * tpf, comp.duration - tpf);
-  const available = comp.duration - start;
-  const total = Math.min(available, input.duration_seconds ? Math.round(secondsToTicks(input.duration_seconds) / tpf) * tpf : available);
-  const frames = Math.floor(total / tpf);
-  if (frames < chunks.length) throw new Error(`${chunks.length} captions need at least ${chunks.length} frames; make the time longer or put more words in each caption.`);
-  // Weight: letters plus a pause for punctuation; every caption gets at least one frame.
-  const weights = chunks.map((c) => c.length + 4 + (/[.!?]$/.test(c) ? 8 : /[,;:]$/.test(c) ? 4 : 0));
-  const sum = weights.reduce((a, b) => a + b, 0);
+  const timed = input.words?.length ? timedCaptions(input.words, per, start, comp.duration, tpf) : estimatedCaptions(input, per, start, comp.duration, tpf);
+  if (timed.length > 300) throw new Error("That is more than 300 captions. Split the script over several compositions.");
+  const style = styleById(input.style ?? "bold") ?? STYLES[0]!;
   const W = comp.stage.width;
   const H = comp.stage.height;
   const size = Math.round(W * (per <= 2 ? 0.085 : 0.065));
@@ -242,15 +276,8 @@ export function buildCaptions(project: Project, comp: Composition, input: Captio
   const provenance = input.provenance ?? { source: "authored" as const, actor: "editor" };
   const ops: PatchOp[] = [];
   const ids: string[] = [];
-  let at = start;
-  let usedFrames = 0;
-  let acc = 0;
   const taken: Project = structuredClone(project);
-  chunks.forEach((chunk, i) => {
-    acc += weights[i]!;
-    const endFrame = i === chunks.length - 1 ? frames : Math.max(usedFrames + 1, Math.min(frames - (chunks.length - 1 - i), Math.round((acc / sum) * frames)));
-    const len = (endFrame - usedFrames) * tpf;
-    usedFrames = endFrame;
+  timed.forEach(({ text: chunk, at, len }, i) => {
     const id = uniqueId(taken, `${comp.composition_id}-caption-${i + 1}`);
     // Reserve the id for the next caption.
     taken.compositions[0]!.nodes.push({ node_id: id } as never);
@@ -277,7 +304,77 @@ export function buildCaptions(project: Project, comp: Composition, input: Captio
     if (anim.length) node.animations = anim;
     ops.push({ op: "add_node", composition_id: comp.composition_id, node });
     ids.push(id);
-    at += len;
   });
   return { ops, ids };
+}
+
+interface TimedCaption {
+  text: string;
+  at: number;
+  len: number;
+}
+
+/** Without a transcript: one caption after the other, timed in proportion to their length. */
+function estimatedCaptions(input: CaptionsInput, per: number, start: number, compDuration: number, tpf: number): TimedCaption[] {
+  const chunks = captionChunks((input.text ?? "").slice(0, 4000), per);
+  if (chunks.length === 0) throw new Error("Write the words for the captions first.");
+  if (chunks.length > 300) throw new Error("That is more than 300 captions. Split the script over several compositions.");
+  const available = compDuration - start;
+  const total = Math.min(available, input.duration_seconds ? Math.round(secondsToTicks(input.duration_seconds) / tpf) * tpf : available);
+  const frames = Math.floor(total / tpf);
+  if (frames < chunks.length) throw new Error(`${chunks.length} captions need at least ${chunks.length} frames; make the time longer or put more words in each caption.`);
+  // Weight: letters plus a pause for punctuation; every caption gets at least one frame.
+  const weights = chunks.map((c) => c.length + 4 + (/[.!?]$/.test(c) ? 8 : /[,;:]$/.test(c) ? 4 : 0));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const out: TimedCaption[] = [];
+  let usedFrames = 0;
+  let acc = 0;
+  chunks.forEach((text, i) => {
+    acc += weights[i]!;
+    const endFrame = i === chunks.length - 1 ? frames : Math.max(usedFrames + 1, Math.min(frames - (chunks.length - 1 - i), Math.round((acc / sum) * frames)));
+    out.push({ text, at: start + usedFrames * tpf, len: (endFrame - usedFrames) * tpf });
+    usedFrames = endFrame;
+  });
+  return out;
+}
+
+/** Longest gap a caption bridges before it is taken off screen. */
+const HOLD_SECONDS = 0.6;
+
+/**
+ * With word timing: each caption appears when its first word is spoken and
+ * stays until the next one starts, unless there is a pause longer than
+ * HOLD_SECONDS. Times are frame-aligned and never overlap.
+ */
+function timedCaptions(words: TimedWord[], per: number, start: number, compDuration: number, tpf: number): TimedCaption[] {
+  const clean = words
+    .map((w) => ({ text: String(w.text ?? "").trim(), start: Number(w.start), end: Number(w.end) }))
+    .filter((w) => w.text && Number.isFinite(w.start) && Number.isFinite(w.end) && w.start >= 0)
+    .map((w) => ({ ...w, end: Math.max(w.end, w.start) }))
+    .sort((a, b) => a.start - b.start);
+  if (!clean.length) throw new Error("The word list has no usable words (each needs text, start and end in seconds).");
+  const groups: (typeof clean)[] = [];
+  let current: typeof clean = [];
+  for (const w of clean) {
+    current.push(w);
+    if (current.length >= per || /[.!?;:]$/.test(w.text)) {
+      groups.push(current);
+      current = [];
+    }
+  }
+  if (current.length) groups.push(current);
+  const frame = (seconds: number) => start + Math.round(secondsToTicks(seconds) / tpf) * tpf;
+  const out: TimedCaption[] = [];
+  groups.forEach((g, i) => {
+    const at = Math.max(frame(g[0]!.start), out.length ? out.at(-1)!.at + out.at(-1)!.len : start);
+    if (at >= compDuration) return;
+    const spokenEnd = frame(g.at(-1)!.end);
+    const next = groups[i + 1];
+    const nextAt = next ? frame(next[0]!.start) : Infinity;
+    const end = nextAt - spokenEnd <= secondsToTicks(HOLD_SECONDS) ? nextAt : spokenEnd + Math.round(secondsToTicks(0.2) / tpf) * tpf;
+    const len = Math.max(tpf, Math.min(end, compDuration) - at);
+    out.push({ text: g.map((w) => w.text).join(" "), at, len });
+  });
+  if (!out.length) throw new Error("All the words are after the end of the video.");
+  return out;
 }

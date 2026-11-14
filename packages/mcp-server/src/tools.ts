@@ -2,8 +2,10 @@
  * The Video Director MCP tool surface, scoped to ONE project folder.
  *
  * Security model (audit C5 and C8):
- * - The server is started with a single project folder. No tool accepts a
- *   file path, so an agent cannot read or write anything else on disk.
+ * - The server is started with a single project folder. Tools write only
+ *   inside it. The one tool that reads outside it, media_import, accepts only
+ *   real image, video and audio files from a few output folders (Downloads,
+ *   Desktop, temp...) or public https links; see media-import.ts.
  * - Exports go only to <project>/exports/ with server-chosen file names.
  * - The project is data: no tool executes project code, and the schema has no
  *   code nodes.
@@ -45,10 +47,12 @@ import {
   buildCaptions,
   buildStoryboard,
   mediaMaxDuration,
+  wordsFromAlignment,
   type MotionPreset,
   type StyleId,
 } from "@layerstage/edits";
-import { LocalRenderer, ProjectStore, exportPng, exportVideo } from "@layerstage/engine";
+import { LocalRenderer, ProjectStore, exportPng, exportVideo, importMediaFile } from "@layerstage/engine";
+import { checkLocalFile, downloadMedia, importFolders, type DownloadOptions } from "./media-import.ts";
 
 export const SERVER_NAME = "layerstage";
 export const SERVER_VERSION = "0.1.0";
@@ -68,8 +72,9 @@ How to edit safely:
 4. A successful patch returns the new revision, a diff (including affected_compositions) and an inverse_patch you can apply to undo.
 5. To make a new video, write the copy (title, up to 5 short points, call to action) and call storyboard_create. It builds a native, editable composition: real text layers, brand colours and fonts, frame-aligned timing and keyframes the person can change on the timeline, plus the project's music bed if there is one. Then refine it with project_apply_patch.
 6. For short-form looks use style_apply (bold captions, highlight box, neon, explainer, minimal, retro, news), motion_apply (pop, zoom-punch, slide, drop, spin-in, bounce, shake, fades) and captions_add (word-by-word captions from a script). storyboard_create also takes a style.
-7. Video and audio files already in the project can be placed with media_add. Video layers have source_start (trim into the file), volume and fit; audio layers have source_start, volume, role (music, sfx, voice), fade_in and fade_out in ticks. Audio layers have no transform or animations. You cannot import new files: ask the person to import them in the editor.
-8. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
+7. Video and audio files in the project can be placed with media_add. Video layers have source_start (trim into the file), volume and fit; audio layers have source_start, volume, role (music, sfx, voice), fade_in and fade_out in ticks. Audio layers have no transform or animations.
+8. Media made by other tools (a voice-over from a text-to-speech MCP server such as ElevenLabs, a clip from a video model such as Higgsfield, Kling or Veo, a stock photo) comes in with media_import: pass the https link or the full path of the saved file, and the generator's name. Then place it with media_add. For a voice-over with word timing, pass the timing to captions_add (words, or the alignment object from the text-to-speech response) so captions match the speech exactly. Generated clips are flattened pixels: keep titles and captions as LayerStage text layers on top, so they stay editable.
+9. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
 
 There is no code execution: do not try to add scripts, HTML or code to the project.
 
@@ -103,7 +108,14 @@ const PREVIEW_MAX = 720;
  */
 export type ProjectSource = ProjectStore | (() => Promise<ProjectStore>);
 
-export function createServer(source: ProjectSource): McpServer {
+export interface ServerOptions {
+  /** Test hooks for media_import downloads. */
+  download?: DownloadOptions;
+  /** Folders media_import may read from (default: importFolders(project)). */
+  importFolders?: (projectDir: string) => string[];
+}
+
+export function createServer(source: ProjectSource, options: ServerOptions = {}): McpServer {
   const current = async () => (typeof source === "function" ? source() : source);
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
 
@@ -358,6 +370,52 @@ export function createServer(source: ProjectSource): McpServer {
       }),
   );
 
+  server.registerTool(
+    "media_import",
+    {
+      title: "Import media made elsewhere",
+      description:
+        "Copy an image, video or audio file into the project as an asset, for example a voice-over from a text-to-speech tool or a clip from an AI video model. Give either url (https only, public addresses only) or path (full path of a file in the project folder, Downloads, Desktop, Movies or Videos, Music, the temp folder, or a folder in LAYERSTAGE_IMPORT_DIRS). At most 500 MB. The file is checked to be real media. Returns the asset_id; place it with media_add (video, audio) or an image node via project_apply_patch.",
+      inputSchema: z.object({
+        url: z.string().url().max(4000).optional(),
+        path: z.string().min(1).max(1000).optional(),
+        name: z.string().min(1).max(60).optional().describe("Short name for the asset id, for example voiceover or intro-clip"),
+        generator: z.string().min(1).max(100).optional().describe("What made it, for example ElevenLabs or Higgsfield Kling 2.5. Recorded with the asset."),
+      }),
+    },
+    ({ url, path: file, name, generator }) =>
+      guard(async () => {
+        if (Boolean(url) === Boolean(file)) return json({ ok: false, error: "Give either url or path" }, true);
+        const store = await current();
+        await store.reload();
+        const downloaded = url ? await downloadMedia(url, options.download) : undefined;
+        try {
+          const source = downloaded ? downloaded.file : await checkLocalFile(file!, (options.importFolders ?? importFolders)(store.dir));
+          const license = generator || downloaded ? { name: generator ? `Generated with ${generator}. Check that service's terms.` : "Downloaded by an agent; licence not stated", ...(downloaded ? { source_url: downloaded.url } : {}) } : undefined;
+          const { asset_id, kind, result } = await importMediaFile(store, source, {
+            ...(name ? { name } : {}),
+            actor: actor(),
+            message: `Import ${name ?? (downloaded ? new URL(downloaded.url).pathname.split("/").pop() : file!.split(/[\\/]/).pop())}${generator ? ` (${generator})` : ""}`,
+            kinds: ["image", "video", "audio"],
+            ...(license ? { license } : {}),
+          });
+          if (!result.ok) return patchResponse(result);
+          const asset = result.project.assets[asset_id]!;
+          return json({
+            ok: true,
+            revision: result.revision,
+            asset_id,
+            kind,
+            ...(asset.duration ? { seconds: Math.round((asset.duration / TICKS_PER_SECOND) * 100) / 100 } : {}),
+            ...(asset.width ? { width: asset.width, height: asset.height } : {}),
+            next: kind === "image" ? "Add an image node that uses this asset_id with project_apply_patch." : "Place it on a video composition with media_add.",
+          });
+        } finally {
+          await downloaded?.cleanup();
+        }
+      }),
+  );
+
   const StyleIdSchema = z.enum(STYLES.map((s) => s.id) as [StyleId, ...StyleId[]]);
   const MotionSchema = z.enum(MOTION_PRESETS.map((m) => m.id) as [MotionPreset, ...MotionPreset[]]);
 
@@ -365,10 +423,18 @@ export function createServer(source: ProjectSource): McpServer {
     "captions_add",
     {
       title: "Add word-by-word captions",
-      description: `Add captions as editable text clips: the script is split into short chunks (words_per_caption), timed in proportion to their length, one on screen at a time, in a style (${STYLES.map((s) => `${s.id}: ${s.name}`).join("; ")}). Timing is estimated from the text, not from audio.`,
+      description: `Add captions as editable text clips, a few words at a time (words_per_caption), one on screen at a time, in a style (${STYLES.map((s) => `${s.id}: ${s.name}`).join("; ")}). For exact timing pass words (each with start and end seconds) or alignment (character timing from a text-to-speech response, for example ElevenLabs' with-timestamps alignment); times count from start_seconds, where the voice-over starts. With only text, timing is estimated from the text length.`,
       inputSchema: z.object({
         composition_id: Id,
-        text: z.string().min(1).max(4000),
+        text: z.string().min(1).max(4000).optional(),
+        words: z.array(z.object({ text: z.string().min(1).max(100), start: z.number().min(0).max(3600), end: z.number().min(0).max(3600) })).max(3000).optional(),
+        alignment: z
+          .object({
+            characters: z.array(z.string().max(8)).max(20000),
+            character_start_times_seconds: z.array(z.number().min(0).max(3600)).max(20000),
+            character_end_times_seconds: z.array(z.number().min(0).max(3600)).max(20000),
+          })
+          .optional(),
         start_seconds: z.number().min(0).max(3600).optional(),
         duration_seconds: z.number().positive().max(3600).optional(),
         words_per_caption: z.number().int().min(1).max(6).optional(),
@@ -384,7 +450,9 @@ export function createServer(source: ProjectSource): McpServer {
           (p) => {
             const comp = findComposition(p, input.composition_id);
             if (!comp) throw new Error(`Unknown composition "${input.composition_id}"`);
-            const built = buildCaptions(p, comp, { ...input, provenance: { source: "agent", actor: actor(), tool: "captions_add" } });
+            const words = input.words ?? (input.alignment ? wordsFromAlignment(input.alignment) : undefined);
+            if (!words?.length && !input.text) throw new Error("Pass text, words or alignment");
+            const built = buildCaptions(p, comp, { ...input, words, provenance: { source: "agent", actor: actor(), tool: "captions_add" } });
             ids = built.ids;
             return built.ops;
           },

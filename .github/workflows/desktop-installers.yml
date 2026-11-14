@@ -2,11 +2,9 @@ name: Desktop installers
 
 # Builds unsigned preview installers of LayerStage for Windows, macOS and Linux
 # and uploads them as workflow artifacts (Actions tab → this run → Artifacts).
-# Tagged versions are built and published by release.yml instead.
+# Runs only when started by hand (Actions → Desktop installers → Run workflow),
+# to save Actions minutes. Tagged versions are built and published by release.yml.
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
