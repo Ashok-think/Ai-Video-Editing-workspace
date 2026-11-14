@@ -50,6 +50,8 @@ interface EditorState {
   dir: string;
   compositionId: string;
   selectedNodeId: string | undefined;
+  /** Every selected layer, with selectedNodeId (the one the inspector and handles show) among them. */
+  selectedNodeIds: string[];
   tick: number;
   playing: boolean;
   /** Playback speed and direction: 1, 2 or 4 forward; -1, -2 or -4 backwards (J, K, L). */
@@ -86,7 +88,8 @@ interface EditorState {
   setTool(tool: "select" | "blade"): void;
   setCopied(node: Node | undefined): void;
   selectComposition(id: string): void;
-  select(nodeId: string | undefined): void;
+  /** Selects one layer. With `additive` (Shift, Ctrl or Cmd held) adds it to the selection, or takes it out again. */
+  select(nodeId: string | undefined, additive?: boolean): void;
   setTick(tick: number): void;
   setPlaying(playing: boolean, rate?: number): void;
   /** L (direction 1) and J (direction -1): start playing that way, or go faster (up to 4×). */
@@ -142,6 +145,7 @@ export const useEditor = create<EditorState>((set, get) => {
         notice: s.notice?.kind === "error" ? undefined : s.notice,
         compositionId: compStill ? s.compositionId : (result.project.compositions[0]?.composition_id ?? ""),
         selectedNodeId: exists(s.selectedNodeId) ? s.selectedNodeId : undefined,
+        selectedNodeIds: s.selectedNodeIds.filter(exists),
         editingTextId: exists(s.editingTextId) ? s.editingTextId : undefined,
         // A fresh edit or a redo can be undone; an undo can be redone. A fresh edit clears redo.
         undoStack: push === "undo" ? s.undoStack : [...s.undoStack, entry].slice(-MAX_HISTORY),
@@ -157,6 +161,7 @@ export const useEditor = create<EditorState>((set, get) => {
     dir: "",
     compositionId: "",
     selectedNodeId: undefined,
+    selectedNodeIds: [],
     tick: 0,
     playing: false,
     rate: 1,
@@ -194,7 +199,7 @@ export const useEditor = create<EditorState>((set, get) => {
     },
 
     goHome() {
-      set({ screen: "home", playing: false, selectedNodeId: undefined, editingTextId: undefined, notice: undefined });
+      set({ screen: "home", playing: false, selectedNodeId: undefined, selectedNodeIds: [], editingTextId: undefined, notice: undefined });
     },
 
     setTool: (tool) => set({ tool }),
@@ -206,7 +211,7 @@ export const useEditor = create<EditorState>((set, get) => {
         project,
         dir: dir ?? get().dir,
         compositionId: first?.composition_id ?? "",
-        selectedNodeId: undefined,
+        selectedNodeId: undefined, selectedNodeIds: [],
         editingTextId: undefined,
         tick: 0,
         undoStack: [],
@@ -216,11 +221,15 @@ export const useEditor = create<EditorState>((set, get) => {
     },
 
     selectComposition(id) {
-      set({ compositionId: id, selectedNodeId: undefined, editingTextId: undefined, tick: 0, playing: false });
+      set({ compositionId: id, selectedNodeId: undefined, selectedNodeIds: [], editingTextId: undefined, tick: 0, playing: false });
     },
 
-    select(nodeId) {
-      set((s) => ({ selectedNodeId: nodeId, editingTextId: s.editingTextId === nodeId ? s.editingTextId : undefined }));
+    select(nodeId, additive = false) {
+      set((s) => {
+        if (!additive || !nodeId) return { selectedNodeId: nodeId, selectedNodeIds: nodeId ? [nodeId] : [], editingTextId: s.editingTextId === nodeId ? s.editingTextId : undefined };
+        const ids = s.selectedNodeIds.includes(nodeId) ? s.selectedNodeIds.filter((id) => id !== nodeId) : [...s.selectedNodeIds, nodeId];
+        return { selectedNodeIds: ids, selectedNodeId: ids.includes(nodeId) ? nodeId : ids.at(-1), editingTextId: undefined };
+      });
     },
 
     setTick(tick) {
@@ -263,7 +272,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const created = current ? project.compositions.find((c) => !known.has(c.composition_id)) : undefined;
       set((s) => ({
         project,
-        ...(created ? { selectedNodeId: undefined, tick: 0, playing: false } : {}),
+        ...(created ? { selectedNodeId: undefined, selectedNodeIds: [], tick: 0, playing: false } : {}),
         compositionId: created ? created.composition_id : stillHasComp ? s.compositionId : (project.compositions[0]?.composition_id ?? ""),
         notice: { kind: "external", text: `Updated from outside the editor (revision ${project.revision}), for example by an agent through MCP.` },
       }));
@@ -285,7 +294,7 @@ export const useEditor = create<EditorState>((set, get) => {
     setZoom: (pxPerSecond) => set({ pxPerSecond: Math.max(20, Math.min(800, pxPerSecond)) }),
     setSnapping: (snapping) => set({ snapping }),
     setSafeArea: (safeArea) => set({ safeArea }),
-    setEditingText: (editingTextId) => set({ editingTextId, ...(editingTextId ? { selectedNodeId: editingTextId, playing: false } : {}) }),
+    setEditingText: (editingTextId) => set({ editingTextId, ...(editingTextId ? { selectedNodeId: editingTextId, selectedNodeIds: [editingTextId], playing: false } : {}) }),
   };
 });
 

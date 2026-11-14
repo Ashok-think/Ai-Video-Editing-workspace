@@ -3484,3 +3484,6 @@ code {
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
+.select-outline.also {
+  stroke-dasharray: 6 4;
+}

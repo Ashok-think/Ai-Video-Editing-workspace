@@ -6,6 +6,10 @@ import {
   AlignEndVertical,
   AlignStartHorizontal,
   AlignStartVertical,
+  AlignHorizontalSpaceAround,
+  AlignVerticalSpaceAround,
+  Copy,
+  Trash2,
   AlignCenter,
   AlignLeft,
   AlignRight,
@@ -51,7 +55,7 @@ import {
 } from "@layerstage/core";
 import { layoutText, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "../assets.ts";
-import { animationPreset, mediaMaxDuration, type AnimationPreset } from "@layerstage/edits";
+import { alignNodes, animationPreset, deleteNodes, duplicateNodes, mediaMaxDuration, type Alignment, type AnimationPreset } from "@layerstage/edits";
 import { useComposition, useEditor } from "../store.ts";
 import { CommitTextArea, LevelBadge, NumberField, PaintField, Section, Segmented, TextField, paintHex } from "../ui.tsx";
 import { IconButton } from "./common.tsx";
@@ -68,8 +72,21 @@ export function Inspector() {
   const project = useEditor((s) => s.project);
   const comp = useComposition();
   const selectedNodeId = useEditor((s) => s.selectedNodeId);
+  const selectedIds = useEditor((s) => s.selectedNodeIds);
   if (!project || !comp) return <aside className="inspector" />;
   const node = selectedNodeId ? comp.nodes.find((n) => n.node_id === selectedNodeId) : undefined;
+  const many = comp.nodes.filter((n) => selectedIds.includes(n.node_id));
+  if (many.length > 1)
+    return (
+      <aside className="inspector" data-testid="inspector">
+        <div className="panel-head">
+          <h2>Inspector</h2>
+        </div>
+        <div className="inspector-scroll">
+          <MultiInspector project={project} nodes={many} />
+        </div>
+      </aside>
+    );
   return (
     <aside className="inspector" data-testid="inspector">
       <div className="panel-head">
@@ -77,6 +94,73 @@ export function Inspector() {
       </div>
       <div className="inspector-scroll">{node ? <NodeInspector project={project} comp={comp} node={node} /> : <CompositionInspector project={project} comp={comp} />}</div>
     </aside>
+  );
+}
+
+/** Several layers selected with Shift-click: line them up, or change them together. */
+function MultiInspector({ project, nodes }: { project: Project; nodes: Node[] }) {
+  const edit = useEditor((s) => s.edit);
+  const select = useEditor((s) => s.select);
+  const ids = nodes.map((n) => n.node_id);
+  const align = (label: string, how: Alignment) => {
+    const ops = alignNodes(project, ids, how);
+    if (ops.length) void edit(`${label} (${nodes.length} layers)`, ops);
+  };
+  const allHidden = nodes.every((n) => n.hidden);
+  const allLocked = nodes.every((n) => n.locked);
+  const flag = (key: "hidden" | "locked", on: boolean, label: string) =>
+    void edit(`${label} ${nodes.length} layers`, nodes.map((n) => (on ? { op: "update_node" as const, node_id: n.node_id, set: { [key]: true } } : { op: "update_node" as const, node_id: n.node_id, unset: [key] })));
+  const visual = nodes.filter((n) => n.type !== "audio").length;
+  return (
+    <div data-testid="multi-inspector">
+      <div className="node-head">
+        <div className="node-title">
+          <strong>{nodes.length} layers selected</strong>
+          <span className="muted small">{nodes.map((n) => n.name).join(", ")}</span>
+        </div>
+      </div>
+      {visual > 0 && (
+        <Section title="Align">
+          <div className="align-row">
+            <IconButton testId="multi-align-left" icon={<AlignStartVertical size={14} />} label="Align left edges" onClick={() => align("Align left", "left")} />
+            <IconButton icon={<AlignCenterVertical size={14} />} label="Align centres" onClick={() => align("Align centre", "center")} />
+            <IconButton icon={<AlignEndVertical size={14} />} label="Align right edges" onClick={() => align("Align right", "right")} />
+            <span className="vsep" />
+            <IconButton icon={<AlignStartHorizontal size={14} />} label="Align top edges" onClick={() => align("Align top", "top")} />
+            <IconButton icon={<AlignCenterHorizontal size={14} />} label="Align middles" onClick={() => align("Align middle", "middle")} />
+            <IconButton icon={<AlignEndHorizontal size={14} />} label="Align bottom edges" onClick={() => align("Align bottom", "bottom")} />
+            <span className="vsep" />
+            <IconButton icon={<AlignHorizontalSpaceAround size={14} />} label="Space evenly across (3 or more)" disabled={visual < 3} onClick={() => align("Distribute", "distribute-x")} />
+            <IconButton testId="multi-distribute-y" icon={<AlignVerticalSpaceAround size={14} />} label="Space evenly down (3 or more)" disabled={visual < 3} onClick={() => align("Distribute", "distribute-y")} />
+          </div>
+          <p className="panel-note">Lines them up with the box around them. Locked layers stay put.</p>
+        </Section>
+      )}
+      <Section title="Layers">
+        <div className="row-actions">
+          <button className="btn small" onClick={() => flag("hidden", !allHidden, allHidden ? "Show" : "Hide")}>
+            {allHidden ? <Eye size={13} /> : <EyeOff size={13} />} {allHidden ? "Show all" : "Hide all"}
+          </button>
+          <button className="btn small" onClick={() => flag("locked", !allLocked, allLocked ? "Unlock" : "Lock")}>
+            {allLocked ? <Unlock size={13} /> : <Lock size={13} />} {allLocked ? "Unlock all" : "Lock all"}
+          </button>
+          <button
+            className="btn small"
+            data-testid="multi-duplicate"
+            onClick={() => {
+              const r = duplicateNodes(project, ids);
+              if (r.ops.length) void edit(`Duplicate ${r.ids.length} layers`, r.ops).then((ok) => ok && (select(r.ids[0]), r.ids.slice(1).forEach((id) => select(id, true))));
+            }}
+          >
+            <Copy size={13} /> Duplicate
+          </button>
+          <button className="btn small" data-testid="multi-delete" onClick={() => void edit(`Delete ${nodes.length} layers`, deleteNodes(project, ids))}>
+            <Trash2 size={13} /> Delete
+          </button>
+        </div>
+        <p className="panel-note">Shift-click or {navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}-click a layer to add it or take it out. Arrow keys move them together.</p>
+      </Section>
+    </div>
   );
 }
 

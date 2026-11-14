@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { findComposition, findNode, isVisualNode, secondsToTicks, ticksPerFrame, type Project } from "@layerstage/core";
-import { deleteNode, duplicateNode, pasteNode, splitNode, trimToPlayhead } from "@layerstage/edits";
+import { deleteNode, deleteNodes, duplicateNode, duplicateNodes, pasteNode, splitNode, trimToPlayhead } from "@layerstage/edits";
 import type { MenuCommand } from "../../shared/api.ts";
 import { prepareAssets } from "./assets.ts";
 import { AgentPanel } from "./components/AgentPanel.tsx";
@@ -91,9 +91,22 @@ function handleEditorKey(e: KeyboardEvent): boolean {
 
   if (mod && key === "z") return void (e.shiftKey ? s.redo() : s.undo()), true;
   if (mod && key === "y") return void s.redo(), true;
+  const many = project && s.selectedNodeIds.length > 1 ? s.selectedNodeIds : undefined;
+  if (mod && key === "d" && many && project) {
+    const r = duplicateNodes(project, many);
+    if (r.ops.length) void s.edit(`Duplicate ${r.ids.length} layers`, r.ops).then((ok) => ok && (s.select(r.ids[0]), r.ids.slice(1).forEach((id) => s.select(id, true))));
+    return true;
+  }
   if (mod && key === "d" && selected && project) {
     const r = duplicateNode(project, selected.node_id);
     if (r) void s.edit("Duplicate layer", r.ops).then((ok) => ok && s.select(r.id));
+    return true;
+  }
+  if (mod && key === "a" && !e.shiftKey && current) {
+    const ids = current.nodes.filter((n) => !n.locked).map((n) => n.node_id);
+    if (!ids.length) return true;
+    s.select(ids[0]);
+    for (const id of ids.slice(1)) s.select(id, true);
     return true;
   }
   if (mod && key === "b" && !e.shiftKey) return split(), true;
@@ -102,7 +115,8 @@ function handleEditorKey(e: KeyboardEvent): boolean {
   if (mod) return false;
 
   if (e.key === "Delete" || e.key === "Backspace") {
-    if (selected && project) void s.edit("Delete layer", deleteNode(project, selected.node_id));
+    if (many && project) void s.edit(`Delete ${many.length} layers`, deleteNodes(project, many));
+    else if (selected && project) void s.edit("Delete layer", deleteNode(project, selected.node_id));
     return Boolean(selected);
   }
   if (e.key === " " && isVideo) return s.setPlaying(!s.playing), true;
@@ -140,7 +154,9 @@ function handleEditorKey(e: KeyboardEvent): boolean {
       const step = e.shiftKey ? 10 : 1;
       const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
       const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
-      void s.edit(`Nudge ${selected.name}`, [{ op: "update_node", node_id: selected.node_id, set: { transform: { x: selected.transform.x + dx, y: selected.transform.y + dy } } }]);
+      // Every selected layer moves together.
+      const moving = (many ?? [selected.node_id]).map((id) => findNode(project!, id)?.node).filter((n): n is Extract<NonNullable<typeof n>, { transform: unknown }> => Boolean(n && isVisualNode(n) && !n.locked));
+      void s.edit(moving.length > 1 ? `Nudge ${moving.length} layers` : `Nudge ${selected.name}`, moving.map((n) => ({ op: "update_node" as const, node_id: n.node_id, set: { transform: { x: n.transform.x + dx, y: n.transform.y + dy } } })));
       return true;
     }
     if (!isVideo || !project) return false;

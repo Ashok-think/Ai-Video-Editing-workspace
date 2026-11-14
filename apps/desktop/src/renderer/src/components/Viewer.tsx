@@ -110,6 +110,7 @@ export function Viewer() {
 
 function StageArea({ project, comp }: { project: Project; comp: Composition }) {
   const tick = useEditor((s) => s.tick);
+  const selectedIds = useEditor((s) => s.selectedNodeIds);
   const selectedNodeId = useEditor((s) => s.selectedNodeId);
   const assetsVersion = useEditor((s) => s.assetsVersion);
   const playing = useEditor((s) => s.playing);
@@ -223,6 +224,7 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
   // Audio layers are not on the stage: nothing to outline or drag.
   const selectedNode = anyNode && isVisualNode(anyNode) ? anyNode : undefined;
   const selectedItem = list?.items.find((i) => i.node_id === selectedNodeId);
+  const alsoSelected = (list?.items ?? []).filter((i) => i.node_id !== selectedNodeId && selectedIds.includes(i.node_id));
   const hoverItem = hoverId && hoverId !== selectedNodeId ? list?.items.find((i) => i.node_id === hoverId) : undefined;
   // Layers that reach past the stage edge: outlined, so they can be found and dragged back.
   const offStage = (list?.items ?? []).filter((i) => i.node_id !== selectedNodeId && (i.x < 0 || i.y < 0 || i.x + i.width > comp.stage.width || i.y + i.height > comp.stage.height));
@@ -239,6 +241,8 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
     if (!list || e.button !== 0 || editingTextId) return;
     const p = toStage(e);
     const hit = hitTest(list, p.x, p.y, locked);
+    // Shift, Ctrl or Cmd adds the layer to the selection (or takes it out) without dragging.
+    if (hit && (e.shiftKey || e.ctrlKey || e.metaKey)) return select(hit.node_id, true);
     select(hit?.node_id);
     if (!hit) return;
     const node = findNode(project, hit.node_id)?.node;
@@ -387,6 +391,9 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
             g.axis === "x" ? <line key={i} className="guide" x1={g.at} x2={g.at} y1={0} y2={comp.stage.height} style={{ strokeWidth: 1 / scale }} /> : <line key={i} className="guide" y1={g.at} y2={g.at} x1={0} x2={comp.stage.width} style={{ strokeWidth: 1 / scale }} />,
           )}
           {hoverItem && <polygon className="hover-outline" points={poly(hoverItem)} style={{ strokeWidth: 1.5 / scale }} />}
+          {alsoSelected.map((item) => (
+            <polygon key={item.node_id} className="select-outline also" data-testid="selection-also" points={poly(item)} style={{ strokeWidth: 1.5 / scale }} />
+          ))}
           {sel && <polygon className="select-outline" data-testid="selection" points={poly(sel)} style={{ strokeWidth: 1.5 / scale }} />}
           {!sel && selectedNode && (
             <rect className="select-outline ghost" x={selectedNode.transform.x} y={selectedNode.transform.y} width={selectedNode.transform.width} height={selectedNode.transform.height} style={{ strokeWidth: 1.5 / scale }} />

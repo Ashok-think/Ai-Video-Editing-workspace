@@ -63,6 +63,8 @@ export const SHORTCUTS: ShortcutGroup[] = [
   {
     title: "Layers",
     items: [
+      { keys: ["Shift+click", `${MOD}+click`], action: "Select several layers (click again to take one out)" },
+      { keys: [`${MOD}+A`], action: "Select all layers" },
       { keys: [`${MOD}+C`, `${MOD}+X`, `${MOD}+V`], action: "Copy, cut or paste a layer" },
       { keys: [`${MOD}+D`], action: "Duplicate" },
       { keys: ["Delete", "Backspace"], action: "Delete" },
