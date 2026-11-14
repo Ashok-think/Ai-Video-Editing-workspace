@@ -36,6 +36,11 @@ interface DisplayBase {
   opacity: number;
 }
 
+/** Applies a text case for display; the stored text keeps its own case. */
+export function casedText(text: string, textCase: "upper" | "lower" | undefined): string {
+  return textCase === "upper" ? text.toLocaleUpperCase() : textCase === "lower" ? text.toLocaleLowerCase() : text;
+}
+
 export interface DisplayText extends DisplayBase {
   type: "text";
   content: string;
@@ -46,6 +51,10 @@ export interface DisplayText extends DisplayBase {
   vertical_align: "top" | "middle" | "bottom";
   line_height: number;
   letter_spacing: number;
+  /** Effects, already scaled with the box. */
+  outline?: { color: string; width: number };
+  shadow?: { color: string; blur: number; x: number; y: number };
+  box?: { color: string; padding: number; radius: number };
 }
 
 export interface DisplayImage extends DisplayBase {
@@ -184,7 +193,7 @@ export function evaluateNode(project: Project, composition: Composition, node: V
       return {
         ...base,
         type: "text",
-        content: resolveText(project, node),
+        content: casedText(resolveText(project, node), node.style.text_case),
         font: resolveFont(project, node.style.font),
         // Text size scales with the box so a scale animation scales the type.
         size: node.style.size * scale,
@@ -193,6 +202,11 @@ export function evaluateNode(project: Project, composition: Composition, node: V
         vertical_align: node.style.vertical_align,
         line_height: node.style.line_height,
         letter_spacing: node.style.letter_spacing * scale,
+        ...(node.style.outline ? { outline: { color: resolvePaint(project, node.style.outline.paint), width: node.style.outline.width * scale } } : {}),
+        ...(node.style.shadow
+          ? { shadow: { color: resolvePaint(project, node.style.shadow.paint), blur: node.style.shadow.blur * scale, x: node.style.shadow.x * scale, y: node.style.shadow.y * scale } }
+          : {}),
+        ...(node.style.box ? { box: { color: resolvePaint(project, node.style.box.paint), padding: node.style.box.padding * scale, radius: node.style.box.radius * scale } } : {}),
       };
     case "image": {
       const asset = project.assets[node.asset_id];

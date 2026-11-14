@@ -33,7 +33,21 @@ import {
   type PatchOp,
   type PatchResult,
 } from "@layerstage/core";
-import { FORMAT_PRESETS, addAudio, addComposition, addVideo, buildStoryboard, mediaMaxDuration } from "@layerstage/edits";
+import {
+  FORMAT_PRESETS,
+  MOTION_PRESETS,
+  STYLES,
+  addAudio,
+  addComposition,
+  addVideo,
+  applyMotion,
+  applyStyleToText,
+  buildCaptions,
+  buildStoryboard,
+  mediaMaxDuration,
+  type MotionPreset,
+  type StyleId,
+} from "@layerstage/edits";
 import { LocalRenderer, ProjectStore, exportPng, exportVideo } from "@layerstage/engine";
 
 export const SERVER_NAME = "layerstage";
@@ -53,8 +67,9 @@ How to edit safely:
 3. For anything else, call project_apply_patch with base_revision set to the revision you read. If you get reason "conflict", someone else edited the project: re-read and retry.
 4. A successful patch returns the new revision, a diff (including affected_compositions) and an inverse_patch you can apply to undo.
 5. To make a new video, write the copy (title, up to 5 short points, call to action) and call storyboard_create. It builds a native, editable composition: real text layers, brand colours and fonts, frame-aligned timing and keyframes the person can change on the timeline, plus the project's music bed if there is one. Then refine it with project_apply_patch.
-6. Video and audio files already in the project can be placed with media_add. Video layers have source_start (trim into the file), volume and fit; audio layers have source_start, volume, role (music, sfx, voice), fade_in and fade_out in ticks. Audio layers have no transform or animations. You cannot import new files: ask the person to import them in the editor.
-7. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
+6. For short-form looks use style_apply (bold captions, highlight box, neon, explainer, minimal, retro, news), motion_apply (pop, zoom-punch, slide, drop, spin-in, bounce, shake, fades) and captions_add (word-by-word captions from a script). storyboard_create also takes a style.
+7. Video and audio files already in the project can be placed with media_add. Video layers have source_start (trim into the file), volume and fit; audio layers have source_start, volume, role (music, sfx, voice), fade_in and fade_out in ticks. Audio layers have no transform or animations. You cannot import new files: ask the person to import them in the editor.
+8. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
 
 There is no code execution: do not try to add scripts, HTML or code to the project.
 
@@ -223,6 +238,7 @@ export function createServer(source: ProjectSource): McpServer {
         seconds: z.number().min(4).max(30).optional(),
         name: z.string().max(80).optional(),
         link_headline: z.boolean().optional(),
+        style: z.enum(STYLES.map((x) => x.id) as [StyleId, ...StyleId[]]).optional().describe(`Look for the title and points: ${STYLES.map((x) => x.id).join(", ")}`),
         music: z.union([Id, z.literal(false)]).optional().describe("Audio asset id for a music bed, or false for none. Default: the project's music asset, if any."),
       }),
     },
@@ -339,6 +355,92 @@ export function createServer(source: ProjectSource): McpServer {
         );
         if (!result.ok) return patchResponse(result);
         return json({ ok: true, revision: result.revision, node_id: nodeId, inverse_patch: result.inverse });
+      }),
+  );
+
+  const StyleIdSchema = z.enum(STYLES.map((s) => s.id) as [StyleId, ...StyleId[]]);
+  const MotionSchema = z.enum(MOTION_PRESETS.map((m) => m.id) as [MotionPreset, ...MotionPreset[]]);
+
+  server.registerTool(
+    "captions_add",
+    {
+      title: "Add word-by-word captions",
+      description: `Add captions as editable text clips: the script is split into short chunks (words_per_caption), timed in proportion to their length, one on screen at a time, in a style (${STYLES.map((s) => `${s.id}: ${s.name}`).join("; ")}). Timing is estimated from the text, not from audio.`,
+      inputSchema: z.object({
+        composition_id: Id,
+        text: z.string().min(1).max(4000),
+        start_seconds: z.number().min(0).max(3600).optional(),
+        duration_seconds: z.number().positive().max(3600).optional(),
+        words_per_caption: z.number().int().min(1).max(6).optional(),
+        style: StyleIdSchema.optional(),
+        position: z.enum(["top", "middle", "bottom"]).optional(),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        const store = await current();
+        let ids: string[] = [];
+        const result = await store.update(
+          (p) => {
+            const comp = findComposition(p, input.composition_id);
+            if (!comp) throw new Error(`Unknown composition "${input.composition_id}"`);
+            const built = buildCaptions(p, comp, { ...input, provenance: { source: "agent", actor: actor(), tool: "captions_add" } });
+            ids = built.ids;
+            return built.ops;
+          },
+          { actor: actor(), message: "Add captions" },
+        );
+        if (!result.ok) return patchResponse(result);
+        return json({ ok: true, revision: result.revision, captions: ids.length, node_ids: ids, inverse_patch: result.inverse });
+      }),
+  );
+
+  server.registerTool(
+    "style_apply",
+    {
+      title: "Apply a text style",
+      description: `Give text layers a creator look: outline, shadow or glow, box, capitals and colour. Styles: ${STYLES.map((s) => `${s.id} (${s.description})`).join(" ")}`,
+      inputSchema: z.object({ node_ids: z.array(Id).min(1).max(100), style: StyleIdSchema }),
+    },
+    ({ node_ids, style }) =>
+      guard(async () => {
+        const store = await current();
+        const result = await store.update(
+          (p) =>
+            node_ids.flatMap((id) => {
+              const n = findNode(p, id)?.node;
+              if (!n) throw new Error(`Unknown node "${id}"`);
+              if (n.type !== "text") throw new Error(`"${id}" is a ${n.type} layer; styles apply to text`);
+              return applyStyleToText(p, n, style);
+            }),
+          { actor: actor(), message: `Style ${style}` },
+        );
+        return result.ok ? json({ ok: true, revision: result.revision, inverse_patch: result.inverse }) : patchResponse(result);
+      }),
+  );
+
+  server.registerTool(
+    "motion_apply",
+    {
+      title: "Animate a layer with a preset",
+      description: `Add an entrance or exit animation to layers in a video composition: ${MOTION_PRESETS.map((m) => m.id).join(", ")}. "none" removes the layer's animations. Other animated properties are kept.`,
+      inputSchema: z.object({ node_ids: z.array(Id).min(1).max(100), preset: MotionSchema }),
+    },
+    ({ node_ids, preset }) =>
+      guard(async () => {
+        const store = await current();
+        const result = await store.update(
+          (p) =>
+            node_ids.flatMap((id) => {
+              const loc = findNode(p, id);
+              if (!loc) throw new Error(`Unknown node "${id}"`);
+              if (loc.node.type === "audio") throw new Error(`"${id}" is audio; use fade_in and fade_out instead`);
+              if (loc.composition.kind !== "video") throw new Error(`"${id}" is in a still image; animations need a video composition`);
+              return applyMotion(loc.composition, loc.node, preset);
+            }),
+          { actor: actor(), message: `Motion ${preset}` },
+        );
+        return result.ok ? json({ ok: true, revision: result.revision, inverse_patch: result.inverse }) : patchResponse(result);
       }),
   );
 

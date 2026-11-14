@@ -65,7 +65,7 @@ const NodeSet = z.strictObject({
   fade_out: z.number().int().nonnegative().max(MAX_DURATION_TICKS).optional(),
 });
 
-const UnsettableNodeKey = z.enum(["timing", "stroke", "component_id", "hidden", "locked"]);
+const UnsettableNodeKey = z.enum(["timing", "stroke", "component_id", "hidden", "locked", "style.outline", "style.shadow", "style.box", "style.text_case"]);
 
 export const PatchOp = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("set_variable"), name: DottedName, variable: Variable }),
@@ -280,10 +280,12 @@ function updateNode(project: Project, op: Extract<PatchOp, { op: "update_node" }
       const prev: Record<string, unknown> = {};
       for (const [sub, subValue] of Object.entries(value as Record<string, unknown>)) {
         if (subValue === undefined) continue;
-        prev[sub] = clone(target[sub]);
+        // A text effect that was not there before is removed again by the inverse.
+        if (target[sub] === undefined && key === "style") inverseUnset.push(`style.${sub}`);
+        else prev[sub] = clone(target[sub]);
         target[sub] = clone(subValue);
       }
-      inverseSet[key] = prev;
+      if (Object.keys(prev).length) inverseSet[key] = prev;
     } else {
       if (node[key] === undefined) inverseUnset.push(key);
       else inverseSet[key] = clone(node[key]);
@@ -292,6 +294,16 @@ function updateNode(project: Project, op: Extract<PatchOp, { op: "update_node" }
   }
 
   for (const key of op.unset ?? []) {
+    if (key.startsWith("style.")) {
+      // Text effects are removed one by one; the inverse puts the old value back.
+      if (loc.node.type !== "text") throw new OpError("property_not_applicable", `"${key}" applies to text nodes only`);
+      const sub = key.slice(6);
+      const style = node.style as Record<string, unknown>;
+      if (style[sub] === undefined) continue;
+      inverseSet.style = { ...((inverseSet.style as Record<string, unknown>) ?? {}), [sub]: clone(style[sub]) };
+      delete style[sub];
+      continue;
+    }
     if (node[key] === undefined) continue;
     inverseSet[key] = clone(node[key]);
     delete node[key];

@@ -44,15 +44,18 @@ describe("Video Director MCP over stdio", () => {
     const client = await connect(await tempProject());
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "captions_add",
       "composition_create",
       "export_composition",
       "media_add",
+      "motion_apply",
       "node_get",
       "project_apply_patch",
       "project_summary",
       "project_validate",
       "render_preview",
       "storyboard_create",
+      "style_apply",
       "token_set",
       "variable_set",
     ]);
@@ -207,6 +210,24 @@ describe("Video Director MCP over stdio", () => {
     expect(data(await client.callTool({ name: "variable_set", arguments: { name: "headline", value: "In B" } })).ok).toBe(true);
     expect((await readProject(a)).variables.headline.value).toBe("In A");
     expect((await readProject(b)).variables.headline.value).toBe("In B");
+  }, 30000);
+
+  it("adds styled captions and animates layers for short-form videos", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    const caps = data(await client.callTool({ name: "captions_add", arguments: { composition_id: "reel", text: "Stop scrolling. This is how it works.", start_seconds: 1, duration_seconds: 4, style: "highlight" } }));
+    expect(caps.ok).toBe(true);
+    expect(caps.captions).toBe(4);
+    const styled = data(await client.callTool({ name: "style_apply", arguments: { node_ids: ["reel-headline"], style: "neon" } }));
+    expect(styled.ok).toBe(true);
+    const moved = data(await client.callTool({ name: "motion_apply", arguments: { node_ids: ["reel-cta", "reel-cta-bg"], preset: "bounce" } }));
+    expect(moved.ok).toBe(true);
+    const reel = (await readProject(dir)).compositions.find((c: { composition_id: string }) => c.composition_id === "reel");
+    const first = reel.nodes.find((n: { node_id: string }) => n.node_id === caps.node_ids[0]);
+    expect([first.text.literal, first.style.box !== undefined, first.provenance.source]).toEqual(["Stop scrolling.", true, "agent"]);
+    expect(reel.nodes.find((n: { node_id: string }) => n.node_id === "reel-headline").style.shadow).toBeDefined();
+    const bad = await client.callTool({ name: "style_apply", arguments: { node_ids: ["reel-music"], style: "bold" } });
+    expect(bad.isError).toBe(true);
   }, 30000);
 
   it("renders a preview image without touching the project", async () => {

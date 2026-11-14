@@ -39,6 +39,9 @@ export function nodeDependencies(project: Project, node: Node): NodeDependencies
     case "text": {
       if ("variable" in node.text) deps.variables.add(node.text.variable);
       paint(node.style.color);
+      paint(node.style.outline?.paint);
+      paint(node.style.shadow?.paint);
+      paint(node.style.box?.paint);
       const font = node.style.font;
       if (isTokenRef(font)) {
         deps.tokens.add(font.token);

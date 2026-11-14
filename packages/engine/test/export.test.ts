@@ -40,6 +40,20 @@ describe("PNG export", () => {
     expect(await pixel(reelFrame, 40, 1880)).toBe("#2255ff");
   });
 
+  it("paints text effects: a highlight box behind the headline in the brand colour", async () => {
+    const dir = await tempProject();
+    const store = await ProjectStore.open(dir);
+    const before = await store.exportPath("plain.png");
+    await exportPng(dir, store.project, "poster", before);
+    // Just left of the headline (x 80), inside the box padding (0.18 × 168 px ≈ 30 px).
+    expect(await pixel(before, 65, 620)).toBe("#f6f1e7");
+    const r = await store.apply({ base_revision: 0, ops: [{ op: "update_node", node_id: "poster-headline", set: { style: { box: { paint: { token: "brand.primary" }, padding: 30, radius: 12 }, outline: { paint: "#000000", width: 4 } } } }] });
+    expect(r.ok).toBe(true);
+    const after = await store.exportPath("boxed.png");
+    await exportPng(dir, store.project, "poster", after);
+    expect(await pixel(after, 65, 620)).toBe("#ff5a36");
+  });
+
   it("fails loudly when media is missing instead of rendering without it", async () => {
     const dir = await tempProject();
     const store = await ProjectStore.open(dir);
