@@ -20,6 +20,7 @@ import {
   Id,
   Patch,
   computeEditability,
+  creditsFor,
   findComposition,
   findNode,
   isMediaNode,
@@ -29,6 +30,7 @@ import {
   ticksPerFrame,
   usageOf,
   TICKS_PER_SECOND,
+  type PatchOp,
   type PatchResult,
 } from "@layerstage/core";
 import { FORMAT_PRESETS, addAudio, addComposition, addVideo, buildStoryboard, mediaMaxDuration } from "@layerstage/edits";
@@ -54,7 +56,9 @@ How to edit safely:
 6. Video and audio files already in the project can be placed with media_add. Video layers have source_start (trim into the file), volume and fit; audio layers have source_start, volume, role (music, sfx, voice), fade_in and fade_out in ticks. Audio layers have no transform or animations. You cannot import new files: ask the person to import them in the editor.
 7. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
 
-There is no code execution: do not try to add scripts, HTML or code to the project.`;
+There is no code execution: do not try to add scripts, HTML or code to the project.
+
+Disclosure: every change you make is recorded under your client name, and exported files say in their metadata that they were made with LayerStage and AI-assisted by you. By default exports also carry a small visible "Made with AI · LayerStage" label. When you finish, tell the person what you generated or changed, that it was made in LayerStage, and that every layer stays editable. Do not remove or hide the disclosure unless the person asks for export_composition with label "never".`;
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -79,6 +83,26 @@ const PREVIEW_MAX = 720;
 
 export function createServer(store: ProjectStore): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+
+  /**
+   * Who is editing, from the MCP client's own name (for example "claude-code").
+   * Recorded with every change for AI disclosure. Agents cannot set it in a
+   * patch, so an AI edit is never recorded as a person's edit.
+   */
+  const actor = () => {
+    const client = server.server.getClientVersion()?.name?.replace(/[^\w .@/-]/g, "").slice(0, 80);
+    return client ? `mcp:${client}` : "mcp:agent";
+  };
+  const credit = async (compositionId: string) => creditsFor(store.project, compositionId, await store.history());
+  /** Marks nodes an agent creates with who made them. */
+  const stamp = (ops: PatchOp[], tool: string) => {
+    const provenance = { source: "agent" as const, actor: actor(), tool };
+    for (const op of ops) {
+      if (op.op === "add_node") op.node.provenance = provenance;
+      if (op.op === "add_composition") for (const n of op.composition.nodes) n.provenance = provenance;
+    }
+    return ops;
+  };
 
   server.registerTool(
     "project_summary",
@@ -124,7 +148,7 @@ export function createServer(store: ProjectStore): McpServer {
         "Apply id-addressed operations atomically. base_revision must equal the current revision. Ops: set_variable, remove_variable, set_token, remove_token, add_node, remove_node, reorder_node, update_node (set/unset), set_animations, update_composition, add_asset, remove_asset. All ops apply or none do. Times are integer ticks (705600000 per second).",
       inputSchema: Patch,
     },
-    (patch) => guard(async () => patchResponse(await store.apply({ ...patch, actor: patch.actor ?? "mcp-agent" }))),
+    (patch) => guard(async () => patchResponse(await store.apply({ ...patch, actor: actor() }))),
   );
 
   server.registerTool(
@@ -139,7 +163,7 @@ export function createServer(store: ProjectStore): McpServer {
       guard(async () => {
         const result = await store.update(
           (p) => [{ op: "set_variable", name, variable: { ...(p.variables[name] ?? {}), type: "text", value } }],
-          { actor: "mcp-agent", message: `Set ${name}` },
+          { actor: actor(), message: `Set ${name}` },
         );
         if (result.ok) return json({ ok: true, revision: result.revision, used_in: usageOf(result.project, "variable", name), diff: result.diff, inverse_patch: result.inverse });
         return patchResponse(result);
@@ -164,7 +188,7 @@ export function createServer(store: ProjectStore): McpServer {
             if (existing && existing.type !== "font") throw new Error(`Token "${name}" is a ${existing.type} token`);
             return [{ op: "set_token", name, token: { type: "font", asset_id: Id.parse(value) } }];
           },
-          { actor: "mcp-agent", message: `Set ${name}` },
+          { actor: actor(), message: `Set ${name}` },
         );
         if (result.ok) return json({ ok: true, revision: result.revision, used_in: usageOf(result.project, "token", name), diff: result.diff, inverse_patch: result.inverse });
         return patchResponse(result);
@@ -197,12 +221,20 @@ export function createServer(store: ProjectStore): McpServer {
             const built = buildStoryboard(p, input);
             scenes = built.scenes;
             compositionId = built.composition_id;
-            return built.ops;
+            return stamp(built.ops, "storyboard_create");
           },
-          { actor: "mcp-agent", message: `Storyboard "${input.title}"` },
+          { actor: actor(), message: `Storyboard "${input.title}"` },
         );
         if (!result.ok) return patchResponse(result);
-        return json({ ok: true, revision: result.revision, composition_id: compositionId, scenes, inverse_patch: result.inverse, next: "Call render_preview at a few times to check each scene, then refine with project_apply_patch." });
+        return json({
+          ok: true,
+          revision: result.revision,
+          composition_id: compositionId,
+          scenes,
+          inverse_patch: result.inverse,
+          attribution: (await credit(compositionId)).text,
+          next: "Call render_preview at a few times to check each scene, then refine with project_apply_patch. Tell the person the video was generated in LayerStage and is editable layer by layer.",
+        });
       }),
   );
 
@@ -233,7 +265,7 @@ export function createServer(store: ProjectStore): McpServer {
             }
             return built.ops;
           },
-          { actor: "mcp-agent", message: `New ${kind} composition` },
+          { actor: actor(), message: `New ${kind} composition` },
         );
         if (!result.ok) return patchResponse(result);
         return json({ ok: true, revision: result.revision, composition_id: compositionId });
@@ -270,10 +302,9 @@ export function createServer(store: ProjectStore): McpServer {
             const frameAlign = (s: number) => Math.round(secondsToTicks(s) / tpf) * tpf;
             const built = asset.kind === "video" ? addVideo(p, comp, asset_id, frameAlign(start_seconds)) : addAudio(p, comp, asset_id, frameAlign(start_seconds), role);
             nodeId = built.id;
-            const op = built.ops[0]!;
+            const op = stamp(built.ops, "media_add")[0]!;
             if (op.op !== "add_node" || !isMediaNode(op.node)) return built.ops;
             const node = op.node;
-            node.provenance = { source: "agent", tool: "media_add" };
             if (source_start_seconds !== undefined) node.source_start = Math.min(frameAlign(source_start_seconds), Math.max(0, (asset.duration ?? Infinity) - tpf));
             const start = node.timing!.start;
             const max = mediaMaxDuration(p, comp, node, start);
@@ -287,7 +318,7 @@ export function createServer(store: ProjectStore): McpServer {
             }
             return built.ops;
           },
-          { actor: "mcp-agent", message: `Add ${asset_id}` },
+          { actor: actor(), message: `Add ${asset_id}` },
         );
         if (!result.ok) return patchResponse(result);
         return json({ ok: true, revision: result.revision, node_id: nodeId, inverse_patch: result.inverse });
@@ -349,16 +380,21 @@ export function createServer(store: ProjectStore): McpServer {
     {
       title: "Export locally",
       description: "Render a composition on this computer into the project's exports/ folder. Image compositions export PNG; video compositions export mp4 (H.264) or webm (VP9). Returns the file path and an export report.",
-      inputSchema: z.object({ composition_id: Id, format: z.enum(["png", "mp4", "webm"]).optional() }),
+      inputSchema: z.object({
+        composition_id: Id,
+        format: z.enum(["png", "mp4", "webm"]).optional(),
+        label: z.enum(["never", "ai", "always"]).optional().describe('Visible "Made with AI · LayerStage" label: "ai" (default) adds it when an AI was involved, "never" leaves it off, "always" adds a LayerStage label to every export. File metadata always records AI involvement.'),
+      }),
     },
-    ({ composition_id, format }) =>
+    ({ composition_id, format, label }) =>
       guard(async () => {
         const project = await store.reload();
         const comp = findComposition(project, composition_id);
         if (!comp) return json({ ok: false, error: `Unknown composition "${composition_id}"` }, true);
         const fmt = format ?? (comp.kind === "image" ? "png" : "mp4");
         const out = await store.exportPath(`${composition_id}-r${project.revision}.${fmt}`);
-        const report = fmt === "png" ? await exportPng(store.dir, project, composition_id, out) : await exportVideo(store.dir, project, composition_id, out, { format: fmt });
+        const disclosure = { label: label ?? "ai" };
+        const report = fmt === "png" ? await exportPng(store.dir, project, composition_id, out, 0, undefined, disclosure) : await exportVideo(store.dir, project, composition_id, out, { format: fmt, ...disclosure });
         return json({
           ok: true,
           output: report.output,
@@ -366,6 +402,7 @@ export function createServer(store: ProjectStore): McpServer {
           seconds: Math.round(report.timings_ms.total) / 1000,
           encoder: report.encoder,
           audio: report.audio,
+          ai_disclosure: { metadata: report.credits.text, visible_label: report.credits.label ?? null },
           licensing_note: report.licensing_note,
         });
       }),

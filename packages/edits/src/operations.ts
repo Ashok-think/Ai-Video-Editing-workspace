@@ -117,8 +117,10 @@ export function addImage(project: Project, comp: Composition, assetId: string, t
   const scale = Math.min(1, (comp.stage.width * 0.5) / iw, (comp.stage.height * 0.5) / ih);
   const width = Math.round(iw * scale);
   const height = Math.round(ih * scale);
-  const cx = at?.x ?? comp.stage.width / 2;
-  const cy = at?.y ?? comp.stage.height / 2;
+  // A drop next to the stage still lands fully on it, so the new layer is visible and can be clicked.
+  const clamp = (v: number, size: number, max: number) => Math.min(Math.max(v, size / 2), max - size / 2);
+  const cx = clamp(at?.x ?? comp.stage.width / 2, width, comp.stage.width);
+  const cy = clamp(at?.y ?? comp.stage.height / 2, height, comp.stage.height);
   const id = uniqueId(project, `${comp.composition_id}-${assetId}`);
   const node: Node = {
     node_id: id,
@@ -231,6 +233,65 @@ export function splitNode(project: Project, nodeId: string, tick: number): { ops
   }
   ops.push({ op: "add_node", composition_id: comp.composition_id, node: second, index: loc.nodeIndex + 1 });
   return { id, ops };
+}
+
+/**
+ * Deletes the part of a clip before ("left", CapCut's Q) or after ("right",
+ * W) the playhead, keeping the clip's id. Media clips keep playing the same
+ * source frames; animations keep their on-screen motion.
+ */
+export function trimToPlayhead(project: Project, nodeId: string, tick: number, side: "left" | "right"): PatchOp[] | undefined {
+  const loc = findNode(project, nodeId);
+  if (!loc || loc.composition.kind !== "video" || loc.node.locked) return undefined;
+  const comp = loc.composition;
+  const node = loc.node;
+  const tpf = ticksPerFrame(comp.fps);
+  const start = node.timing?.start ?? 0;
+  const duration = node.timing?.duration ?? comp.duration;
+  const at = Math.round(tick / tpf) * tpf;
+  if (at <= start || at >= start + duration) return undefined;
+  const cut = at - start;
+  if (side === "right") {
+    const fades = node.type === "audio" ? { fade_in: Math.min(node.fade_in, cut), fade_out: Math.min(node.fade_out, cut - Math.min(node.fade_in, cut)) } : {};
+    const ops: PatchOp[] = [{ op: "update_node", node_id: nodeId, set: { timing: { start, duration: cut }, ...fades } }];
+    if (isVisualNode(node) && node.animations?.length) ops.push({ op: "set_animations", node_id: nodeId, animations: node.animations.map((a) => cutAnimation(a, 0, cut, tpf)) });
+    return ops;
+  }
+  const rest = duration - cut;
+  const set: Extract<PatchOp, { op: "update_node" }>["set"] = { timing: { start: at, duration: rest } };
+  if (isMediaNode(node)) set.source_start = node.source_start + cut;
+  if (node.type === "audio") {
+    set.fade_in = Math.min(node.fade_in, rest);
+    set.fade_out = Math.min(node.fade_out, rest - set.fade_in);
+  }
+  const ops: PatchOp[] = [{ op: "update_node", node_id: nodeId, set }];
+  if (isVisualNode(node) && node.animations?.length) ops.push({ op: "set_animations", node_id: nodeId, animations: node.animations.map((a) => cutAnimation(a, cut, duration, tpf)) });
+  return ops;
+}
+
+/**
+ * Pastes a copied layer into a composition: a new id, at the playhead in
+ * video compositions, offset a little if it is pasted where it came from.
+ */
+export function pasteNode(project: Project, comp: Composition, copied: Node, tick: number): { ops: PatchOp[]; id: string } {
+  const node = JSON.parse(JSON.stringify(copied)) as Node;
+  const id = uniqueId(project, `${copied.node_id}-copy`);
+  node.node_id = id;
+  node.name = `${copied.name} copy`;
+  delete node.component_id;
+  node.provenance = authored;
+  if (comp.kind === "video") {
+    const tpf = ticksPerFrame(comp.fps);
+    const length = Math.min(node.timing?.duration ?? comp.duration, comp.duration);
+    const start = Math.max(0, Math.min(Math.round(tick / tpf) * tpf, comp.duration - length));
+    node.timing = { start, duration: Math.max(tpf, Math.floor(length / tpf) * tpf) };
+  } else {
+    if (node.type === "video" || node.type === "audio") throw new Error("Video and audio can only be pasted into video compositions.");
+    delete node.timing;
+    if (isVisualNode(node)) delete node.animations;
+  }
+  if (isVisualNode(node) && comp.nodes.some((n) => n.node_id === copied.node_id)) node.transform = { ...node.transform, x: node.transform.x + 24, y: node.transform.y + 24 };
+  return { ops: [{ op: "add_node", composition_id: comp.composition_id, node }], id };
 }
 
 /** Largest timing a media clip may have: it cannot play past the end of its source file or the composition. */

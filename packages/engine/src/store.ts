@@ -15,13 +15,15 @@
  * sees a half-written project, and two writers cannot both win.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { open, readFile, rename, rm, stat, mkdir, copyFile, writeFile } from "node:fs/promises";
+import { appendFile, open, readFile, rename, rm, stat, mkdir, copyFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   applyPatch,
+  parseHistory,
   parseProject,
   validateProject,
   type Asset,
+  type HistoryEntry,
   type Patch,
   type PatchOp,
   type PatchResult,
@@ -33,6 +35,8 @@ import { resolveInside } from "./paths.ts";
 export const PROJECT_FILE = "project.json";
 export const LOCK_FILE = "project.lock";
 export const EXPORTS_DIR = "exports";
+/** Who changed what, one JSON line per accepted patch. */
+export const HISTORY_FILE = "history.jsonl";
 
 const LOCK_TIMEOUT_MS = 5000;
 const LOCK_STALE_MS = 15000;
@@ -175,6 +179,15 @@ export interface ImportAssetOptions {
   license?: Asset["license"];
 }
 
+/** Reads a project's history.jsonl. Empty if there is none yet. */
+export async function readHistory(dir: string): Promise<HistoryEntry[]> {
+  try {
+    return parseHistory(await readFile(path.join(dir, HISTORY_FILE), "utf8"));
+  } catch {
+    return [];
+  }
+}
+
 export class ProjectStore {
   private constructor(
     readonly dir: string,
@@ -206,6 +219,32 @@ export class ProjectStore {
     return this.current;
   }
 
+  /**
+   * Appends one line per accepted patch to history.jsonl: who changed what.
+   * Used for AI disclosure in exports. Best effort: a failed log write never
+   * undoes or blocks an edit that is already saved.
+   */
+  private async record(result: Extract<PatchResult, { ok: true }>, actor: string | undefined, message: string | undefined) {
+    const entry: HistoryEntry = {
+      revision: result.revision,
+      actor: (actor ?? "unknown").slice(0, 100),
+      ...(message ? { message: message.slice(0, 200) } : {}),
+      at: new Date().toISOString(),
+      nodes: [...result.diff.nodes.added, ...result.diff.nodes.changed],
+      compositions: result.diff.affected_compositions,
+    };
+    try {
+      await appendFile(path.join(this.dir, HISTORY_FILE), `${JSON.stringify(entry)}\n`);
+    } catch {
+      // History is advisory.
+    }
+  }
+
+  /** Every recorded change, oldest first. Empty for projects made before history existed. */
+  history(): Promise<HistoryEntry[]> {
+    return readHistory(this.dir);
+  }
+
   /** Applies a patch against the latest project on disk, atomically, under the lock. */
   async apply(patch: unknown): Promise<PatchResult> {
     return withProjectLock(this.dir, async () => {
@@ -214,6 +253,8 @@ export class ProjectStore {
       if (result.ok) {
         await writeAtomic(path.join(this.dir, PROJECT_FILE), serializeProject(result.project));
         this.current = result.project;
+        const meta = (patch ?? {}) as { actor?: unknown; message?: unknown };
+        await this.record(result, typeof meta.actor === "string" ? meta.actor : undefined, typeof meta.message === "string" ? meta.message : undefined);
       } else {
         this.current = latest;
       }
@@ -233,6 +274,7 @@ export class ProjectStore {
       if (result.ok) {
         await writeAtomic(path.join(this.dir, PROJECT_FILE), serializeProject(result.project));
         this.current = result.project;
+        await this.record(result, meta.actor, meta.message);
       } else {
         this.current = latest;
       }

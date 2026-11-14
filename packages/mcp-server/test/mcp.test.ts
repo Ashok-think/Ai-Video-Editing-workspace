@@ -168,11 +168,25 @@ describe("Video Director MCP over stdio", () => {
     const a = reel.nodes.find((n: { node_id: string }) => n.node_id === sfx.node_id);
     // Asked for 5 s, but the whoosh file is 0.81 s: the clip stops at the last whole frame inside it.
     expect([a.type, a.role, a.volume, a.timing.duration]).toEqual(["audio", "sfx", 0.5, 24 * (705_600_000 / 30)]);
-    expect(a.provenance).toEqual({ source: "agent", tool: "media_add" });
+    // Provenance names the MCP client, so the editor and exports can say which AI made it.
+    expect(a.provenance).toEqual({ source: "agent", actor: "mcp:layerstage-test", tool: "media_add" });
     const v = reel.nodes[0];
     expect([v.node_id, v.type, v.source_start, v.timing.start, v.timing.duration]).toEqual([video.node_id, "video", 705_600_000, 6 * 705_600_000, 2 * 705_600_000]);
     const wrong = await client.callTool({ name: "media_add", arguments: { composition_id: "poster", asset_id: "sfx-whoosh", start_seconds: 0 } });
     expect(wrong.isError).toBe(true);
+  }, 30000);
+
+  it("records agent edits under the client's name and discloses them on export", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    // A patch cannot claim to be a person's edit.
+    await client.callTool({ name: "project_apply_patch", arguments: { base_revision: 0, actor: "desktop-editor", ops: [{ op: "update_node", node_id: "poster-subhead", set: { transform: { x: 90 } } }] } });
+    const history = (await readFile(path.join(dir, "history.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+    expect(history.map((h: { actor: string }) => h.actor)).toEqual(["mcp:layerstage-test"]);
+    const exported = data(await client.callTool({ name: "export_composition", arguments: { composition_id: "poster" } }));
+    expect(exported.ai_disclosure).toEqual({ metadata: "Created with LayerStage. AI-assisted by layerstage-test (1 edited).", visible_label: "Made with AI · LayerStage" });
+    const quiet = data(await client.callTool({ name: "export_composition", arguments: { composition_id: "poster", label: "never" } }));
+    expect(quiet.ai_disclosure.visible_label).toBeNull();
   }, 30000);
 
   it("renders a preview image without touching the project", async () => {
