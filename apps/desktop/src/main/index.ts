@@ -3,14 +3,16 @@ import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type IpcMainInvok
 import { writeFile } from "node:fs/promises";
 import { isApiAgent, isCliAgent, type AgentId, type TurnRequest } from "@layerstage/agents/types";
 import { AUDIO_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_EXTENSIONS, VIDEO_EXTENSIONS } from "@layerstage/engine";
-import { ASSET_SCHEME, IPC, type ExportRequest, type ExternalApp, type NewProjectRequest, type OpenedProject, type ProviderCheck, type ProviderInput } from "../shared/api.ts";
+import { ASSET_SCHEME, IPC, type ExportRequest, type ExternalApp, type McpServerInput, type NewProjectRequest, type OpenedProject, type ProviderCheck, type ProviderInput } from "../shared/api.ts";
 import { AgentService } from "./agent-service.ts";
 import { connectExternal } from "./connect-external.ts";
+import { McpServerStore } from "./mcp-servers.ts";
 import { ProviderStore } from "./providers.ts";
 import { SkillStore } from "./skills-store.ts";
 import { buildMenu } from "./menu.ts";
 import { ProjectService } from "./project-service.ts";
 import { RecentProjects } from "./recent.ts";
+import { UpdateService, type Updater } from "./update-service.ts";
 
 // Lets tests and portable setups keep app data in a chosen folder.
 if (process.env.LAYERSTAGE_USER_DATA) app.setPath("userData", path.resolve(process.env.LAYERSTAGE_USER_DATA));
@@ -28,6 +30,7 @@ const service = new ProjectService(
 
 const providers = new ProviderStore(app.getPath("userData"));
 const skills = new SkillStore(app.getPath("userData"));
+const mcpServers = new McpServerStore(app.getPath("userData"));
 /** Which project is open, for MCP servers started by Claude Desktop, Claude Code or Codex in follow mode. */
 const pointerFile = path.join(app.getPath("userData"), "current-project.json");
 
@@ -37,7 +40,21 @@ const agents = new AgentService(
   providers,
   skills,
   pointerFile,
+  mcpServers,
 );
+const updates = new UpdateService({
+  current: app.getVersion(),
+  // Only installed builds update. Tests and development runs never check.
+  enabled: app.isPackaged && process.env.LAYERSTAGE_NO_UPDATES !== "1",
+  offMessage: app.isPackaged ? "Updates are turned off on this computer (LAYERSTAGE_NO_UPDATES=1)." : "Updates are off in development builds.",
+  userData: app.getPath("userData"),
+  send: (state) => mainWindow?.webContents.send(IPC.updateChanged, state),
+  load: async () => {
+    const { default: electronUpdater } = await import("electron-updater");
+    return electronUpdater.autoUpdater as unknown as Updater;
+  },
+});
+
 const validAgent = (agent: unknown): agent is AgentId => typeof agent === "string" && (isCliAgent(agent) || isApiAgent(agent));
 
 /**
@@ -93,6 +110,27 @@ function registerIpc() {
   handle(IPC.createProject, (request: NewProjectRequest) => opened(service.create(request, exampleSource(), projectsDir())));
   handle(IPC.removeRecent, async (dir: string) => {
     if (typeof dir === "string") await recent.remove(dir);
+  });
+  const listed = async (dir: unknown): Promise<string> => {
+    if (typeof dir !== "string" || !(await recent.allowed(dir))) throw new Error("That folder is not in the projects list");
+    return dir;
+  };
+  handle(IPC.renameProject, async (dir: string, name: string) => service.rename(await listed(dir), String(name ?? "")));
+  handle(IPC.duplicateProject, async (dir: string) => {
+    const source = await listed(dir);
+    // A copy of the example goes with the person's other projects, not into app data.
+    const copy = await service.duplicate(source, recent.isExample(source) ? projectsDir() : path.dirname(path.resolve(source)));
+    await recent.touch(copy);
+    await recent.copyThumbnail(source, copy);
+    return copy;
+  });
+  handle(IPC.deleteProject, async (dir: string) => {
+    const target = await listed(dir);
+    if (recent.isExample(target)) throw new Error("The example cannot be deleted. Remove it from the list instead.");
+    service.release(target);
+    // The Recycle Bin or Trash, never a permanent delete: the person can restore it.
+    await shell.trashItem(path.resolve(target));
+    await recent.remove(target);
   });
   handle(IPC.saveThumbnail, async (dataUrl: string) => {
     if (service.dir && typeof dataUrl === "string") await recent.saveThumbnail(service.dir, dataUrl);
@@ -176,6 +214,27 @@ function registerIpc() {
     if (!["claude-code", "codex", "claude-desktop"].includes(appName)) throw new Error("Unknown app");
     return connectExternal(appName, agents.followLaunch());
   });
+  // Changing servers starts fresh conversations, so agents see the new list.
+  handle(IPC.listMcpServers, () => mcpServers.list());
+  handle(IPC.saveMcpServer, async (input: McpServerInput) => {
+    const saved = await mcpServers.save(input);
+    agents.resetAll();
+    return saved;
+  });
+  handle(IPC.removeMcpServer, async (id: string) => {
+    await mcpServers.remove(String(id));
+    agents.resetAll();
+  });
+  handle(IPC.testMcpServer, (id: string) => agents.testServer(String(id)));
+  handle(IPC.setAllowAgentMcp, async (allow: boolean) => {
+    const info = await mcpServers.setAllowAgentMcp(Boolean(allow));
+    agents.resetAll();
+    return info;
+  });
+  handle(IPC.updateState, async () => updates.get());
+  handle(IPC.updateCheck, () => updates.check());
+  handle(IPC.updateInstall, () => updates.install());
+  handle(IPC.updateSetAuto, (auto: boolean) => updates.setAuto(Boolean(auto)));
   handle(IPC.agentPrompt, async (request: TurnRequest) => agents.prompt(request));
   handle(IPC.agentCancel, async (agent: AgentId) => {
     if (validAgent(agent)) await agents.cancel(agent);
@@ -226,6 +285,7 @@ app.whenReady().then(() => {
   registerIpc();
   buildMenu(() => mainWindow);
   createWindow();
+  void updates.start();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -241,5 +301,6 @@ app.on("window-all-closed", () => {
 app.on("before-quit", () => {
   agents.close();
   service.close();
+  updates.stop();
   setTimeout(() => app.exit(0), 3000).unref();
 });

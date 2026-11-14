@@ -28,6 +28,9 @@ Times are integer ticks: 705,600,000 per second. At 30 fps one frame is 23,520,0
 
 - `video` nodes are drawn on the stage (they have a transform); `audio` nodes are sound only: no transform, no animations. Both have `asset_id`, `source_start` (ticks into the file) and `volume` (0 to 2, 1 = unchanged). Audio also has `role` (music, sfx, voice), `fade_in` and `fade_out` in ticks.
 - Use `media_add` to place video or audio assets listed in `project_summary`. It keeps the clip inside the file's length for you.
+- Media made by other MCP servers (a voice-over, music, an AI video clip, an image) comes in with `media_import`: pass the https link or the full path of the saved file, and the generator's name. Then place it with `media_add`.
+- For a voice-over with word timing, pass `words` or the text-to-speech `alignment` to `captions_add`, with `start_seconds` where the voice-over starts, so captions follow the speech.
+- Generated clips are flattened pixels. Keep titles and captions as LayerStage text layers on top. Generating costs the person credits: make one take unless they ask for more.
 - A clip plays its file from `source_start`. To trim the start by N ticks, add N to both `timing.start` and `source_start` and subtract N from `timing.duration`.
 - Keep music under speech quiet (volume 0.3 to 0.5) and give music a fade out.
 - Video footage is flattened: you cannot edit people or text inside it.

@@ -1,11 +1,11 @@
-import { copyFile, cp, mkdir, readFile, stat } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createReadStream, watch, type FSWatcher } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { utilityProcess, type UtilityProcess } from "electron";
 import { creditsFor, parseProject, type Asset, type PatchResult, type Project } from "@layerstage/core";
 import { FORMAT_IDS, newProject, slugify } from "@layerstage/edits";
-import { PROJECT_FILE, ProjectStore, importMediaFile, resolveInside } from "@layerstage/engine";
+import { LOCK_FILE, PROJECT_FILE, ProjectStore, importMediaFile, resolveInside, serializeProject } from "@layerstage/engine";
 import type { CreditsSummary, ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, NewProjectRequest, OpenedProject } from "../shared/api.ts";
 import type { ExportJob, WorkerMessage } from "./export-worker.ts";
 import { parseRange } from "./range.ts";
@@ -210,6 +210,58 @@ export class ProjectService {
     });
   }
 
+  private isOpen(dir: string): boolean {
+    return Boolean(this.store) && samePath(this.store!.dir, dir);
+  }
+
+  /** Renames a project. Recorded in its history like any other edit. */
+  async rename(dir: string, name: string): Promise<string> {
+    const clean = String(name ?? "").trim().slice(0, 200);
+    if (!clean) throw new Error("Type a name");
+    const op = { op: "set_project_name" as const, name: clean };
+    const meta = { actor: "desktop-editor", message: `Rename to ${clean}` };
+    const store = this.isOpen(dir) ? this.store! : await ProjectStore.open(dir);
+    const result = await store.update(() => [op], meta);
+    if (!result.ok) throw new Error(result.issues[0]?.message ?? result.reason);
+    if (store === this.store) this.lastRevision = result.revision;
+    return clean;
+  }
+
+  /**
+   * Copies a project folder (without its exports) to a new folder named
+   * "<folder>-copy" in `parentDir`, gives the copy its own id and the name
+   * "<name> copy", and returns the new folder. History is kept, so the copy
+   * still says which parts an AI made.
+   */
+  async duplicate(dir: string, parentDir: string): Promise<string> {
+    const source = path.resolve(dir);
+    const { project } = await ProjectStore.open(source);
+    await mkdir(parentDir, { recursive: true });
+    const base = `${path.basename(source)}-copy`;
+    let target = path.join(parentDir, base);
+    for (let i = 2; await stat(target).then(() => true, () => false); i++) target = path.join(parentDir, `${base}-${i}`);
+    await cp(source, target, {
+      recursive: true,
+      errorOnExist: true,
+      force: false,
+      filter: (src) => {
+        const rel = path.relative(source, src);
+        return !(rel === "exports" || rel.startsWith(`exports${path.sep}`) || rel === LOCK_FILE);
+      },
+    });
+    const name = `${project.name} copy`.slice(0, 200);
+    const copy = parseProject({ ...project, name, project_id: slugify(path.basename(target)) });
+    await writeFile(path.join(target, PROJECT_FILE), serializeProject(copy));
+    return target;
+  }
+
+  /** Forgets the open project if it is in `dir` (before that folder is moved to the trash). */
+  release(dir: string) {
+    if (!this.isOpen(dir)) return;
+    this.close();
+    this.store = undefined;
+  }
+
   /** Stops the watcher and any running export so the app can exit promptly. */
   close() {
     clearTimeout(this.debounce);
@@ -218,4 +270,13 @@ export class ProjectService {
     for (const worker of this.workers) worker.kill();
     this.workers.clear();
   }
+}
+
+/** Same folder regardless of case and trailing separators on Windows and macOS. */
+function samePath(a: string, b: string): boolean {
+  const norm = (d: string) => {
+    const r = path.resolve(d).replace(/[\\/]+$/, "");
+    return process.platform === "linux" ? r : r.toLowerCase();
+  };
+  return norm(a) === norm(b);
 }

@@ -1,9 +1,22 @@
 name: CI
 
+# Saving Actions minutes (private repositories bill Windows at 2x and macOS at
+# 10x): pull requests and main run on Linux only, and only when code changed.
+# Windows and macOS run when started by hand: Actions → CI → Run workflow →
+# tick "all_os". Do that before a release, or after changing anything
+# platform-specific (agent launching, paths, installers).
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
   pull_request:
+    paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
+  workflow_dispatch:
+    inputs:
+      all_os:
+        description: "Also test on Windows and macOS"
+        type: boolean
+        default: true
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -15,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.all_os && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

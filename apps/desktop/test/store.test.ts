@@ -37,6 +37,9 @@ function fakeBackend() {
     openRecent: async () => ({ project, dir: "mem" }),
     createProject: async () => ({ project, dir: "mem" }),
     removeRecent: async () => undefined,
+    renameProject: async (_dir, name) => name,
+    duplicateProject: async () => "copy",
+    deleteProject: async () => undefined,
     saveThumbnail: async () => undefined,
     connectionInfo: async () => ({ agents: [], platform: "web" }),
     credits: async () => ({ ai_involved: false, agents: [], ai_created: 0, ai_edited: 0, text: "Created with LayerStage." }),
@@ -52,6 +55,18 @@ function fakeBackend() {
     addSkill: async () => null,
     removeSkill: async () => undefined,
     setSkillEnabled: async () => undefined,
+    listMcpServers: async () => ({ servers: [], allow_agent_mcp: true }),
+    saveMcpServer: async () => {
+      throw new Error("n/a");
+    },
+    removeMcpServer: async () => undefined,
+    testMcpServer: async () => ({ ok: false, message: "n/a", tools: [], ms: 0 }),
+    setAllowAgentMcp: async () => ({ servers: [], allow_agent_mcp: true }),
+    updateState: async () => ({ status: "off", current: "test", manual: true, auto: false }),
+    checkForUpdates: async () => ({ status: "off", current: "test", manual: true, auto: false }),
+    installUpdate: async () => undefined,
+    setAutoUpdate: async () => ({ status: "off", current: "test", manual: true, auto: false }),
+    onUpdateChange: () => () => undefined,
   };
   /** Writes behind the editor's back, like the MCP server does. */
   const external = (patch: Omit<Patch, "base_revision">) => {

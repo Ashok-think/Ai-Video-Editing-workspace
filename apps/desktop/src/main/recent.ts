@@ -3,7 +3,7 @@
  * their size, length and a thumbnail. Kept in the app's user data folder.
  */
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ticksToSeconds } from "@layerstage/core";
 import { PROJECT_FILE, ProjectStore } from "@layerstage/engine";
@@ -84,6 +84,15 @@ export class RecentProjects {
   async remove(dir: string) {
     await this.write((await this.entries()).filter((e) => !sameDir(e.dir, dir)));
     await unlink(this.thumbFile(dir)).catch(() => undefined);
+  }
+
+  /** Gives a duplicated project the original's thumbnail until it is opened. */
+  async copyThumbnail(from: string, to: string) {
+    await copyFile(this.thumbFile(from), this.thumbFile(to)).catch(() => undefined);
+  }
+
+  isExample(dir: string): boolean {
+    return sameDir(dir, this.exampleDir);
   }
 
   /** True if the folder is the example or was opened before: the only folders the renderer may ask to open by path. */

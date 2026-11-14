@@ -37,9 +37,9 @@ export const SHORTCUTS: ShortcutGroup[] = [
     title: "Playback",
     items: [
       { keys: ["Space"], action: "Play or pause" },
-      { keys: ["L"], action: "Play" },
+      { keys: ["L"], action: "Play; press again for 2× and 4×" },
+      { keys: ["J"], action: "Play backwards; press again for 2× and 4×" },
       { keys: ["K"], action: "Pause" },
-      { keys: ["J"], action: "Back 1 second" },
       { keys: ["←", "→"], action: "Previous or next frame" },
       { keys: ["Shift+←", "Shift+→"], action: "Back or forward 10 frames" },
       { keys: ["↑", "↓"], action: "Previous or next cut point" },
@@ -63,6 +63,8 @@ export const SHORTCUTS: ShortcutGroup[] = [
   {
     title: "Layers",
     items: [
+      { keys: ["Shift+click", `${MOD}+click`], action: "Select several layers (click again to take one out)" },
+      { keys: [`${MOD}+A`], action: "Select all layers" },
       { keys: [`${MOD}+C`, `${MOD}+X`, `${MOD}+V`], action: "Copy, cut or paste a layer" },
       { keys: [`${MOD}+D`], action: "Duplicate" },
       { keys: ["Delete", "Backspace"], action: "Delete" },

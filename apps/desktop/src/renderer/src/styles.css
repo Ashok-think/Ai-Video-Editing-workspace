@@ -2475,21 +2475,45 @@ textarea {
   background: rgba(0, 0, 0, 0.45);
   color: #ffffff;
 }
-.project-remove {
+.project-menu {
   position: absolute;
   right: 6px;
   top: 6px;
-  width: 22px;
-  height: 22px;
+  opacity: 0;
+}
+.project-card:hover .project-menu,
+.project-card:focus-within .project-menu {
+  opacity: 1;
+}
+.project-more {
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.6);
   color: #ffffff;
-  opacity: 0;
 }
-.project-card:hover .project-remove {
-  opacity: 1;
+.project-menu .menu {
+  min-width: 190px;
+}
+.project-rename {
+  margin: 0 8px 4px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--accent);
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+.menu-item.danger {
+  color: var(--danger);
+}
+.btn.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
 }
 .project-card.missing {
   opacity: 0.55;
@@ -3365,4 +3389,101 @@ code {
 .tpl-news .template-art span {
   background: #111;
   padding: 6px 8px;
+}
+
+/* Updates */
+.update-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.update-chip:hover {
+  background: var(--accent-2);
+}
+.update-section {
+  margin-top: 18px;
+}
+.update-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 10px 0;
+}
+.update-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.update-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--raised);
+  overflow: hidden;
+}
+.update-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+
+/* Settings → MCP servers */
+.mcp-servers .provider-form textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--text);
+  font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+.mcp-servers .segmented {
+  align-self: flex-start;
+}
+.hosted-servers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.hosted {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.hosted summary {
+  cursor: pointer;
+}
+.hosted-steps {
+  margin: 8px 0 4px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mcp-servers .segmented button {
+  white-space: nowrap;
+}
+.rate-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.select-outline.also {
+  stroke-dasharray: 6 4;
 }

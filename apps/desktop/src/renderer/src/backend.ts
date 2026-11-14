@@ -26,7 +26,12 @@ import {
   type ProviderCheck,
   type ProviderInput,
   type RecentProject,
+  type McpServerCheck,
+  type McpServerInfo,
+  type McpServerInput,
+  type McpServersInfo,
   type SkillInfo,
+  type UpdateState,
 } from "../../shared/api.ts";
 import { runDemoTurn } from "./demo-agent.ts";
 
@@ -51,6 +56,9 @@ export interface Backend {
   openRecent(dir: string): Promise<{ project: Project; dir: string }>;
   createProject(request: NewProjectRequest): Promise<{ project: Project; dir: string }>;
   removeRecent(dir: string): Promise<void>;
+  renameProject(dir: string, name: string): Promise<string>;
+  duplicateProject(dir: string): Promise<string>;
+  deleteProject(dir: string): Promise<void>;
   saveThumbnail(dataUrl: string): Promise<void>;
   connectionInfo(): Promise<ConnectionInfo>;
   credits(compositionId: string): Promise<CreditsSummary>;
@@ -66,6 +74,16 @@ export interface Backend {
   setSkillEnabled(name: string, enabled: boolean): Promise<void>;
   installSkillInClaudeCode?(name: string): Promise<string>;
   connectExternal?(app: ExternalApp): Promise<ExternalResult>;
+  listMcpServers(): Promise<McpServersInfo>;
+  saveMcpServer(input: McpServerInput): Promise<McpServerInfo>;
+  removeMcpServer(id: string): Promise<void>;
+  testMcpServer(id: string): Promise<McpServerCheck>;
+  setAllowAgentMcp(allow: boolean): Promise<McpServersInfo>;
+  updateState(): Promise<UpdateState>;
+  checkForUpdates(): Promise<UpdateState>;
+  installUpdate(): Promise<void>;
+  setAutoUpdate(auto: boolean): Promise<UpdateState>;
+  onUpdateChange(listener: (state: UpdateState) => void): () => void;
 }
 
 export function desktopBackend(): Backend | undefined {
@@ -95,6 +113,9 @@ export function desktopBackend(): Backend | undefined {
     openRecent: (dir) => bridge.openRecent(dir),
     createProject: (request) => bridge.createProject(request),
     removeRecent: (dir) => bridge.removeRecent(dir),
+    renameProject: (dir, name) => bridge.renameProject(dir, name),
+    duplicateProject: (dir) => bridge.duplicateProject(dir),
+    deleteProject: (dir) => bridge.deleteProject(dir),
     saveThumbnail: (dataUrl) => bridge.saveThumbnail(dataUrl),
     connectionInfo: () => bridge.connectionInfo(),
     credits: (compositionId) => bridge.credits(compositionId),
@@ -110,6 +131,16 @@ export function desktopBackend(): Backend | undefined {
     setSkillEnabled: (name, enabled) => bridge.setSkillEnabled(name, enabled),
     installSkillInClaudeCode: (name) => bridge.installSkillInClaudeCode(name),
     connectExternal: (app) => bridge.connectExternal(app),
+    listMcpServers: () => bridge.listMcpServers(),
+    saveMcpServer: (input) => bridge.saveMcpServer(input),
+    removeMcpServer: (id) => bridge.removeMcpServer(id),
+    testMcpServer: (id) => bridge.testMcpServer(id),
+    setAllowAgentMcp: (allow) => bridge.setAllowAgentMcp(allow),
+    updateState: () => bridge.updateState(),
+    checkForUpdates: () => bridge.checkForUpdates(),
+    installUpdate: () => bridge.installUpdate(),
+    setAutoUpdate: (auto) => bridge.setAutoUpdate(auto),
+    onUpdateChange: (listener) => bridge.onUpdateChange(listener),
   };
 }
 
@@ -117,6 +148,8 @@ export function desktopBackend(): Backend | undefined {
 export interface WebTestHooks {
   externalPatch(patch: Patch): PatchResult;
   current(): Project | undefined;
+  /** Pretends the updater reported something, to test the update notices. */
+  setUpdate(state: Partial<UpdateState>): void;
 }
 
 declare global {
@@ -215,6 +248,12 @@ export function webBackend(): Backend {
   const blobs = new Map<string, string>();
 
   const notify = (p: Project) => listeners.forEach((l) => l(p));
+  // The browser preview never updates itself; tests drive this state through the hooks.
+  let update: UpdateState = { status: "off", current: "preview", manual: true, auto: false, message: "Updates work in the installed app." };
+  const updateListeners = new Set<(s: UpdateState) => void>();
+  /** MCP servers added in this browser session (they only run in the desktop app). */
+  const mcp = new Map<string, McpServerInfo>();
+  let allowAgentMcp = true;
 
   const loadExample = async () => {
     if (!pristineExample) pristineExample = parseProject(await (await fetch("./project.json")).json());
@@ -255,6 +294,10 @@ export function webBackend(): Backend {
       return result;
     },
     current: () => project,
+    setUpdate(state) {
+      update = { ...update, ...state };
+      updateListeners.forEach((l) => l(update));
+    },
   };
   window.__layerstageWeb = hooks;
 
@@ -297,6 +340,29 @@ export function webBackend(): Backend {
     },
     async removeRecent(dir) {
       if (dir !== activeDir) memory.delete(dir);
+    },
+    async renameProject(dir, name) {
+      const entry = memory.get(dir) ?? (dir === WEB_EXAMPLE_DIR ? { project: await loadExample(), history: [], opened_at: "" } : undefined);
+      if (!entry) throw new Error("That project is no longer open in this browser tab");
+      const r = applyPatch(entry.project, { base_revision: entry.project.revision, ops: [{ op: "set_project_name", name }] });
+      if (!r.ok) throw new Error(r.issues[0]?.message ?? "Type a name");
+      entry.project = r.project;
+      memory.set(dir, entry);
+      if (dir === activeDir) project = r.project;
+      return r.project.name;
+    },
+    async duplicateProject(dir) {
+      const entry = memory.get(dir) ?? (dir === WEB_EXAMPLE_DIR ? { project: await loadExample(), history: [], opened_at: "" } : undefined);
+      if (!entry) throw new Error("That project is no longer open in this browser tab");
+      const name = `${entry.project.name} copy`.slice(0, 200);
+      let copyDir = `memory/${slugify(name)}`;
+      for (let i = 2; memory.has(copyDir); i++) copyDir = `memory/${slugify(name)}-${i}`;
+      memory.set(copyDir, { ...structuredClone(entry), project: { ...structuredClone(entry.project), name }, opened_at: new Date().toISOString() });
+      return copyDir;
+    },
+    async deleteProject(dir) {
+      if (dir === WEB_EXAMPLE_DIR) throw new Error("The example cannot be deleted. Remove it from the list instead.");
+      memory.delete(dir);
     },
     async saveThumbnail(dataUrl) {
       const entry = memory.get(activeDir);
@@ -439,6 +505,42 @@ export function webBackend(): Backend {
     onAgentEvent(listener) {
       agentListeners.add(listener);
       return () => agentListeners.delete(listener);
+    },
+    listMcpServers: async () => ({ servers: [...mcp.values()], allow_agent_mcp: allowAgentMcp }),
+    async saveMcpServer(input) {
+      const name = String(input.name ?? "").trim();
+      if (!name) throw new Error("Give the server a name");
+      if (input.transport === "stdio" && !input.command?.trim()) throw new Error("Enter the command that starts the server, for example uvx or npx");
+      if (input.transport === "http" && !/^https:\/\//.test(input.url ?? "")) throw new Error("Use https:// (http:// only works for this computer and the local network)");
+      const id = input.id ?? (name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "server");
+      const info: McpServerInfo = {
+        id,
+        name,
+        transport: input.transport,
+        enabled: input.enabled ?? true,
+        ...(input.transport === "stdio" ? { command: input.command!.trim(), args: input.args ?? [] } : { url: input.url! }),
+        env_keys: Object.keys(input.env ?? {}),
+        header_keys: Object.keys(input.headers ?? {}),
+      };
+      mcp.set(id, info);
+      return info;
+    },
+    removeMcpServer: async (id) => void mcp.delete(id),
+    testMcpServer: async () => ({ ok: false, message: "MCP servers run in the desktop app.", tools: [], ms: 0 }),
+    setAllowAgentMcp: async (allow) => {
+      allowAgentMcp = allow;
+      return { servers: [...mcp.values()], allow_agent_mcp: allowAgentMcp };
+    },
+    updateState: async () => update,
+    checkForUpdates: async () => update,
+    installUpdate: async () => hooks.setUpdate({ status: "idle", message: "Restarting is simulated in the browser preview." }),
+    setAutoUpdate: async (auto) => {
+      hooks.setUpdate({ auto });
+      return update;
+    },
+    onUpdateChange(listener) {
+      updateListeners.add(listener);
+      return () => updateListeners.delete(listener);
     },
   };
 }

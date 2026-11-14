@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ApiAgent, agentInstructions, formatSkill, listModels, normalizeBaseUrl, parseSkill, skillsInstructions, type AgentEvent } from "../src/index.ts";
+import { ApiAgent, agentInstructions, formatSkill, listModels, normalizeBaseUrl, parseSkill, probeMcpServer, skillsInstructions, type AgentEvent } from "../src/index.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const mcpServer = path.join(root, "packages/mcp-server/dist/server.js");
@@ -109,6 +109,53 @@ describe("OpenAI-compatible providers", () => {
     expect(events.find((e) => e.type === "message")).toEqual({ type: "message", text: "Changed the headline in LayerStage. Every layer stays editable." });
   }, 30000);
 
+  it("offers the tools of added MCP servers under their own names and skips a server that fails", async () => {
+    const dir = await tempProject();
+    const other = await tempProject();
+    const p = await fakeProvider([
+      (seen) => {
+        const names = seen.body!.tools!.map((t) => t.function.name);
+        expect(names).toContain("variable_set");
+        expect(names).toContain("voice__variable_set");
+        expect(names.every((n) => /^[A-Za-z0-9_-]{1,64}$/.test(n))).toBe(true);
+        return { content: null, tool_calls: [call("c1", "voice__variable_set", { name: "headline", value: "From the second server" }), call("c2", "missing_tool", {})] };
+      },
+      (seen) => {
+        expect(JSON.stringify(seen.body!.messages.at(-1))).toContain("There is no tool called");
+        return { content: "Done." };
+      },
+    ]);
+    const events: AgentEvent[] = [];
+    const agent = new ApiAgent({
+      endpoint: { base_url: `${p.base}/v1`, api_key: "sk-test" },
+      model: "model-a",
+      providerName: "Test",
+      mcp: { name: "layerstage", command: process.execPath, args: [mcpServer, "--project", dir] },
+      extraMcp: [
+        { name: "voice", command: process.execPath, args: [mcpServer, "--project", other] },
+        { name: "broken", command: path.join(root, "does-not-exist"), args: [] },
+      ],
+      instructions: agentInstructions("Launch kit", [], [], ["voice"]),
+      onEvent: (e) => events.push(e),
+    });
+    try {
+      expect(await agent.prompt("Use the voice server")).toBe("end_turn");
+    } finally {
+      agent.close();
+    }
+    // The call went to the added server (here, another project), not to LayerStage's.
+    expect(JSON.parse(await readFile(path.join(other, "project.json"), "utf8")).variables.headline.value).toBe("From the second server");
+    expect(JSON.parse(await readFile(path.join(dir, "project.json"), "utf8")).revision).toBe(0);
+    const text = events.filter((e) => e.type === "message").map((e) => (e as { text: string }).text).join("");
+    expect(text).toContain('Could not connect to the MCP server "broken"');
+    expect(events.filter((e) => e.type === "tool").map((e) => (e as { title: string; status: string }).title + ":" + (e as { status: string }).status)).toEqual([
+      "voice variable_set:in_progress",
+      "voice variable_set:completed",
+      "missing_tool:in_progress",
+      "missing_tool:failed",
+    ]);
+  }, 30000);
+
   it("reports provider errors in the chat and keeps working afterwards", async () => {
     const dir = await tempProject();
     const p = await fakeProvider([() => ({ content: "Second try works." })]);
@@ -141,4 +188,22 @@ describe("skills", () => {
     expect(skillsInstructions([])).toBe("");
     expect(skillsInstructions([s])).toContain("When to use: Short vertical ads");
   });
+});
+
+describe("checking added MCP servers", () => {
+  it("lists the tools of a working server and explains failures", async () => {
+    const dir = await tempProject();
+    const ok = await probeMcpServer({ name: "voice", command: process.execPath, args: [mcpServer, "--project", dir] });
+    expect(ok.ok).toBe(true);
+    expect(ok.tools).toContain("media_import");
+    const missing = await probeMcpServer({ name: "x", command: path.join(root, "no-such-program"), args: [] });
+    expect(missing).toMatchObject({ ok: false, message: expect.stringMatching(/Could not start the program/) });
+    // A web server that wants OAuth sign-in.
+    const server = createServer((_req, res) => res.writeHead(401, { "www-authenticate": 'Bearer resource_metadata="http://127.0.0.1/.well-known/oauth-protected-resource"' }).end());
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    servers.push(server);
+    const oauth = await probeMcpServer({ name: "web", url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp` }, 15_000);
+    expect(oauth.ok).toBe(false);
+    expect(oauth.message).toMatch(/sign in|OAuth|401/i);
+  }, 30000);
 });

@@ -177,6 +177,9 @@ export interface ImportAssetOptions {
   duration?: number;
   has_audio?: boolean;
   license?: Asset["license"];
+  /** Who imported it, for history.jsonl (default "import", meaning the person). */
+  actor?: string;
+  message?: string;
 }
 
 /** Reads a project's history.jsonl. Empty if there is none yet. */
@@ -322,7 +325,7 @@ export class ProjectStore {
       ...(options.has_audio !== undefined ? { has_audio: options.has_audio } : {}),
       ...(options.license ? { license: options.license } : {}),
     };
-    return this.update(() => [{ op: "add_asset", asset_id: options.asset_id, asset }], { actor: "import", message: `Import ${path.basename(sourceFile)}` });
+    return this.update(() => [{ op: "add_asset", asset_id: options.asset_id, asset }], { actor: options.actor ?? "import", message: options.message ?? `Import ${path.basename(sourceFile)}` });
   }
 
   /** Checks that every asset file exists and matches its recorded hash. */

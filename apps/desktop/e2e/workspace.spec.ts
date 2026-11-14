@@ -41,6 +41,48 @@ test.describe("home screen", () => {
     await expect(page.getByTestId("project-name")).toHaveText("Launch kit");
   });
 
+  test("projects can be renamed, duplicated and deleted from home", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("new-video").click();
+    await expect(page.getByTestId("project-name")).toHaveText("Untitled video");
+    await page.getByTestId("go-home").click();
+
+    const card = page.getByTestId("project-Untitled video");
+    await card.hover();
+    await card.getByTestId("project-more").click();
+    await card.getByTestId("project-rename").click();
+    await page.getByTestId("project-rename-input").fill("Summer sale");
+    await page.keyboard.press("Enter");
+    const renamed = page.getByTestId("project-Summer sale");
+    await expect(renamed).toBeVisible();
+
+    await renamed.hover();
+    await renamed.getByTestId("project-more").click();
+    await renamed.getByTestId("project-duplicate").click();
+    await expect(page.getByTestId("project-Summer sale copy")).toBeVisible();
+
+    const copy = page.getByTestId("project-Summer sale copy");
+    await copy.hover();
+    await copy.getByTestId("project-more").click();
+    await copy.getByTestId("project-delete").click();
+    await expect(page.getByTestId("delete-project")).toContainText("You can restore it");
+    await page.getByTestId("delete-confirm").click();
+    await expect(page.getByTestId("project-Summer sale copy")).toHaveCount(0);
+    await expect(page.getByTestId("project-Summer sale")).toBeVisible();
+
+    // The example can be copied but not deleted.
+    const example = page.getByTestId("project-Launch kit");
+    await example.hover();
+    await example.getByTestId("project-more").click();
+    await expect(example.getByTestId("project-duplicate")).toBeVisible();
+    await expect(example.getByTestId("project-delete")).toHaveCount(0);
+
+    // The renamed project opens under its new name.
+    await page.keyboard.press("Escape");
+    await renamed.getByRole("button").first().click();
+    await expect(page.getByTestId("project-name")).toHaveText("Summer sale");
+  });
+
   test("New poster with a format chip makes a still in that format", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("new-poster-1:1").click();
@@ -51,6 +93,54 @@ test.describe("home screen", () => {
 });
 
 test.describe("settings", () => {
+  test("MCP servers: steps for ElevenLabs and Higgsfield, and adding a server with a key", async ({ page }) => {
+    await page.goto("/");
+    await page.getByTestId("home-settings").click();
+    await page.getByTestId("settings-tab-mcp").click();
+    await page.getByTestId("hosted-higgsfield").locator("summary").click();
+    await expect(page.getByTestId("hosted-higgsfield")).toContainText("claude mcp add --transport http --scope user higgsfield https://mcp.higgsfield.ai/mcp");
+    await expect(page.getByTestId("allow-agent-mcp").locator("input")).toBeChecked();
+
+    await page.getByTestId("add-mcp-server").click();
+    await page.getByTestId("mcp-preset-ElevenLabs (API key)").click();
+    await expect(page.getByTestId("mcp-command")).toHaveValue("uvx elevenlabs-mcp");
+    await page.getByTestId("mcp-secrets").fill("ELEVENLABS_API_KEY=sk_test_123");
+    await page.getByTestId("mcp-save").click();
+    const row = page.getByTestId("mcp-server-elevenlabs");
+    await expect(row).toContainText("ELEVENLABS_API_KEY saved");
+    // The key itself is never shown again.
+    await expect(row).not.toContainText("sk_test_123");
+    await expect(row.getByTestId("test-result")).toContainText("MCP servers run in the desktop app");
+
+    // Bad input is explained.
+    await page.getByTestId("add-mcp-server").click();
+    await page.getByTestId("mcp-name").fill("Clips");
+    await page.getByTestId("mcp-kind-http").click();
+    await page.getByTestId("mcp-url").fill("http://clips.example.com/mcp");
+    await page.getByTestId("mcp-save").click();
+    await expect(page.getByTestId("mcp-form").getByTestId("test-result")).toContainText("Use https://");
+  });
+
+  test("About shows updates, and a downloaded update offers a restart", async ({ page }) => {
+    await page.goto("/?project=example");
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("settings-tab-about").click();
+    await expect(page.getByTestId("update-text")).toHaveText("Updates work in the installed app.");
+    await expect(page.getByTestId("update-check")).toBeDisabled();
+    await expect(page.getByTestId("update-restart")).toHaveCount(0);
+
+    await page.evaluate(() => window.__layerstageWeb!.setUpdate({ status: "downloading", version: "0.2.0", percent: 40, manual: false, auto: true }));
+    await expect(page.getByTestId("update-text")).toHaveText("Downloading version 0.2.0… 40%");
+    await page.evaluate(() => window.__layerstageWeb!.setUpdate({ status: "ready", percent: undefined }));
+    await expect(page.getByTestId("update-install")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("update-restart")).toBeVisible();
+
+    // Builds that cannot replace themselves link to the download page instead.
+    await page.evaluate(() => window.__layerstageWeb!.setUpdate({ status: "available", version: "0.3.0", manual: true }));
+    await expect(page.getByTestId("update-download")).toHaveAttribute("href", /layerstage-releases\/releases\/latest$/);
+  });
+
   test("themes and accent colours apply at once and are remembered", async ({ page }) => {
     await page.goto("/?project=example");
     await page.getByTestId("open-settings").click();

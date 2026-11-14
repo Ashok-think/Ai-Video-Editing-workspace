@@ -170,3 +170,24 @@ test("playback runs with sound and video without page errors", async ({ page }) 
   await page.getByTestId("play").click();
   expect(errors).toEqual([]);
 });
+
+test("J plays backwards and L forwards, faster on each press; K stops", async ({ page }) => {
+  await page.keyboard.press("End");
+  const end = await page.getByTestId("timecode").textContent();
+  await page.keyboard.press("j");
+  await expect(page.getByTestId("play-rate")).toHaveText("◀ 1×");
+  await page.keyboard.press("j");
+  await expect(page.getByTestId("play-rate")).toHaveText("◀ 2×");
+  await page.waitForTimeout(400);
+  await page.keyboard.press("k");
+  await expect(page.getByTestId("play-rate")).toHaveCount(0);
+  // Moved back from the last frame.
+  expect(await page.getByTestId("timecode").textContent()).not.toBe(end);
+  await page.keyboard.press("l");
+  await page.keyboard.press("l");
+  await page.keyboard.press("l");
+  await expect(page.getByTestId("play-rate")).toHaveText("4×");
+  await page.keyboard.press("l");
+  await expect(page.getByTestId("play-rate")).toHaveText("4×");
+  await page.keyboard.press("k");
+});

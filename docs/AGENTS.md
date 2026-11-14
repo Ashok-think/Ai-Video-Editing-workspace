@@ -85,9 +85,9 @@ The picker shows which agents it found on this computer. To force a specific com
 
 ## What the agent is allowed to do
 
-- It is started in the project folder with exactly one MCP server, `layerstage`, scoped to that folder. This is the app's own bundled copy, run as Node inside the LayerStage binary.
+- It is started in the project folder with the MCP server `layerstage`, scoped to that folder. This is the app's own bundled copy, run as Node inside the LayerStage binary. It also gets the MCP servers you added under **Settings → MCP servers**.
 - File reads and writes requested through ACP are **refused**. The agent must use the MCP tools, so every change is validated before it is written.
-- Permission requests for `layerstage` tools are allowed once. Everything else is rejected: shell commands, edits to other files and web access.
+- Permission requests for `layerstage` tools and for servers you added in LayerStage are allowed once. Tools of MCP servers you set up in Claude Code or Codex themselves (for example Higgsfield) are allowed while **Let Claude Code and Codex in LayerStage use the MCP servers you added to them** is on (the default). Everything else is rejected: shell commands, file edits, deletes, moves and web access. LayerStage trusts only the structured tool name and the start of the title, so a shell command that mentions "layerstage" is still a shell command.
 - Its first message includes short instructions: read `project_summary` first, use `variable_set` and `token_set` for shared copy and brand changes, check `render_preview`, and do not export unless asked.
 - **@ mentions** in the composer pass layer, composition and asset ids to the agent.
 
@@ -101,7 +101,17 @@ Ask for a video, for example: *"Make a 9 second teaser for our beta launch: thre
 - every element as its own clip on the timeline;
 - the project's music bed (an audio asset whose id mentions music), faded in and out, unless the agent passes `music: false`.
 
-Agents can also place video and audio that is already in the project with `media_add`, for example *"put the whoosh under the call to action at 4.4 seconds"*. They cannot import new files; import them in the Media panel first.
+Agents can also place video and audio that is in the project with `media_add`, for example *"put the whoosh under the call to action at 4.4 seconds"*.
+
+## Voice-overs and AI video clips (bring your own)
+
+LayerStage does not build in ElevenLabs, Higgsfield, Kling or Veo. You connect their MCP servers with your own account, and the agent uses them:
+
+1. **Settings → MCP servers** shows the steps. Hosted servers that sign in with OAuth (ElevenLabs `https://api.elevenlabs.io/v1/mcp`, Higgsfield `https://mcp.higgsfield.ai/mcp`) are added to Claude Code (`claude mcp add --transport http --scope user higgsfield https://mcp.higgsfield.ai/mcp`, then `/mcp` to sign in) or to Codex (`codex mcp add higgsfield --url …` and `codex mcp login higgsfield`). LayerStage's Claude Code and Codex chats then use them.
+2. Servers that take an API key, or run on your computer, can be added in LayerStage itself (a command such as `uvx elevenlabs-mcp` with `ELEVENLABS_API_KEY`, or a URL with an `Authorization` header). They work with every agent in the chat, including API models, where their tools appear as `<server>__<tool>`. **Test** starts the server and lists its tools. Keys are encrypted like API keys.
+3. Ask, for example, *"add a voice-over that reads the script, with captions that follow it"*. The agent generates the audio, brings it in with `media_import`, places it with `media_add`, and passes the word timing to `captions_add`.
+
+Generated clips are flattened pixels: the agent keeps titles and captions as LayerStage text layers on top, so they stay editable. Generating uses your credits with that service.
 
 The editor opens the new composition automatically. Nothing is rendered to pixels until you export.
 

@@ -2,7 +2,8 @@ import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { AgentSession, agentInstructions, listAgents, quoteForCmd, resolveLaunch, spawnSpec, type AgentEvent } from "../src/index.ts";
+import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
+import { AgentSession, agentInstructions, listAgents, mcpServerOf, permissionDecision, quoteForCmd, resolveLaunch, spawnSpec, type AgentEvent, type ExtraMcpServer } from "../src/index.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const tsxCli = path.join(root, "node_modules/tsx/dist/cli.mjs");
@@ -15,15 +16,18 @@ async function tempProject() {
   return dir;
 }
 
-function session(dir: string, events: AgentEvent[]) {
+function session(dir: string, events: AgentEvent[], more: { extraMcp?: ExtraMcpServer[]; allowAgentMcp?: boolean; env?: NodeJS.ProcessEnv } = {}) {
   return new AgentSession({
     launch: { command: process.execPath, args: [tsxCli, mockAgent] },
     cwd: dir,
     mcp: { name: "layerstage", command: process.execPath, args: [mcpServer, "--project", dir] },
     instructions: agentInstructions("Launch kit"),
     onEvent: (e) => events.push(e),
+    ...more,
   });
 }
+
+const replies = (events: AgentEvent[]) => events.filter((e) => e.type === "message").map((e) => (e as { text: string }).text).join("");
 
 describe("starting agents on Windows", () => {
   it("quotes .cmd launchers whose path has spaces, and starts other programs directly", () => {
@@ -111,12 +115,80 @@ describe("agent session over ACP with the LayerStage MCP server", () => {
   });
 });
 
+describe("permissions", () => {
+  const req = (title: string, kind?: string, meta?: object): RequestPermissionRequest =>
+    ({
+      sessionId: "s",
+      toolCall: { toolCallId: "t", title, ...(kind ? { kind } : {}), ...(meta ? { _meta: meta } : {}) },
+      options: [
+        { optionId: "yes", name: "Allow", kind: "allow_once" },
+        { optionId: "no", name: "Reject", kind: "reject_once" },
+      ],
+    }) as RequestPermissionRequest;
+
+  it("finds the MCP server from what Claude Code and Codex send", () => {
+    expect(mcpServerOf(req("Generate", "other", { claudeCode: { toolName: "mcp__eleven_labs__text_to_speech" } }))).toBe("eleven_labs");
+    expect(mcpServerOf(req("x", "other", { claudeCode: { mcpServer: { name: "higgsfield", source: "user" } } }))).toBe("higgsfield");
+    expect(mcpServerOf(req("mcp.higgsfield.generate_video"))).toBe("higgsfield");
+    expect(mcpServerOf(req("Bash", "execute"))).toBeUndefined();
+  });
+
+  it("allows LayerStage and added servers, the agent's own servers only when turned on, and never shell commands", () => {
+    const added = ["layerstage", "voice"];
+    expect(permissionDecision(req("layerstage variable_set", "edit"), added)).toBe("yes");
+    expect(permissionDecision(req("t", "other", { claudeCode: { toolName: "mcp__voice__speak" } }), added)).toBe("yes");
+    expect(permissionDecision(req("t", "other", { claudeCode: { toolName: "mcp__higgsfield__video" } }), added)).toBe("no");
+    expect(permissionDecision(req("t", "other", { claudeCode: { toolName: "mcp__higgsfield__video" } }), added, true)).toBe("yes");
+    // Shell commands and file edits are refused even when they mention LayerStage.
+    expect(permissionDecision(req("layerstage --delete-all", "execute"), added, true)).toBe("no");
+    expect(permissionDecision(req("rm -rf ~/Documents/LayerStage", "execute"), added, true)).toBe("no");
+    expect(permissionDecision(req("Edit ~/Documents/LayerStage/x/project.json", "edit"), added, true)).toBe("no");
+    expect(permissionDecision(req("Fetch https://example.com", "fetch"), added, true)).toBe("no");
+  });
+
+  it("passes added servers to the agent and applies the rules to its requests", async () => {
+    const dir = await tempProject();
+    const events: AgentEvent[] = [];
+    const extraMcp: ExtraMcpServer[] = [
+      { name: "voice", command: process.execPath, args: [mcpServer, "--project", dir] },
+      { name: "clips", url: "https://mcp.example.com/mcp", headers: { authorization: "Bearer x" } },
+    ];
+    const s = session(dir, events, { extraMcp });
+    try {
+      await s.prompt("servers");
+      // This agent cannot use web servers, so the http one is left out and the person is told.
+      expect(replies(events)).toContain("clips is not available in this chat");
+      expect(replies(events)).toContain("layerstage:stdio,voice:stdio");
+      events.length = 0;
+      await s.prompt("ask: speak|other|mcp__voice__speak");
+      expect(replies(events)).toBe("allow");
+      events.length = 0;
+      await s.prompt("ask: rm -rf /|execute|");
+      expect(replies(events)).toBe("reject");
+    } finally {
+      s.close();
+    }
+  }, 60000);
+
+  it("gives web MCP servers to agents that support them", async () => {
+    const dir = await tempProject();
+    const events: AgentEvent[] = [];
+    const s = session(dir, events, { extraMcp: [{ name: "clips", url: "https://mcp.example.com/mcp" }], env: { MOCK_AGENT_HTTP: "1" } });
+    try {
+      await s.prompt("servers");
+      expect(replies(events)).toBe("layerstage:stdio,clips:http");
+    } finally {
+      s.close();
+    }
+  }, 60000);
+});
+
 describe("agent registry", () => {
   it("lists the supported agents with install hints", async () => {
     const agents = await listAgents();
     expect(agents.map((a) => a.id)).toEqual(["claude", "codex", "gemini", "copilot"]);
     for (const a of agents) expect(a.detail.length).toBeGreaterThan(0);
-  });
+  }, 60000);
 
   it("honours an explicit launch override", async () => {
     process.env.LAYERSTAGE_AGENT_CLAUDE = `node "/x y/agent.js" --flag`;

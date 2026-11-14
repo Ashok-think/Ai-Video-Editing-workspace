@@ -107,7 +107,7 @@ function LayerHeader({ project, comp, node, index, selected, onSelect, dragState
   /** Position of the node in comp.nodes (bottom of the stack is 0). */
   index: number;
   selected: boolean;
-  onSelect(): void;
+  onSelect(additive: boolean): void;
   dragState: { from: number | undefined; setFrom(i: number | undefined): void; over: number | undefined; setOver(i: number | undefined): void };
 }) {
   const actions = useLayerActions();
@@ -117,7 +117,7 @@ function LayerHeader({ project, comp, node, index, selected, onSelect, dragState
     <div
       className={`track-head${selected ? " selected" : ""}${node.hidden ? " is-hidden" : ""}${dragState.over === index ? " drop-target" : ""}`}
       data-testid={`layer-${node.node_id}`}
-      onClick={onSelect}
+      onClick={(ev) => onSelect(ev.shiftKey || ev.ctrlKey || ev.metaKey)}
       draggable
       onDragStart={(ev) => {
         dragState.setFrom(index);
@@ -182,6 +182,7 @@ function LayerHeader({ project, comp, node, index, selected, onSelect, dragState
 function LayerStack({ comp }: { comp: Extract<Composition, { kind: "image" }> }) {
   const project = useEditor((s) => s.project)!;
   const selectedNodeId = useEditor((s) => s.selectedNodeId);
+  const selectedIds = useEditor((s) => s.selectedNodeIds);
   const select = useEditor((s) => s.select);
   const actions = useLayerActions();
   const [from, setFrom] = useState<number>();
@@ -199,8 +200,8 @@ function LayerStack({ comp }: { comp: Extract<Composition, { kind: "image" }> })
       <div className="layer-rows">
         {nodes.map((node, i) => (
           <div key={node.node_id} className="layer-row">
-            <LayerHeader project={project} comp={comp} node={node} index={comp.nodes.length - 1 - i} selected={node.node_id === selectedNodeId} onSelect={() => select(node.node_id)} dragState={{ from, setFrom, over, setOver }} showBadges />
-            <div className={`layer-preview t-${node.type}`} onClick={() => select(node.node_id)}>
+            <LayerHeader project={project} comp={comp} node={node} index={comp.nodes.length - 1 - i} selected={selectedIds.includes(node.node_id)} onSelect={(add) => select(node.node_id, add)} dragState={{ from, setFrom, over, setOver }} showBadges />
+            <div className={`layer-preview t-${node.type}`} onClick={(ev) => select(node.node_id, ev.shiftKey || ev.ctrlKey || ev.metaKey)}>
               <span className="muted">{nodeLabel(project, node)}</span>
               {isVisualNode(node) && (
                 <span className="muted small">
@@ -279,6 +280,7 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
   const project = useEditor((s) => s.project)!;
   const tick = useEditor((s) => s.tick);
   const selectedNodeId = useEditor((s) => s.selectedNodeId);
+  const selectedIds = useEditor((s) => s.selectedNodeIds);
   const pxPerSecond = useEditor((s) => s.pxPerSecond);
   const snapping = useEditor((s) => s.snapping);
   const setTick = useEditor((s) => s.setTick);
@@ -342,6 +344,8 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
 
   const beginClip = (e: RPointerEvent, node: Node, mode: ClipDrag["mode"]) => {
     e.stopPropagation();
+    // Shift, Ctrl or Cmd adds the clip to the selection (or takes it out) without dragging.
+    if (e.shiftKey || e.ctrlKey || e.metaKey) return select(node.node_id, true);
     select(node.node_id);
     if (e.button !== 0) return;
     // Split tool: cut the clip where it was clicked.
@@ -484,12 +488,12 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
             const duration = live ? live.duration : (node.timing?.duration ?? comp.duration);
             const sourceStart = isMediaNode(node) ? (live?.origSourceStart !== undefined ? live.origSourceStart + (live.start - live.origStart) : node.source_start) : 0;
             const audible = node.type === "audio" || (node.type === "video" && project.assets[node.asset_id]?.has_audio === true);
-            const selected = node.node_id === selectedNodeId;
+            const selected = selectedIds.includes(node.node_id);
             const firstAudio = node.type === "audio" && rows[i - 1]?.node.type !== "audio";
             return (
               <div key={node.node_id} className={`tl-row${selected ? " selected" : ""}${node.type === "audio" ? " audio-row" : ""}${firstAudio ? " first-audio" : ""}`} style={{ height: ROW_H }}>
                 <div className="tl-head-cell" style={{ width: HEAD_W }}>
-                  <LayerHeader project={project} comp={comp} node={node} index={index} selected={selected} onSelect={() => select(node.node_id)} dragState={{ from, setFrom, over, setOver }} />
+                  <LayerHeader project={project} comp={comp} node={node} index={index} selected={selected} onSelect={(add) => select(node.node_id, add)} dragState={{ from, setFrom, over, setOver }} />
                 </div>
                 <div className="tl-lane" style={{ width: contentWidth }} onPointerDown={() => select(undefined)}>
                   <div

@@ -246,3 +246,37 @@ test("the canvas paints with the project's own fonts", async ({ page }) => {
   await expect.poll(async () => (await loaded()).some((f) => f.startsWith("layerstage-font-anton")), { timeout: 15_000 }).toBe(true);
   await expect.poll(async () => (await loaded()).some((f) => f.startsWith("layerstage-font-inter")), { timeout: 15_000 }).toBe(true);
 });
+
+test("Shift-click selects several layers to align, move, duplicate and delete together", async ({ page }) => {
+  const nodes = async () => (await page.evaluate(() => window.__layerstageWeb!.current()!)).compositions.find((c) => c.composition_id === "poster")!.nodes;
+  const box = async (id: string) => {
+    const n = (await nodes()).find((x) => x.node_id === id)!;
+    return "transform" in n ? n.transform : undefined;
+  };
+  await page.getByTestId("layer-poster-logo").click();
+  await page.getByTestId("layer-poster-cta-bg").click({ modifiers: ["Shift"] });
+  await expect(page.getByTestId("multi-inspector")).toContainText("2 layers selected");
+  await expect(page.getByTestId("selection-also")).toHaveCount(1);
+
+  // Line up the bottoms, then move both with the arrow keys.
+  await page.getByRole("button", { name: "Align bottom edges" }).click();
+  expect((await box("poster-logo"))!.y).toBe(1120);
+  await page.keyboard.press("Shift+ArrowRight");
+  expect([(await box("poster-logo"))!.x, (await box("poster-cta-bg"))!.x]).toEqual([90, 90]);
+
+  // Taking one out again shows the single-layer inspector.
+  await page.getByTestId("layer-poster-cta-bg").click({ modifiers: ["Shift"] });
+  await expect(page.getByTestId("multi-inspector")).toHaveCount(0);
+  await expect(page.getByTestId("node-section")).toBeVisible();
+
+  await page.getByTestId("layer-poster-cta-bg").click({ modifiers: ["Shift"] });
+  const before = (await nodes()).length;
+  await page.keyboard.press("Control+d");
+  await expect.poll(async () => (await nodes()).length).toBe(before + 2);
+  await expect(page.getByTestId("multi-inspector")).toContainText("2 layers selected");
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => (await nodes()).length).toBe(before);
+  // One undo brings back both copies.
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await nodes()).length).toBe(before + 2);
+});

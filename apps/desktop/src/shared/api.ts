@@ -200,6 +200,12 @@ export interface WorkspaceBridge {
   /** Creates a new project in Documents/LayerStage and opens it. */
   createProject(request: NewProjectRequest): Promise<OpenedProject>;
   removeRecent(dir: string): Promise<void>;
+  /** Renames a project in the recent list. Resolves to the new name. */
+  renameProject(dir: string, name: string): Promise<string>;
+  /** Copies a project in the recent list. Resolves to the new folder. */
+  duplicateProject(dir: string): Promise<string>;
+  /** Moves a project folder to the Recycle Bin or Trash, where it can be restored. */
+  deleteProject(dir: string): Promise<void>;
   /** Stores a small PNG of the open project for the home screen. */
   saveThumbnail(dataUrl: string): Promise<void>;
   connectionInfo(): Promise<ConnectionInfo>;
@@ -218,6 +224,82 @@ export interface WorkspaceBridge {
   setSkillEnabled(name: string, enabled: boolean): Promise<void>;
   installSkillInClaudeCode(name: string): Promise<string>;
   connectExternal(app: ExternalApp): Promise<ExternalResult>;
+  listMcpServers(): Promise<McpServersInfo>;
+  saveMcpServer(input: McpServerInput): Promise<McpServerInfo>;
+  removeMcpServer(id: string): Promise<void>;
+  /** Starts the server, lists its tools and stops it. */
+  testMcpServer(id: string): Promise<McpServerCheck>;
+  setAllowAgentMcp(allow: boolean): Promise<McpServersInfo>;
+  updateState(): Promise<UpdateState>;
+  /** Looks for a newer version now. */
+  checkForUpdates(): Promise<UpdateState>;
+  /** Restarts LayerStage and installs the downloaded update. */
+  installUpdate(): Promise<void>;
+  setAutoUpdate(auto: boolean): Promise<UpdateState>;
+  onUpdateChange(listener: (state: UpdateState) => void): () => void;
+}
+
+/** An MCP server the person adds in Settings → MCP servers, for example a voice or video generator. */
+export interface McpServerInput {
+  /** Set when editing an existing server. */
+  id?: string;
+  name: string;
+  transport: "stdio" | "http";
+  command?: string;
+  args?: string[];
+  url?: string;
+  /** Environment variables (stdio) and headers (http). A null value keeps the saved one. */
+  env?: Record<string, string | null>;
+  headers?: Record<string, string | null>;
+  enabled?: boolean;
+}
+
+/** What the editor sees: secret values are never sent to it, only their names. */
+export interface McpServerInfo {
+  id: string;
+  name: string;
+  transport: "stdio" | "http";
+  command?: string;
+  args?: string[];
+  url?: string;
+  env_keys: string[];
+  header_keys: string[];
+  enabled: boolean;
+}
+
+export interface McpServersInfo {
+  servers: McpServerInfo[];
+  /** Let Claude Code and Codex in LayerStage's chat use the MCP servers set up in those programs. */
+  allow_agent_mcp: boolean;
+}
+
+export interface McpServerCheck {
+  ok: boolean;
+  message: string;
+  tools: string[];
+  ms: number;
+}
+
+/** Public page with installers. The source repository is private, so releases live in their own public repository. */
+export const RELEASES_URL = "https://github.com/Ashok-think/layerstage-releases/releases/latest";
+
+export type UpdateStatus = "off" | "idle" | "checking" | "latest" | "available" | "downloading" | "ready" | "error";
+
+export interface UpdateState {
+  status: UpdateStatus;
+  /** Version that is running now. */
+  current: string;
+  /** Newer version that was found. */
+  version?: string;
+  /** Download progress, 0–100. */
+  percent?: number;
+  /** Short, plain message for "error" and "off". */
+  message?: string;
+  /** True when this build cannot install updates by itself (unsigned macOS, Linux .deb): show a download link instead. */
+  manual: boolean;
+  /** Check for updates when the app starts and every few hours. */
+  auto: boolean;
+  checked_at?: number;
 }
 
 export const ASSET_SCHEME = "layerstage-asset";
@@ -261,4 +343,17 @@ export const IPC = {
   setSkillEnabled: "layerstage:set-skill-enabled",
   installSkill: "layerstage:install-skill",
   connectExternal: "layerstage:connect-external",
+  renameProject: "layerstage:rename-project",
+  duplicateProject: "layerstage:duplicate-project",
+  deleteProject: "layerstage:delete-project",
+  listMcpServers: "layerstage:list-mcp-servers",
+  saveMcpServer: "layerstage:save-mcp-server",
+  removeMcpServer: "layerstage:remove-mcp-server",
+  testMcpServer: "layerstage:test-mcp-server",
+  setAllowAgentMcp: "layerstage:set-allow-agent-mcp",
+  updateState: "layerstage:update-state",
+  updateCheck: "layerstage:update-check",
+  updateInstall: "layerstage:update-install",
+  updateSetAuto: "layerstage:update-set-auto",
+  updateChanged: "layerstage:update-changed",
 } as const;

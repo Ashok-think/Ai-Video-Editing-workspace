@@ -1,10 +1,11 @@
 import { skillsInstructions, type Skill } from "./skills.ts";
 
 /** What the agent is told at the start of a conversation, on top of its own instructions. */
-export function agentInstructions(projectName: string, mentions: string[] = [], skills: Skill[] = []): string {
+export function agentInstructions(projectName: string, mentions: string[] = [], skills: Skill[] = [], servers: string[] = []): string {
   return [
     `You are working inside LayerStage, a desktop editor for AI-made videos and images that stay editable, on the project "${projectName}". The person sees the editor next to this chat.`,
     "Edit the project ONLY with the tools of the `layerstage` MCP server. Do not write or edit files directly and do not run shell commands.",
+    `You may use tools of other MCP servers the person connected${servers.length ? ` (${servers.map((s) => `\`${s}\``).join(", ")})` : ""} to generate media, for example a voice-over, music, a video clip or an image. Bring each result into the project with layerstage media_import (its https link, or the full path of the saved file, and the generator's name), then place it with media_add or an image layer. For a voice-over with word timing, pass the timing to captions_add. Keep titles and captions as LayerStage text layers on top of generated clips, so they stay editable. Generating costs the person credits on that service: make one take unless they ask for more.`,
     "Always build editable results: real text, shape, image, video and audio layers with timing and keyframes, bound to the brand tokens and shared copy. Never flatten text or graphics into one picture.",
     "1. Call layerstage project_summary first to learn the compositions, node ids, shared copy (variables) and brand tokens.",
     "2. Shared copy changes go through variable_set, brand colour and font changes through token_set. For a new video use storyboard_create; for an empty canvas use composition_create. Everything else uses project_apply_patch with the current base_revision.",

@@ -4,19 +4,23 @@
  * appearance, keyboard shortcuts, AI disclosure and about.
  */
 import { useCallback, useEffect, useState } from "react";
-import { BookOpen, Bot, Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, FileUp, Info, KeyRound, Keyboard, Loader2, Palette, Pencil, Play, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { BookOpen, Bot, Cable, Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, FileUp, Info, KeyRound, Keyboard, Loader2, Palette, Pencil, Play, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
 import type { AgentId, ApiProviderInfo } from "@layerstage/agents/types";
 import type { AgentTestResult, ConnectionInfo, ExternalApp, ExternalResult, McpLaunch, SkillInfo } from "../../../shared/api.ts";
 import { useAgent } from "../agent-store.ts";
 import { ACCENTS, THEMES, useSettings, type LabelMode, type SettingsTab } from "../settings.ts";
 import { SHORTCUTS } from "../shortcuts.ts";
 import { useEditor } from "../store.ts";
+import { useUpdates } from "../updates.ts";
 import { Modal } from "./common.tsx";
+import { McpServers } from "./McpServers.tsx";
+import { UpdateSection } from "./UpdateNotice.tsx";
 
 const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
   { id: "guide", label: "How it works", icon: <BookOpen size={15} /> },
   { id: "connections", label: "Connect agents", icon: <Bot size={15} /> },
   { id: "api", label: "API keys", icon: <KeyRound size={15} /> },
+  { id: "mcp", label: "MCP servers", icon: <Cable size={15} /> },
   { id: "skills", label: "Skills", icon: <Sparkles size={15} /> },
   { id: "appearance", label: "Appearance", icon: <Palette size={15} /> },
   { id: "shortcuts", label: "Shortcuts", icon: <Keyboard size={15} /> },
@@ -44,6 +48,7 @@ export function SettingsDialog() {
           {tab === "guide" && <Guide />}
           {tab === "connections" && <Connections />}
           {tab === "api" && <ApiKeys />}
+          {tab === "mcp" && <McpServers />}
           {tab === "skills" && <Skills />}
           {tab === "appearance" && <Appearance />}
           {tab === "shortcuts" && <Shortcuts />}
@@ -56,7 +61,7 @@ export function SettingsDialog() {
 }
 
 /** Text with `code` spans. */
-function Rich({ text }: { text: string }) {
+export function Rich({ text }: { text: string }) {
   return <>{text.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</>;
 }
 
@@ -80,6 +85,10 @@ function Guide() {
     {
       q: "Which models work?",
       a: "Models that support tool calling (function calling). Without it the model can only chat and cannot edit. Most current models from OpenAI, Anthropic through OpenRouter, Google, Mistral, Qwen and Llama 3.1+ do.",
+    },
+    {
+      q: "Can the agent make voice-overs or AI video clips (ElevenLabs, Higgsfield, Kling, Veo)?",
+      a: "Yes, with your own account. LayerStage does not build these services in: you connect their MCP servers (MCP servers page) and the agent uses them. It brings each voice-over or clip into the project with `media_import`, places it on the timeline, and can time captions to the spoken words. Generated clips are pictures without layers, so the agent keeps titles and captions as editable text on top.",
     },
     {
       q: "Can the agent see the video?",
@@ -161,7 +170,7 @@ function Guide() {
 
 // ------------------------------------------------------------------ connections
 
-function CopyBlock({ label, text, testId }: { label: string; text: string; testId?: string }) {
+export function CopyBlock({ label, text, testId }: { label: string; text: string; testId?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="copy-block" data-testid={testId}>
@@ -202,7 +211,7 @@ export function mcpSnippets(mcp: McpLaunch, platform: ConnectionInfo["platform"]
   };
 }
 
-function TestResult({ result }: { result: AgentTestResult | ExternalResult | undefined }) {
+export function TestResult({ result }: { result: AgentTestResult | ExternalResult | undefined }) {
   if (!result) return null;
   return (
     <div className={`test-result ${result.ok ? "ok" : "bad"}`} data-testid="test-result">
@@ -812,13 +821,15 @@ function Disclosure() {
 }
 
 function About() {
+  const version = useUpdates((s) => s.state?.current);
   return (
     <div>
       <p>
-        <strong>LayerStage 0.1.0</strong>: a local editor for AI-made videos and images that stay editable layer by layer.
+        <strong data-testid="about-version">LayerStage {version && version !== "preview" ? version : "preview"}</strong>: a local editor for AI-made videos and images that stay editable layer by layer.
       </p>
       <p className="muted">Your projects, renders and exports stay on this computer. Agents run as your own programs with your own accounts, or through the API keys you add.</p>
       <p className="muted">Video export needs FFmpeg on this computer: on Windows run winget install ffmpeg.</p>
+      <UpdateSection />
     </div>
   );
 }

@@ -48,6 +48,7 @@ describe("Video Director MCP over stdio", () => {
       "composition_create",
       "export_composition",
       "media_add",
+      "media_import",
       "motion_apply",
       "node_get",
       "project_apply_patch",
@@ -230,6 +231,43 @@ describe("Video Director MCP over stdio", () => {
     expect(bad.isError).toBe(true);
   }, 30000);
 
+  it("imports media made by another tool, times captions to the voice-over, and refuses other files", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    // A "generator" saved its output in the temp folder, as text-to-speech MCP servers do.
+    const out = await mkdtemp(path.join(os.tmpdir(), "tts-output-"));
+    const voice = path.join(out, "voiceover.ogg");
+    await cp(path.join(exampleDir, "assets", "whoosh.ogg"), voice);
+    const imported = data(await client.callTool({ name: "media_import", arguments: { path: voice, name: "voiceover", generator: "ElevenLabs" } }));
+    expect(imported).toMatchObject({ ok: true, asset_id: "voiceover", kind: "audio" });
+    expect(imported.seconds).toBeGreaterThan(0);
+    const project = await readProject(dir);
+    expect(project.assets.voiceover.license.name).toContain("ElevenLabs");
+    const history = (await readFile(path.join(dir, "history.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+    expect(history.at(-1).actor).toBe("mcp:layerstage-test");
+
+    const placed = data(await client.callTool({ name: "media_add", arguments: { composition_id: "reel", asset_id: "voiceover", start_seconds: 1, role: "voice" } }));
+    expect(placed.ok).toBe(true);
+    const chars = [..."Hi there."];
+    const caps = data(
+      await client.callTool({
+        name: "captions_add",
+        arguments: { composition_id: "reel", start_seconds: 1, alignment: { characters: chars, character_start_times_seconds: chars.map((_, i) => i * 0.1), character_end_times_seconds: chars.map((_, i) => i * 0.1 + 0.1) } },
+      }),
+    );
+    expect(caps).toMatchObject({ ok: true, captions: 1 });
+
+    // Files outside the allowed folders, and non-media files, are refused.
+    const outside = await client.callTool({ name: "media_import", arguments: { path: path.join(exampleDir, "assets", "whoosh.ogg") } });
+    expect(outside.isError).toBe(true);
+    expect(JSON.stringify(outside.content)).toContain("only from these folders");
+    const fake = path.join(out, "notes.png");
+    await writeFile(fake, "not really a picture");
+    expect((await client.callTool({ name: "media_import", arguments: { path: fake } })).isError).toBe(true);
+    expect((await client.callTool({ name: "media_import", arguments: { path: path.join(out, "secrets.txt") } })).isError).toBe(true);
+    expect((await client.callTool({ name: "media_import", arguments: { url: "http://example.com/a.mp4" } })).isError).toBe(true);
+  }, 30000);
+
   it("renders a preview image without touching the project", async () => {
     const dir = await tempProject();
     const client = await connect(dir);
@@ -245,10 +283,12 @@ describe("Video Director MCP over stdio", () => {
     const exported = data(await client.callTool({ name: "export_composition", arguments: { composition_id: "poster" } }));
     expect(exported.ok).toBe(true);
     expect(path.dirname(exported.output)).toBe(path.join(await import("node:fs/promises").then((fs) => fs.realpath(dir)), "exports"));
-    // No tool takes a filesystem path as an argument. (Asset records inside a
-    // patch carry an assets/<name> path, which the schema confines to assets/.)
+    // Only media_import takes a filesystem path, and only to read media from a
+    // few output folders (tested above). No tool takes a path to write to.
+    // (Asset records inside a patch carry an assets/<name> path, which the
+    // schema confines to assets/.)
     const { tools } = await client.listTools();
-    const argNames = tools.flatMap((t) => Object.keys((t.inputSchema as { properties?: object }).properties ?? {}));
-    expect(argNames.filter((n) => /path|file|dir|output|out/i.test(n))).toEqual([]);
+    const argNames = tools.flatMap((t) => Object.keys((t.inputSchema as { properties?: object }).properties ?? {}).map((n) => `${t.name}.${n}`));
+    expect(argNames.filter((n) => /path|file|dir|output|out/i.test(n.split(".")[1]!))).toEqual(["media_import.path"]);
   }, 30000);
 });
