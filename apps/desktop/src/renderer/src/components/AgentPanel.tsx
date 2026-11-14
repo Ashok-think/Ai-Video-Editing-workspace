@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleAlert, Loader2, RotateCcw, Square, X, Sparkles, Wrench } from "lucide-react";
+import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleAlert, KeyRound, Loader2, RotateCcw, Settings2, Square, X, Sparkles, Wrench } from "lucide-react";
+import { useSettings } from "../settings.ts";
 import { useAgent, type AgentChoice, type ChatTurn } from "../agent-store.ts";
 import { useComposition, useEditor } from "../store.ts";
 import { MenuButton } from "./common.tsx";
@@ -54,9 +55,10 @@ export function AgentPanel() {
           {(close) => (
             <>
               <div className="menu-title">Your agents run on this computer with your own account</div>
-              {agents.map((a) => (
+              {agents.map((a, i) => (
+                <div key={a.id}>
+                  {a.id.startsWith("api:") && !agents[i - 1]?.id.startsWith("api:") && <div className="menu-title">Your API connections</div>}
                 <button
-                  key={a.id}
                   className="menu-item agent-option"
                   data-testid={`agent-${a.id}`}
                   disabled={!a.available}
@@ -72,7 +74,28 @@ export function AgentPanel() {
                   </span>
                   {a.id === agent && <Check size={13} />}
                 </button>
+                </div>
               ))}
+              <button
+                className="menu-item"
+                data-testid="picker-setup"
+                onClick={() => {
+                  close();
+                  useSettings.getState().openSettings("connections");
+                }}
+              >
+                <Settings2 size={14} /> Set up and test agents…
+              </button>
+              <button
+                className="menu-item"
+                data-testid="picker-api"
+                onClick={() => {
+                  close();
+                  useSettings.getState().openSettings("api");
+                }}
+              >
+                <KeyRound size={14} /> Add an API key (OpenAI-compatible)…
+              </button>
               <div className="menu-foot">LayerStage starts the agent with its own MCP server attached, so it edits this project through checked, undoable patches.</div>
             </>
           )}
@@ -92,7 +115,7 @@ export function AgentPanel() {
             <p>Describe a change and the agent edits this project. Every change appears in the editor, as a numbered revision you can undo.</p>
             {agent === "demo" && (
               <p className="demo-note" data-testid="demo-note">
-                This is the offline demo assistant: a few fixed commands, not AI. Install the desktop app and connect Claude Code or Codex for real agent work.
+                This is the offline demo assistant: a few fixed commands, not AI. In the desktop app, connect Claude Code, Codex or an API key (Settings → Connections) for real agent work.
               </p>
             )}
             <div className="suggestions">
@@ -173,6 +196,9 @@ function Turn({ turn, name }: { turn: ChatTurn; name: string }) {
         {turn.error && (
           <div className="bubble error" data-testid="agent-error">
             {turn.error}
+            <button className="btn small error-fix" data-testid="error-open-connections" onClick={() => useSettings.getState().openSettings(turn.agent.startsWith("api:") ? "api" : "connections")}>
+              Check the connection
+            </button>
           </div>
         )}
       </div>

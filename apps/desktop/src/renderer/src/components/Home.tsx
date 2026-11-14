@@ -3,7 +3,7 @@
  * up an AI agent. Shown when the app starts and from File → Home.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Clapperboard, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, Plus, Search, Settings, Sparkles, X } from "lucide-react";
+import { BookOpen, Bot, Clapperboard, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, Plus, Search, Settings, Sparkles, X } from "lucide-react";
 import type { NewProjectFormat, NewProjectRequest, RecentProject } from "../../../shared/api.ts";
 import { useSettings } from "../settings.ts";
 import { useEditor } from "../store.ts";
@@ -87,6 +87,9 @@ export function Home() {
         <button className="home-nav" data-testid="home-connections" onClick={() => openSettings("connections")}>
           <Bot size={16} /> Connect AI agents
         </button>
+        <button className="home-nav" data-testid="home-guide" onClick={() => openSettings("guide")}>
+          <BookOpen size={16} /> How it works
+        </button>
         <button className="home-nav" data-testid="home-shortcuts" onClick={() => openSettings("shortcuts")}>
           <Keyboard size={16} /> Shortcuts
         </button>
@@ -155,7 +158,7 @@ export function Home() {
               <Sparkles size={18} />
               <span>
                 <strong>Connect Claude</strong>
-                <span className="muted small">Or Codex, Gemini, Copilot</span>
+                <span className="muted small">Or Codex, Gemini, Copilot, or an API key</span>
               </span>
             </button>
           </div>

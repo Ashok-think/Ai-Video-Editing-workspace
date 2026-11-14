@@ -2953,3 +2953,232 @@ code {
 .clip.blade {
   cursor: crosshair;
 }
+
+/* ------------------------------------------------------------------
+ * Settings: guide, connections, API keys, skills
+ * ------------------------------------------------------------------ */
+.explainer {
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-line);
+  color: var(--text);
+}
+.flow {
+  margin: 0;
+  padding-left: 20px;
+}
+.flow li {
+  margin-bottom: 8px;
+}
+.ways {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.way {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  text-align: left;
+  color: var(--text);
+}
+.way span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.way:hover {
+  border-color: var(--accent-line);
+}
+.way svg {
+  color: var(--accent);
+}
+.faq details {
+  border-bottom: 1px solid var(--row-line);
+  padding: 8px 0;
+}
+.faq summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.faq p {
+  margin: 6px 0 2px;
+  color: var(--text-2);
+}
+.status-dot.found {
+  background: var(--warn);
+}
+.test-result {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.test-result.ok {
+  background: color-mix(in srgb, var(--native) 12%, transparent);
+}
+.test-result.ok > svg {
+  color: var(--native);
+  flex: none;
+  margin-top: 2px;
+}
+.test-result.bad {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.test-result.bad > svg {
+  color: var(--danger);
+  flex: none;
+  margin-top: 2px;
+}
+.test-result .line {
+  display: block;
+}
+.test-result pre {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 11px;
+  color: var(--muted);
+}
+.setup-details summary {
+  cursor: pointer;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.disclosure-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 10px 0 4px;
+}
+.provider-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+}
+.provider-form h3 {
+  margin: 0 !important;
+}
+.provider-form input:not([type="checkbox"]) {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--text);
+}
+.provider-form .btn {
+  align-self: flex-start;
+}
+.preset-chips,
+.model-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.model-list {
+  max-height: 140px;
+  overflow: auto;
+}
+.chip.on {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--text);
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.skill-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0;
+}
+.skill-editor textarea {
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--text);
+  font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+.skills .agent-cards {
+  margin-top: 12px;
+}
+.skill-body {
+  max-height: 220px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--bg-2);
+  white-space: pre-wrap;
+  font-size: 11px;
+}
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 30px;
+  height: 17px;
+  flex: none;
+}
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.switch span {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--line-2);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.switch span::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: translate 0.15s;
+}
+.switch input:checked + span {
+  background: var(--accent);
+}
+.switch input:checked + span::before {
+  translate: 13px 0;
+}
+.error-fix {
+  display: block;
+  margin-top: 8px;
+}
+.row-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

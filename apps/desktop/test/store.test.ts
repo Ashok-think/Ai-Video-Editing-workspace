@@ -41,6 +41,17 @@ function fakeBackend() {
     connectionInfo: async () => ({ agents: [], platform: "web" }),
     credits: async () => ({ ai_involved: false, agents: [], ai_created: 0, ai_edited: 0, text: "Created with LayerStage." }),
     onMenuCommand: () => () => undefined,
+    testAgent: async () => ({ ok: false, message: "n/a", ms: 0 }),
+    listProviders: async () => [],
+    checkProvider: async () => ({ base_url: "", models: [] }),
+    saveProvider: async () => {
+      throw new Error("n/a");
+    },
+    removeProvider: async () => undefined,
+    listSkills: async () => [],
+    addSkill: async () => null,
+    removeSkill: async () => undefined,
+    setSkillEnabled: async () => undefined,
   };
   /** Writes behind the editor's back, like the MCP server does. */
   const external = (patch: Omit<Patch, "base_revision">) => {

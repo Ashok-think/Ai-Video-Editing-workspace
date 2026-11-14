@@ -3,6 +3,8 @@
 // Needs a display (use xvfb-run on Linux CI). Run: pnpm --filter @layerstage/desktop test:electron
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -177,16 +179,101 @@ test("the background video is painted in the desktop app", async () => {
   await expect.poll(image, { timeout: 10_000 }).not.toBe(last);
 });
 
-test("the Connections page shows each agent and the MCP command for this project", async () => {
+test("Test really starts the agent; the Claude Desktop setup really connects to the open project", async () => {
   await page.getByTestId("open-settings").click();
   await page.getByTestId("settings-tab-connections").click();
-  // The scripted agent stands in for Claude Code (LAYERSTAGE_AGENT_CLAUDE), so it counts as ready.
-  await expect(page.getByTestId("connection-claude")).toContainText("Ready");
-  const snippet = await page.getByTestId("snippet-claude-desktop").locator("pre").textContent();
-  const config = JSON.parse(snippet!);
-  expect(config.mcpServers.layerstage.env).toEqual({ ELECTRON_RUN_AS_NODE: "1" });
-  expect(config.mcpServers.layerstage.args).toContain(projectDir());
+  // The scripted agent stands in for Claude Code (LAYERSTAGE_AGENT_CLAUDE).
+  await page.getByTestId("test-claude").click();
+  await expect(page.getByTestId("connection-claude")).toContainText("Ready", { timeout: 60_000 });
+  await expect(page.getByTestId("connection-claude").getByTestId("test-result")).toContainText("started and connected");
+
+  // The by-hand Claude Desktop entry runs LayerStage's own program in follow mode.
+  await page.getByTestId("manual-setup").click();
+  const config = JSON.parse((await page.getByTestId("snippet-claude-desktop").locator("pre").textContent())!);
+  const server = config.mcpServers.layerstage as { command: string; args: string[]; env: Record<string, string> };
+  expect(server.env).toEqual({ ELECTRON_RUN_AS_NODE: "1" });
+  expect(server.args).toContain("--follow");
   await page.keyboard.press("Escape");
+
+  // Start that exact command the way Claude Desktop would, and edit through it.
+  await run(process.execPath, [
+    "--input-type=module",
+    "-e",
+    `
+    const { Client } = await import("@modelcontextprotocol/client");
+    const { StdioClientTransport } = await import("@modelcontextprotocol/client/stdio");
+    const s = ${JSON.stringify(server)};
+    const c = new Client({ name: "claude-ai", version: "0" });
+    await c.connect(new StdioClientTransport({ command: s.command, args: s.args, env: { ...process.env, ...s.env } }));
+    const r = await c.callTool({ name: "variable_set", arguments: { name: "subhead", value: "Via the Claude Desktop entry" } });
+    if (r.isError) throw new Error(JSON.stringify(r));
+    await c.close();
+    `,
+  ], { cwd: path.resolve(appDir, "../../packages/mcp-server") });
+  expect((await readProject()).variables.subhead.value).toBe("Via the Claude Desktop entry");
+});
+
+test("an OpenAI-compatible API: check, pick a model, save, and edit from the chat with a skill", async () => {
+  // A fake provider: lists two models, then plays a short scripted conversation.
+  const requests: { auth?: string; body: { model: string; messages: { role: string; content: unknown }[] } }[] = [];
+  const script = [
+    { content: null, tool_calls: [{ id: "a1", type: "function", function: { name: "variable_set", arguments: JSON.stringify({ name: "cta", value: "Made by an API model" }) } }] },
+    { content: "Changed the call to action in LayerStage. Every layer stays editable." },
+  ];
+  const provider = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const send = (status: number, value: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
+      if (req.headers.authorization !== "Bearer sk-layerstage-test") return send(401, { error: { message: "bad key" } });
+      if (req.url === "/v1/models") return send(200, { data: [{ id: "tool-model" }, { id: "other-model" }] });
+      if (req.url === "/v1/chat/completions") {
+        requests.push({ ...(req.headers.authorization ? { auth: req.headers.authorization } : {}), body: JSON.parse(body) });
+        return send(200, { choices: [{ message: script.shift() ?? { content: "done" } }] });
+      }
+      send(404, {});
+    });
+  });
+  await new Promise<void>((r) => provider.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
+  try {
+    // A skill that every agent should get.
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("settings-tab-skills").click();
+    await page.getByTestId("skill-write").click();
+    await page.getByTestId("skill-text").fill("---\nname: test-voice\ndescription: Tone for tests\n---\n\nWrite in a calm voice.");
+    await page.getByTestId("skill-save").click();
+    await expect(page.getByTestId("skill-test-voice")).toBeVisible();
+    expect(await readFile(path.join(userData, "skills", "test-voice.md"), "utf8")).toContain("Write in a calm voice.");
+
+    await page.getByTestId("settings-tab-api").click();
+    await page.getByTestId("add-provider").click();
+    await page.getByTestId("provider-url").fill(base); // without /v1: LayerStage finds it
+    await page.getByTestId("provider-key").fill("sk-layerstage-test");
+    await page.getByTestId("provider-check").click();
+    await expect(page.getByTestId("provider-form").getByTestId("test-result")).toContainText("2 models available");
+    await expect(page.getByTestId("provider-url")).toHaveValue(`${base}/v1`);
+    await page.getByTestId("model-list").getByText("tool-model").click();
+    await page.getByTestId("provider-name").fill("Fake API");
+    await page.getByTestId("provider-save").click();
+    await expect(page.getByTestId("provider-Fake API")).toContainText("tool-model");
+    // The key is not in the settings file in plain text.
+    expect(await readFile(path.join(userData, "providers.json"), "utf8")).not.toContain("sk-layerstage-test");
+    await page.getByTestId("provider-Fake API").getByRole("button", { name: "Use in chat" }).click();
+
+    await page.getByTestId("composer").fill("Change the call to action");
+    await page.getByTestId("send").click();
+    await expect(page.getByTestId("agent-reply").last()).toContainText("Every layer stays editable", { timeout: 30_000 });
+    expect((await readProject()).variables.cta.value).toBe("Made by an API model");
+    const first = requests[0]!;
+    expect(first.auth).toBe("Bearer sk-layerstage-test");
+    expect(first.body.model).toBe("tool-model");
+    expect(String(first.body.messages[0]!.content)).toContain("Write in a calm voice.");
+    const history = (await readFile(path.join(projectDir(), "history.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l).actor);
+    expect(history).toContain("mcp:tool-model via Fake API");
+  } finally {
+    provider.close();
+  }
 });
 
 test("New video on the home screen creates a project folder and opens it", async () => {
