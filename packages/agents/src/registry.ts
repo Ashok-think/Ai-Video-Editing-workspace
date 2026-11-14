@@ -55,14 +55,28 @@ export const AGENTS: Record<AgentId, Definition> = {
 
 const isWindows = process.platform === "win32";
 
-/** Full path of a program on PATH, or undefined. */
-export async function which(command: string): Promise<string | undefined> {
-  try {
-    const { stdout } = await run(isWindows ? "where" : "which", [command], { timeout: 5000 });
-    return stdout.split(/\r?\n/).find((l) => l.trim())?.trim();
-  } catch {
-    return undefined;
-  }
+const found = new Map<string, { at: number; path: Promise<string | undefined> }>();
+const LOOKUP_TTL_MS = 15_000;
+
+/**
+ * Full path of a program on PATH, or undefined. Results are kept for a few
+ * seconds, because `where` on Windows takes up to a second per lookup and the
+ * Connections page asks about the same programs several times.
+ */
+export function which(command: string): Promise<string | undefined> {
+  const hit = found.get(command);
+  if (hit && Date.now() - hit.at < LOOKUP_TTL_MS) return hit.path;
+  const path = run(isWindows ? "where" : "which", [command], { timeout: 8000, windowsHide: true }).then(
+    ({ stdout }) => stdout.split(/\r?\n/).find((l) => l.trim())?.trim(),
+    () => undefined,
+  );
+  found.set(command, { at: Date.now(), path });
+  return path;
+}
+
+/** Forgets cached program lookups, for "Check again" after installing something. */
+export function clearProgramCache() {
+  found.clear();
 }
 
 /** Overrides for tests and unusual setups: LAYERSTAGE_AGENT_<ID>="command arg1 arg2". */

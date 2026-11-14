@@ -14,6 +14,7 @@ import {
   ApiAgent,
   SETUP_STEPS,
   agentInstructions,
+  clearProgramCache,
   connectionChecks,
   listAgents,
   resolveLaunch,
@@ -64,6 +65,8 @@ export class AgentService {
 
   /** Everything the Connections page shows. */
   async connections(): Promise<ConnectionInfo> {
+    // "Check again" after installing something must look again, not reuse cached lookups.
+    clearProgramCache();
     const infos = await listAgents();
     const agents = await Promise.all(
       infos.map(async (info) => {

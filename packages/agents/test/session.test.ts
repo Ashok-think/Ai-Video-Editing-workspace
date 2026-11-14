@@ -116,7 +116,7 @@ describe("agent registry", () => {
     const agents = await listAgents();
     expect(agents.map((a) => a.id)).toEqual(["claude", "codex", "gemini", "copilot"]);
     for (const a of agents) expect(a.detail.length).toBeGreaterThan(0);
-  });
+  }, 60000);
 
   it("honours an explicit launch override", async () => {
     process.env.LAYERSTAGE_AGENT_CLAUDE = `node "/x y/agent.js" --flag`;
