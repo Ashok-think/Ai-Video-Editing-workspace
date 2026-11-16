@@ -106,6 +106,10 @@ export const Transform = z.strictObject({
   height: Finite.refine((v) => v > 0, "must be > 0"),
   rotation: Finite,
   opacity: z.number().min(0).max(1),
+  /** Mirrored left to right (CapCut's Mirror), around the box centre. */
+  flip_x: z.boolean().optional(),
+  /** Upside down, around the box centre. */
+  flip_y: z.boolean().optional(),
 });
 
 /** Where a node came from. Drives the computed editability levels. */

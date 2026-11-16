@@ -147,6 +147,7 @@ function withItemTransform(ctx: Ctx2D, item: DisplayItem, draw: () => void) {
   const cy = item.y + item.height / 2;
   ctx.translate(cx, cy);
   if (item.rotation) ctx.rotate(item.rotation * DEG);
+  if (item.flip_x || item.flip_y) ctx.scale(item.flip_x ? -1 : 1, item.flip_y ? -1 : 1);
   ctx.translate(-item.width / 2, -item.height / 2);
   draw();
   ctx.restore();

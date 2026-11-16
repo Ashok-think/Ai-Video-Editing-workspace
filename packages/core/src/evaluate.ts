@@ -35,6 +35,9 @@ interface DisplayBase {
   /** Degrees, clockwise, around the box centre. */
   rotation: number;
   opacity: number;
+  /** Mirrored left to right / upside down, around the box centre. */
+  flip_x?: boolean;
+  flip_y?: boolean;
 }
 
 /** Applies a text case for display; the stored text keeps its own case. */
@@ -194,6 +197,8 @@ export function evaluateNode(project: Project, composition: Composition, node: V
     height,
     rotation: anim.rotation ?? t.rotation,
     opacity: Math.min(1, Math.max(0, (anim.opacity ?? 1) * t.opacity)),
+    ...(t.flip_x ? { flip_x: true } : {}),
+    ...(t.flip_y ? { flip_y: true } : {}),
   };
   switch (node.type) {
     case "text":

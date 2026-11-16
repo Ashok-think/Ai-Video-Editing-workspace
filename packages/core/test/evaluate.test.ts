@@ -32,6 +32,15 @@ describe("evaluation", () => {
 });
 
 describe("editability levels are reported per axis (C2)", () => {
+  it("a mirrored layer is drawn flipped; others are not marked", () => {
+    const p = exampleProject();
+    const node = findNode(p, "reel-cta-bg")!.node as { transform: { flip_x?: boolean } };
+    node.transform.flip_x = true;
+    const items = evaluateComposition(p, "reel", secondsToTicks(5)).items;
+    expect(items.find((i) => i.node_id === "reel-cta-bg")?.flip_x).toBe(true);
+    expect(items.find((i) => i.node_id === "reel-background")?.flip_x).toBeUndefined();
+  });
+
   it("native text is native on every axis", () => {
     const e = computeEditability(findNode(exampleProject(), "poster-headline")!.node);
     expect([e.container, e.inner_content]).toEqual(["native", "native"]);

@@ -21,6 +21,10 @@ import {
   Volume2,
   VolumeX,
   SquareSplitHorizontal,
+  Undo2,
+  Redo2,
+  FlipHorizontal2,
+  RotateCw,
 } from "lucide-react";
 import {
   TICKS_PER_SECOND,
@@ -39,8 +43,8 @@ import {
   type Node,
   type Project,
 } from "@layerstage/core";
-import { deleteNode, duplicateNode, keyTimes, moveKeyframe, refreshMotion, splitNode } from "@layerstage/edits";
-import { onMediaUpdate, waveformOf } from "../media.ts";
+import { deleteNode, duplicateNode, keyTimes, keyedTransformOps, moveKeyframe, transformAt, refreshMotion, splitNode } from "@layerstage/edits";
+import { FILM_STEP, filmFrame, onMediaUpdate, waveformOf } from "../media.ts";
 import { useComposition, useEditor } from "../store.ts";
 import { LevelBadge } from "../ui.tsx";
 import { IconButton, useSize } from "./common.tsx";
@@ -48,9 +52,21 @@ import { useAssetUrl } from "./hooks.ts";
 
 type VideoComp = Extract<Composition, { kind: "video" }>;
 
-const HEAD_W = 210;
-const ROW_H = 40;
-const RULER_H = 26;
+const HEAD_W = 190;
+const RULER_H = 28;
+/** Picture clips are tall, with a film strip, as in CapCut; text and shapes are slim; sound shows its waveform. */
+const CLIP_HEAD = 17;
+function rowHeight(node: Node): number {
+  return node.type === "video" || node.type === "image" ? 64 : node.type === "audio" ? 44 : 34;
+}
+
+/** A length as CapCut writes it on a clip: hh:mm:ss:ff. */
+function clipTimecode(ticks: number, fps: { num: number; den: number }) {
+  const tc = formatTimecode(ticks, fps);
+  const [mm, ss, ff] = tc.split(":").map(Number) as [number, number, number];
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(Math.floor(mm / 60))}:${pad(mm % 60)}:${pad(ss)}:${pad(ff)}`;
+}
 const SNAP_PX = 7;
 
 const TYPE_ICON: Record<Node["type"], React.ReactNode> = {
@@ -60,6 +76,13 @@ const TYPE_ICON: Record<Node["type"], React.ReactNode> = {
   video: <Film size={13} />,
   audio: <Music size={13} />,
 };
+
+/** Ruler labels as in CapCut: mm:ss on whole seconds, frames (10f) in between. */
+function rulerLabel(seconds: number, fps: { num: number; den: number }): string {
+  const whole = Math.round(seconds);
+  if (Math.abs(seconds - whole) < 1e-4) return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
+  return `${Math.round((seconds - Math.floor(seconds)) * (fps.num / fps.den))}f`;
+}
 
 /** Made by an AI agent (generated, or reconstructed from a flat file). */
 export const isAiMade = (node: Node) => node.provenance.source === "agent" || node.provenance.source === "ai_reconstructed";
@@ -96,6 +119,7 @@ function useLayerActions() {
       if (r) void edit("Duplicate layer", r.ops).then((ok) => ok && select(r.id));
     },
     remove: (nodeId: string) => project && void edit("Delete layer", deleteNode(project, nodeId)),
+    setVolume: (node: Node, volume: number) => void edit(`${volume === 0 ? "Mute" : "Unmute"} ${node.name}`, [{ op: "update_node", node_id: node.node_id, set: { volume } }]),
   };
 }
 
@@ -164,6 +188,11 @@ function LayerHeader({ project, comp, node, index, selected, onSelect, dragState
       ) : (
         <span />
       )}
+      {node.type === "video" && project.assets[node.asset_id]?.has_audio ? (
+        <button className={`row-toggle${node.volume === 0 ? " on" : ""}`} data-testid={`mute-${node.node_id}`} aria-label={node.volume === 0 ? "Turn the clip's sound on" : "Mute the clip's sound"} onClick={(ev) => (ev.stopPropagation(), actions.setVolume(node, node.volume === 0 ? 1 : 0))}>
+          {node.volume === 0 ? <VolumeX size={13} /> : <Volume2 size={13} />}
+        </button>
+      ) : null}
       {node.type === "audio" ? (
         <button className={`row-toggle${node.hidden ? " on" : ""}`} data-testid={`mute-${node.node_id}`} aria-label={node.hidden ? "Unmute track" : "Mute track"} onClick={(ev) => (ev.stopPropagation(), actions.toggleHidden(node))}>
           {node.hidden ? <VolumeX size={13} /> : <Volume2 size={13} />}
@@ -233,20 +262,55 @@ interface ClipDrag {
 
 function ImageStrip({ project, assetId }: { project: Project; assetId: string }) {
   const url = useAssetUrl(project, assetId);
-  return url ? <span className="clip-strip" style={{ backgroundImage: `url("${url}")` }} /> : null;
+  return url ? <span className="clip-strip film" style={{ backgroundImage: `url("${url}")` }} /> : null;
+}
+
+/** Frames of the part of the file a video clip plays, side by side (CapCut's film strip). */
+function FilmStrip({ project, node, sourceStart, duration, width, height }: { project: Project; node: Extract<Node, { type: "video" }>; sourceStart: number; duration: number; width: number; height: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [version, setVersion] = useState(0);
+  useEffect(() => onMediaUpdate(() => setVersion((v) => v + 1)), []);
+  const asset = project.assets[node.asset_id];
+  const aspect = asset?.width && asset.height ? asset.width / asset.height : 16 / 9;
+  const w = Math.max(1, Math.min(4096, Math.round(width)));
+  const h = Math.max(8, Math.round(height));
+  const fileSeconds = asset?.duration ? ticksToSeconds(asset.duration) : Infinity;
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext("2d")!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const tileW = Math.max(18, h * aspect);
+    for (let x0 = 0, i = 0; x0 < w; x0 += tileW, i++) {
+      const seconds = Math.min(fileSeconds - FILM_STEP / 2, ticksToSeconds(sourceStart + ((x0 + tileW / 2) / w) * duration));
+      const frame = filmFrame(project, node.asset_id, Math.max(0, seconds));
+      if (frame) ctx.drawImage(frame, x0, 0, tileW, h);
+      else {
+        ctx.fillStyle = i % 2 ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.09)";
+        ctx.fillRect(x0, 0, tileW, h);
+      }
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.fillRect(Math.round(x0 + tileW) - 1, 0, 1, h);
+    }
+  }, [version, w, h, aspect, sourceStart, duration, project, node.asset_id, fileSeconds]);
+  return <canvas ref={ref} className="clip-film" data-testid={`film-${node.node_id}`} style={{ width: w, height: h }} />;
 }
 
 /**
  * Waveform of the part of the source file a clip plays, shaped by its volume
  * and fades, so a fade or a gain change is visible on the clip itself.
  */
-function ClipWaveform({ project, node, sourceStart, duration, width }: { project: Project; node: AudioNode | Extract<Node, { type: "video" }>; sourceStart: number; duration: number; width: number }) {
+function ClipWaveform({ project, node, sourceStart, duration, width, height }: { project: Project; node: AudioNode | Extract<Node, { type: "video" }>; sourceStart: number; duration: number; width: number; height: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [version, setVersion] = useState(0);
   useEffect(() => onMediaUpdate(() => setVersion((v) => v + 1)), []);
   const wave = waveformOf(project, node.asset_id);
   const w = Math.max(1, Math.min(4096, Math.round(width)));
-  const h = ROW_H - 10;
+  const h = Math.max(6, Math.round(height));
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas || !wave) return;
@@ -293,6 +357,10 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
   const tool = useEditor((s) => s.tool);
   const setTool = useEditor((s) => s.setTool);
   const actions = useLayerActions();
+  const undo = useEditor((s) => s.undo);
+  const redo = useEditor((s) => s.redo);
+  const canUndo = useEditor((s) => s.undoStack.length > 0);
+  const canRedo = useEditor((s) => s.redoStack.length > 0);
   const [drag, setDrag] = useState<ClipDrag>();
   const selectedKeyframe = useEditor((s) => s.selectedKeyframe);
   const setSelectedKeyframe = useEditor((s) => s.setSelectedKeyframe);
@@ -312,6 +380,8 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
   const indexed = comp.nodes.map((node, index) => ({ node, index }));
   const rows = [...indexed.filter((r) => r.node.type !== "audio").reverse(), ...indexed.filter((r) => r.node.type === "audio")];
   const nodes = rows.map((r) => r.node);
+  // CapCut's main track: the picture layer at the back.
+  const mainId = comp.nodes.find((n) => n.type === "video" || n.type === "image")?.node_id;
 
   // Fit the whole composition into view the first time it opens.
   const fittedFor = useRef<string>("");
@@ -450,6 +520,21 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
     void edit(`${d.mode === "move" ? "Move in time" : "Trim"} (${node?.name ?? d.nodeId})`, [{ op: "update_node", node_id: d.nodeId, set: { timing: { start: d.start, duration: d.duration }, ...sourceStart } }, ...motion]);
   };
 
+  const selectedAny = selectedNodeId ? comp.nodes.find((n) => n.node_id === selectedNodeId) : undefined;
+  const selectedVisual = selectedAny && isVisualNode(selectedAny) && !selectedAny.locked ? selectedAny : undefined;
+  const mirror = () => {
+    if (!selectedVisual) return;
+    void edit(`Mirror (${selectedVisual.name})`, [{ op: "update_node", node_id: selectedVisual.node_id, set: { transform: { flip_x: !selectedVisual.transform.flip_x } } }]);
+  };
+  const rotate = () => {
+    if (!selectedVisual) return;
+    const start = selectedVisual.timing?.start ?? 0;
+    const at = Math.max(0, Math.min(snapToFrame(tick - start, comp.fps), selectedVisual.timing?.duration ?? comp.duration));
+    const now = transformAt(selectedVisual, at).rotation;
+    const next = ((((Math.round(now / 90) * 90 + 90 + 180) % 360) + 360) % 360) - 180;
+    void edit(`Rotate (${selectedVisual.name})`, keyedTransformOps(selectedVisual, at, { rotation: next }));
+  };
+
   const split = () => {
     if (!selectedNodeId) return;
     const r = splitNode(project, selectedNodeId, tick);
@@ -459,10 +544,13 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
 
   // Ruler labels adapt to zoom.
   const seconds = ticksToSeconds(comp.duration);
-  const stepSec = [0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60].find((s) => s * pxPerSecond >= 64) ?? 60;
+  const fpsN = comp.fps.num / comp.fps.den;
+  // Whole frames below a second, so labels read 00:01, 10f, 20f... as in CapCut.
+  const frameSteps = [1, 2, 5, 10, 15].map((f) => f / fpsN).filter((s) => s < 1);
+  const stepSec = [...frameSteps, 1, 2, 3, 5, 10, 15, 30, 60].find((s) => s * pxPerSecond >= 100) ?? 60;
   const marks: number[] = [];
-  for (let s = 0; s <= seconds + 1e-6; s += stepSec) marks.push(Math.round(s * 1000) / 1000);
-  const minor = stepSec >= 1 ? Math.max(tpf, Math.round((stepSec * TICKS_PER_SECOND) / 5)) : stepSec * TICKS_PER_SECOND / 2;
+  for (let i = 0; i * stepSec <= seconds + 1e-6; i++) marks.push(Math.round(i * stepSec * 10000) / 10000);
+  const minor = Math.max(tpf, Math.round((stepSec * TICKS_PER_SECOND) / (stepSec >= 1 ? 5 : 2) / tpf) * tpf);
 
   const onWheel = (e: React.WheelEvent) => {
     if (e.ctrlKey || e.metaKey) {
@@ -477,12 +565,18 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
         <IconButton icon={<MousePointer2 size={14} />} label="Select tool" shortcut="A" testId="tool-select" active={tool === "select"} onClick={() => setTool("select")} />
         <IconButton icon={<SquareSplitHorizontal size={14} />} label="Split tool: click a clip to cut it there" shortcut="B" testId="tool-blade" active={tool === "blade"} onClick={() => setTool(tool === "blade" ? "select" : "blade")} />
         <span className="vsep" />
-        <IconButton icon={<Scissors size={14} />} label="Split at playhead" shortcut="Ctrl+B" testId="split" disabled={!selectedNodeId} onClick={split} />
-        <IconButton icon={<Copy size={14} />} label="Duplicate" shortcut="Ctrl+D" disabled={!selectedNodeId} onClick={() => selectedNodeId && actions.duplicate(selectedNodeId)} />
-        <IconButton icon={<Trash2 size={14} />} label="Delete" shortcut="Del" testId="delete" disabled={!selectedNodeId} onClick={() => selectedNodeId && actions.remove(selectedNodeId)} />
+        <IconButton icon={<Undo2 size={15} />} label="Undo" shortcut="Ctrl+Z" testId="tl-undo" disabled={!canUndo} onClick={() => void undo()} />
+        <IconButton icon={<Redo2 size={15} />} label="Redo" shortcut="Ctrl+Shift+Z" testId="tl-redo" disabled={!canRedo} onClick={() => void redo()} />
         <span className="vsep" />
-        <IconButton icon={<Magnet size={14} />} label="Snapping" shortcut="N" testId="snap" active={snapping} onClick={() => setSnapping(!snapping)} />
+        <IconButton icon={<Scissors size={15} />} label="Split" shortcut="Ctrl+B" testId="split" disabled={!selectedNodeId} onClick={split} />
+        <IconButton icon={<Trash2 size={15} />} label="Delete" shortcut="Del" testId="delete" disabled={!selectedNodeId} onClick={() => selectedNodeId && actions.remove(selectedNodeId)} />
+        <IconButton icon={<Copy size={15} />} label="Duplicate" shortcut="Ctrl+D" disabled={!selectedNodeId} onClick={() => selectedNodeId && actions.duplicate(selectedNodeId)} />
+        <span className="vsep" />
+        <IconButton icon={<FlipHorizontal2 size={15} />} label="Mirror" testId="mirror" active={Boolean(selectedVisual?.transform.flip_x)} disabled={!selectedVisual} onClick={mirror} />
+        <IconButton icon={<RotateCw size={15} />} label="Rotate 90°" testId="rotate" disabled={!selectedVisual} onClick={rotate} />
         <div className="tl-spacer" />
+        <IconButton icon={<Magnet size={15} />} label="Auto snapping" shortcut="N" testId="snap" active={snapping} onClick={() => setSnapping(!snapping)} />
+        <span className="vsep" />
         <span className="tc small" data-testid="timeline-timecode">
           {formatTimecode(tick, comp.fps)}
         </span>
@@ -518,7 +612,7 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
               ))}
               {marks.map((s) => (
                 <span key={s} className="tick-mark" style={{ left: x(s * TICKS_PER_SECOND) }}>
-                  {stepSec < 1 ? `${s.toFixed(stepSec < 0.5 ? 2 : 1)}s` : formatTimecode(s * TICKS_PER_SECOND, comp.fps).slice(0, 5)}
+                  {rulerLabel(s, comp.fps)}
                 </span>
               ))}
               <span className="comp-end" style={{ left: x(comp.duration) }} />
@@ -532,8 +626,12 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
             const audible = node.type === "audio" || (node.type === "video" && project.assets[node.asset_id]?.has_audio === true);
             const selected = selectedIds.includes(node.node_id);
             const firstAudio = node.type === "audio" && rows[i - 1]?.node.type !== "audio";
+            const rowH = rowHeight(node);
+            const clipW = Math.max(6, x(duration));
+            const picture = node.type === "video" || node.type === "image";
+            const main = node.node_id === mainId;
             return (
-              <div key={node.node_id} className={`tl-row${selected ? " selected" : ""}${node.type === "audio" ? " audio-row" : ""}${firstAudio ? " first-audio" : ""}`} style={{ height: ROW_H }}>
+              <div key={node.node_id} className={`tl-row t-${node.type}${selected ? " selected" : ""}${node.type === "audio" ? " audio-row" : ""}${firstAudio ? " first-audio" : ""}${main ? " main-track" : ""}`} style={{ height: rowH }}>
                 <div className="tl-head-cell" style={{ width: HEAD_W }}>
                   <LayerHeader project={project} comp={comp} node={node} index={index} selected={selected} onSelect={(add) => select(node.node_id, add)} dragState={{ from, setFrom, over, setOver }} />
                 </div>
@@ -547,18 +645,24 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
                     onPointerUp={(e) => endClip(e)}
                     title={`${node.name}: ${ticksToSeconds(start).toFixed(2)}s to ${ticksToSeconds(start + duration).toFixed(2)}s`}
                   >
-                    {node.type === "image" && <ImageStrip project={project} assetId={node.asset_id} />}
-                    {isMediaNode(node) && audible && <ClipWaveform project={project} node={node} sourceStart={sourceStart} duration={duration} width={Math.max(6, x(duration))} />}
+                    {picture && (
+                      <span className="clip-body" style={{ top: CLIP_HEAD }}>
+                        {node.type === "image" && <ImageStrip project={project} assetId={node.asset_id} />}
+                        {node.type === "video" && <FilmStrip project={project} node={node} sourceStart={sourceStart} duration={duration} width={clipW} height={rowH - 6 - CLIP_HEAD} />}
+                      </span>
+                    )}
+                    {node.type === "video" && audible && <ClipWaveform project={project} node={node} sourceStart={sourceStart} duration={duration} width={clipW} height={12} />}
+                    {node.type === "audio" && <ClipWaveform project={project} node={node} sourceStart={sourceStart} duration={duration} width={clipW} height={rowH - 10 - 14} />}
                     <span className="clip-label">
-                      {TYPE_ICON[node.type]}
+                      {!picture && TYPE_ICON[node.type]}
                       {isAiMade(node) && (
                         <span className="ai-badge" title={`Made by ${agentName(node.provenance.actor ?? node.provenance.model)}`}>
                           AI
                         </span>
                       )}
-                      <span>{nodeLabel(project, node)}</span>
+                      <span className="clip-name">{node.type === "image" || node.type === "video" ? (project.assets[node.asset_id]?.path.split("/").pop() ?? node.name) : nodeLabel(project, node)}</span>
                       {isMediaNode(node) && node.volume !== 1 && <span className="clip-dur">{node.volume === 0 ? "muted" : `${Math.round(node.volume * 100)}%`}</span>}
-                      <span className="clip-dur">{ticksToSeconds(duration).toFixed(1)}s</span>
+                      <span className="clip-dur">{picture ? clipTimecode(duration, comp.fps) : `${ticksToSeconds(duration).toFixed(1)}s`}</span>
                     </span>
                     {node.type === "audio" && node.fade_in > 0 && <span className="fade fade-in" style={{ width: x(Math.min(node.fade_in, duration)) }} />}
                     {node.type === "audio" && node.fade_out > 0 && <span className="fade fade-out" style={{ width: x(Math.min(node.fade_out, duration)) }} />}

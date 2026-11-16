@@ -187,6 +187,104 @@ export function settleVideos(visible: Set<string>, existing: Set<string>) {
   }
 }
 
+// ---------------------------------------------------------------- film strips
+
+/** Frames for timeline film strips are taken on this grid (seconds), so zooming reuses them. */
+export const FILM_STEP = 0.5;
+const FILM_HEIGHT = 72;
+const MAX_FILM_FRAMES = 600;
+
+const film = new Map<string, Map<number, HTMLCanvasElement>>();
+const filmQueue: { url: string; at: number }[] = [];
+const filmQueued = new Set<string>();
+const filmReaders = new Map<string, HTMLVideoElement>();
+let filmBusy = false;
+let filmCount = 0;
+
+/**
+ * A small still of a video file at about `seconds`, for the timeline's film
+ * strip (CapCut shows one on every clip). Undefined until it is decoded; the
+ * views repaint through onMediaUpdate when it arrives. Uses its own muted
+ * element, so playback is not disturbed.
+ */
+export function filmFrame(project: Project, assetId: string, seconds: number): HTMLCanvasElement | undefined {
+  const url = urlOf(project, assetId);
+  if (!url) return undefined;
+  const at = Math.max(0, Math.round(seconds / FILM_STEP) * FILM_STEP);
+  const have = film.get(url)?.get(at);
+  if (have) return have;
+  const key = `${url}#${at}`;
+  if (!filmQueued.has(key) && filmCount < MAX_FILM_FRAMES) {
+    filmQueued.add(key);
+    filmQueue.push({ url, at });
+    void pumpFilm();
+  }
+  // Meanwhile, the nearest frame already decoded.
+  let best: HTMLCanvasElement | undefined;
+  let gap = Infinity;
+  for (const [t, c] of film.get(url) ?? []) if (Math.abs(t - at) < gap) ((gap = Math.abs(t - at)), (best = c));
+  return best;
+}
+
+function filmReader(url: string): HTMLVideoElement {
+  let el = filmReaders.get(url);
+  if (!el) {
+    el = document.createElement("video");
+    el.muted = true;
+    el.playsInline = true;
+    el.preload = "auto";
+    el.crossOrigin = "anonymous";
+    el.src = url;
+    filmReaders.set(url, el);
+  }
+  return el;
+}
+
+const waitFor = (el: HTMLVideoElement, event: string, ms: number) =>
+  new Promise<boolean>((resolve) => {
+    const done = (ok: boolean) => {
+      clearTimeout(timer);
+      el.removeEventListener(event, onEvent);
+      el.removeEventListener("error", onError);
+      resolve(ok);
+    };
+    const onEvent = () => done(true);
+    const onError = () => done(false);
+    const timer = setTimeout(() => done(false), ms);
+    el.addEventListener(event, onEvent);
+    el.addEventListener("error", onError);
+  });
+
+async function pumpFilm() {
+  if (filmBusy) return;
+  filmBusy = true;
+  try {
+    while (filmQueue.length) {
+      const { url, at } = filmQueue.shift()!;
+      const el = filmReader(url);
+      if (el.error) continue;
+      if (el.readyState < 1 && !(await waitFor(el, "loadedmetadata", 8000))) continue;
+      const target = Math.min(at, Math.max(0, (el.duration || 0) - 0.05));
+      if (Math.abs(el.currentTime - target) > 0.01) {
+        el.currentTime = target;
+        if (!(await waitFor(el, "seeked", 4000))) continue;
+      } else if (el.readyState < 2 && !(await waitFor(el, "loadeddata", 4000))) continue;
+      if (!el.videoWidth) continue;
+      const c = document.createElement("canvas");
+      c.height = FILM_HEIGHT;
+      c.width = Math.max(1, Math.round((FILM_HEIGHT * el.videoWidth) / el.videoHeight));
+      c.getContext("2d")?.drawImage(el, 0, 0, c.width, c.height);
+      let frames = film.get(url);
+      if (!frames) film.set(url, (frames = new Map()));
+      frames.set(at, c);
+      filmCount++;
+      notify();
+    }
+  } finally {
+    filmBusy = false;
+  }
+}
+
 // ---------------------------------------------------------------- audio
 
 let ctx: AudioContext | undefined;

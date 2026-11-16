@@ -296,3 +296,39 @@ test.describe("agents running programs", () => {
     await page.evaluate(() => window.__layerstageWeb!.agentEvent({ type: "done", agent: "demo", stop_reason: "end_turn", elapsed_ms: 10 }));
   });
 });
+
+test.describe("CapCut-style timeline", () => {
+  test("picture clips show a film strip and hh:mm:ss:ff; Mirror and Rotate work from the toolbar", async ({ page }) => {
+    await page.goto("/?project=example");
+    await page.getByTestId("comp-reel").click();
+    const clip = page.getByTestId("clip-reel-background");
+    await expect(clip).toContainText("motion-loop.webm");
+    await expect(clip).toContainText("00:00:08:00");
+    // The film strip fills with real frames from the video.
+    await expect
+      .poll(
+        () =>
+          page.getByTestId("film-reel-background").evaluate((c: HTMLCanvasElement) => {
+            const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+            let lit = 0;
+            for (let i = 0; i < d.length; i += 4) if (d[i]! + d[i + 1]! + d[i + 2]! > 60) lit++;
+            return lit / (d.length / 4);
+          }),
+        { timeout: 15_000 },
+      )
+      .toBeGreaterThan(0.3);
+    // Ruler reads like CapCut.
+    await expect(page.getByTestId("ruler")).toContainText("00:01");
+
+    await page.getByTestId("clip-reel-cta-bg").click();
+    await page.getByTestId("mirror").click();
+    await expect.poll(async () => (await reelNode(page, "reel-cta-bg")).transform.flip_x).toBe(true);
+    await expect(page.getByTestId("mirror")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("rotate").click();
+    await expect.poll(async () => (await reelNode(page, "reel-cta-bg")).transform.rotation).toBe(90);
+    await page.getByTestId("tl-undo").click();
+    await expect.poll(async () => (await reelNode(page, "reel-cta-bg")).transform.rotation).toBe(0);
+    await page.getByTestId("tl-redo").click();
+    await expect.poll(async () => (await reelNode(page, "reel-cta-bg")).transform.rotation).toBe(90);
+  });
+});
