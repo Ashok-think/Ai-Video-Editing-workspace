@@ -156,3 +156,25 @@ export function decodeSize(width: number, height: number, max = 1920): { width: 
   const even = (v: number) => Math.max(2, Math.round((v * k) / 2) * 2);
   return { width: even(width), height: even(height) };
 }
+
+/** One frame of a video as a PNG, at most `maxWidth` wide. Used to show agents a reference clip. */
+export async function extractFramePng(file: string, seconds: number, maxWidth = 640, ffmpegPath?: string): Promise<Buffer> {
+  const info = await resolveFfmpeg(ffmpegPath);
+  const args = [
+    "-hide_banner", "-loglevel", "error", "-nostdin",
+    "-ss", Math.max(0, seconds).toFixed(3),
+    "-i", file,
+    "-frames:v", "1", "-an", "-sn",
+    "-vf", `scale='min(${Math.round(maxWidth)},iw)':-2`,
+    "-f", "image2pipe", "-vcodec", "png", "pipe:1",
+  ];
+  const child = spawn(info.path, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const chunks: Buffer[] = [];
+  let err = "";
+  child.stdout.on("data", (c: Buffer) => chunks.push(c));
+  child.stderr.on("data", (d: Buffer) => (err = (err + d.toString()).slice(-2000)));
+  const code = await new Promise<number>((resolve) => child.on("close", (c) => resolve(c ?? 1)));
+  const png = Buffer.concat(chunks);
+  if (code !== 0 || png.length < 8) throw new MediaProbeError(`Could not read a frame at ${seconds.toFixed(1)}s${err.trim() ? `: ${err.trim()}` : ""}`);
+  return png;
+}

@@ -9,6 +9,7 @@ import {
   AlignHorizontalSpaceAround,
   AlignVerticalSpaceAround,
   Copy,
+  Sparkles,
   Trash2,
   AlignCenter,
   AlignLeft,
@@ -55,10 +56,11 @@ import {
 } from "@layerstage/core";
 import { layoutText, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "../assets.ts";
-import { alignNodes, animationPreset, deleteNodes, duplicateNodes, mediaMaxDuration, type Alignment, type AnimationPreset } from "@layerstage/edits";
+import { alignNodes, animateComposition, animationPreset, deleteNodes, duplicateNodes, mediaMaxDuration, textStyleOps, type Alignment, type AnimationPreset } from "@layerstage/edits";
 import { useComposition, useEditor } from "../store.ts";
 import { CommitTextArea, LevelBadge, NumberField, PaintField, Section, Segmented, TextField, paintHex } from "../ui.tsx";
 import { IconButton } from "./common.tsx";
+import { FontPicker } from "./FontPicker.tsx";
 
 type NodeSet = Extract<PatchOp, { op: "update_node" }>["set"];
 
@@ -111,6 +113,7 @@ function MultiInspector({ project, nodes }: { project: Project; nodes: Node[] })
   const flag = (key: "hidden" | "locked", on: boolean, label: string) =>
     void edit(`${label} ${nodes.length} layers`, nodes.map((n) => (on ? { op: "update_node" as const, node_id: n.node_id, set: { [key]: true } } : { op: "update_node" as const, node_id: n.node_id, unset: [key] })));
   const visual = nodes.filter((n) => n.type !== "audio").length;
+  const texts = nodes.filter((n): n is Extract<Node, { type: "text" }> => n.type === "text" && !n.locked);
   return (
     <div data-testid="multi-inspector">
       <div className="node-head">
@@ -134,6 +137,22 @@ function MultiInspector({ project, nodes }: { project: Project; nodes: Node[] })
             <IconButton testId="multi-distribute-y" icon={<AlignVerticalSpaceAround size={14} />} label="Space evenly down (3 or more)" disabled={visual < 3} onClick={() => align("Distribute", "distribute-y")} />
           </div>
           <p className="panel-note">Lines them up with the box around them. Locked layers stay put.</p>
+        </Section>
+      )}
+      {texts.length > 0 && (
+        <Section title={`Text (${texts.length} layer${texts.length === 1 ? "" : "s"})`} testId="multi-text">
+          <FontPicker
+            testId="multi-font"
+            value={texts[0]!.style.font}
+            mixed={new Set(texts.map((t) => JSON.stringify(t.style.font))).size > 1}
+            onPick={(font) => void edit(`Font (${texts.length} layers)`, textStyleOps(project, texts, { font }))}
+          />
+          <PaintField project={project} label="Colour" testId="multi-color" value={texts[0]!.style.color} onCommit={(color) => void edit(`Text colour (${texts.length} layers)`, textStyleOps(project, texts, { color }))} />
+          <div className="row-actions">
+            <button className="btn small" onClick={() => void edit(`Bigger text (${texts.length} layers)`, textStyleOps(project, texts, { size_scale: 1.1 }))}>A+</button>
+            <button className="btn small" onClick={() => void edit(`Smaller text (${texts.length} layers)`, textStyleOps(project, texts, { size_scale: 1 / 1.1 }))}>A−</button>
+            <button className="btn small" onClick={() => void edit(`Capitals (${texts.length} layers)`, textStyleOps(project, texts, { text_case: texts.every((t) => t.style.text_case === "upper") ? "none" : "upper" }))}>Aa</button>
+          </div>
         </Section>
       )}
       <Section title="Layers">
@@ -379,9 +398,6 @@ function TransformSection({ comp, node, update }: { comp: Composition; node: Vis
   );
 }
 
-function fontKey(font: FontRef): string {
-  return isTokenRef(font) ? font.token : `asset:${font.asset_id}`;
-}
 
 function TextSections({ project, comp, node }: { project: Project; comp: Composition; node: TextNode }) {
   const edit = useEditor((s) => s.edit);
@@ -406,14 +422,6 @@ function TextSections({ project, comp, node }: { project: Project; comp: Composi
     }
   }, [project, comp, node, tick, assetsVersion]);
 
-  const fontOptions = [
-    ...Object.entries(project.tokens)
-      .filter(([, t]) => t.type === "font")
-      .map(([name, t]) => ({ key: name, label: `${t.type === "font" ? (project.assets[t.asset_id]?.family ?? t.asset_id) : ""} · brand ${name}`, value: { token: name } as FontRef })),
-    ...Object.entries(project.assets)
-      .filter(([, a]) => a.kind === "font")
-      .map(([id, a]) => ({ key: `asset:${id}`, label: `${a.family ?? id} (this layer only)`, value: { asset_id: id } as FontRef })),
-  ];
 
   return (
     <>
@@ -467,16 +475,7 @@ function TextSections({ project, comp, node }: { project: Project; comp: Composi
         )}
       </Section>
       <Section title="Typography">
-        <select className="font-select" data-testid="font-select" value={fontKey(style.font)} onChange={(ev) => {
-          const option = fontOptions.find((o) => o.key === ev.target.value);
-          if (option) void update("Font", { style: { font: option.value } });
-        }}>
-          {fontOptions.map((o) => (
-            <option key={o.key} value={o.key}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+        <FontPicker value={style.font} onPick={(font) => void update("Font", { style: { font } })} />
         <div className="grid3">
           <NumberField testId="font-size" label="Size" value={style.size} min={1} max={2000} onCommit={(v) => v > 0 && void update("Font size", { style: { size: v } })} />
           <NumberField label="LH" title="Line height" value={style.line_height} step={0.05} precision={2} min={0.1} max={10} onCommit={(v) => v > 0 && void update("Line height", { style: { line_height: v } })} />
@@ -596,7 +595,7 @@ const PRESETS: { id: AnimationPreset; label: string }[] = [
   { id: "none", label: "None" },
 ];
 
-const PROPERTY_LABEL: Record<AnimatedProperty, string> = { opacity: "Opacity", x: "X", y: "Y", rotation: "Rotation", scale: "Scale" };
+const PROPERTY_LABEL: Record<AnimatedProperty, string> = { opacity: "Opacity", x: "X", y: "Y", rotation: "Rotation", scale: "Scale", reveal: "Typewriter" };
 
 function AnimationSection({ comp, node }: { comp: Extract<Composition, { kind: "video" }>; node: VisualNode }) {
   const edit = useEditor((s) => s.edit);
@@ -611,7 +610,7 @@ function AnimationSection({ comp, node }: { comp: Extract<Composition, { kind: "
   const keyAtPlayhead = (property: AnimatedProperty) => {
     const animations = node.animations ?? [];
     const existing = animations.find((a) => a.property === property);
-    const base = property === "opacity" ? node.transform.opacity : property === "scale" ? 1 : property === "rotation" ? node.transform.rotation : node.transform[property];
+    const base = property === "opacity" ? node.transform.opacity : property === "scale" || property === "reveal" ? 1 : property === "rotation" ? node.transform.rotation : node.transform[property];
     const value = existing ? sampleAnimation(existing, local) : base;
     let next;
     if (existing) {
@@ -640,7 +639,7 @@ function AnimationSection({ comp, node }: { comp: Extract<Composition, { kind: "
         ))}
       </div>
       <div className="anim-list">
-        {(["opacity", "x", "y", "scale", "rotation"] as AnimatedProperty[]).map((property) => {
+        {(["opacity", "x", "y", "scale", "rotation", ...(node.type === "text" ? ["reveal"] : [])] as AnimatedProperty[]).map((property) => {
           const anim = node.animations?.find((a) => a.property === property);
           return (
             <div key={property} className={`anim-row${anim ? " on" : ""}`}>
@@ -687,6 +686,28 @@ function CompositionInspector({ project, comp }: { project: Project; comp: Compo
         </div>
       </div>
       <p className="hint">Click a layer on the canvas, in the timeline or in the layers list to edit it. Double-click text to type on the canvas.</p>
+      <Section title="Animate" testId="animate-section">
+        <p className="panel-note">
+          {comp.kind === "image"
+            ? "Make a short video from this still: the layers enter one after another, and everything stays editable."
+            : "Give every layer that is not animated yet an entrance (pop, slide, zoom)."}
+        </p>
+        <button
+          className="btn primary"
+          data-testid="animate-composition"
+          onClick={() => {
+            try {
+              const r = animateComposition(project, comp.composition_id);
+              if (!r.ops.length) return useEditor.getState().setNotice({ kind: "info", text: "Every layer is animated already." });
+              void edit(comp.kind === "image" ? `Animate ${comp.name}` : `Animate all layers`, r.ops).then((ok) => ok && r.created && useEditor.getState().selectComposition(r.composition_id));
+            } catch (e) {
+              useEditor.getState().setNotice({ kind: "error", text: (e as Error).message });
+            }
+          }}
+        >
+          <Sparkles size={13} /> {comp.kind === "image" ? "Animate into a video" : "Animate all layers"}
+        </button>
+      </Section>
       <Section title="Canvas">
         <div className="grid2">
           <NumberField label="W" value={comp.stage.width} min={16} max={8192} onCommit={(v) => update("Canvas width", { stage: { width: Math.round(v) } })} suffix="px" />

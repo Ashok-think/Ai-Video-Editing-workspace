@@ -55,6 +55,8 @@ export interface DisplayText extends DisplayBase {
   outline?: { color: string; width: number };
   shadow?: { color: string; blur: number; x: number; y: number };
   box?: { color: string; padding: number; radius: number };
+  /** Share of characters shown (typewriter), 0 to 1. Absent means all. Layout is always for the full text. */
+  reveal?: number;
 }
 
 export interface DisplayImage extends DisplayBase {
@@ -207,6 +209,7 @@ export function evaluateNode(project: Project, composition: Composition, node: V
           ? { shadow: { color: resolvePaint(project, node.style.shadow.paint), blur: node.style.shadow.blur * scale, x: node.style.shadow.x * scale, y: node.style.shadow.y * scale } }
           : {}),
         ...(node.style.box ? { box: { color: resolvePaint(project, node.style.box.paint), padding: node.style.box.padding * scale, radius: node.style.box.radius * scale } } : {}),
+        ...(anim.reveal !== undefined && anim.reveal < 1 ? { reveal: Math.max(0, anim.reveal) } : {}),
       };
     case "image": {
       const asset = project.assets[node.asset_id];

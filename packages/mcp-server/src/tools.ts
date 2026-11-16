@@ -47,11 +47,16 @@ import {
   buildCaptions,
   buildStoryboard,
   mediaMaxDuration,
+  animateComposition,
+  textStyleOps,
+  textTargets,
   wordsFromAlignment,
   type MotionPreset,
   type StyleId,
 } from "@layerstage/edits";
-import { LocalRenderer, ProjectStore, exportPng, exportVideo, importMediaFile } from "@layerstage/engine";
+import { LocalRenderer, ProjectStore, exportPng, exportVideo, extractFramePng, fontsDir, importLibraryFont, importMediaFile, resolveInside } from "@layerstage/engine";
+import { FONT_CATEGORIES, FONT_LIBRARY, findLibraryFont, libraryAssetId } from "@layerstage/fonts";
+import { loadImage } from "@napi-rs/canvas";
 import { checkLocalFile, downloadMedia, importFolders, type DownloadOptions } from "./media-import.ts";
 
 export const SERVER_NAME = "layerstage";
@@ -65,16 +70,21 @@ How the project works:
 - Every node has a stable node_id. Address edits by id, never by position.
 - Editability is reported per node: container (move, resize, time) and inner_content (characters, pixels). An image layer is a native container with flattened pixels: you cannot edit text drawn inside a picture.
 
+Always act with the tools. Do not stop after saying what you will do: make the change, then say what you changed.
+
 How to edit safely:
 1. Call project_summary to get the current revision and ids.
 2. For shared copy or brand changes, prefer variable_set and token_set.
 3. For anything else, call project_apply_patch with base_revision set to the revision you read. If you get reason "conflict", someone else edited the project: re-read and retry.
 4. A successful patch returns the new revision, a diff (including affected_compositions) and an inverse_patch you can apply to undo.
 5. To make a new video, write the copy (title, up to 5 short points, call to action) and call storyboard_create. It builds a native, editable composition: real text layers, brand colours and fonts, frame-aligned timing and keyframes the person can change on the timeline, plus the project's music bed if there is one. Then refine it with project_apply_patch.
-6. For short-form looks use style_apply (bold captions, highlight box, neon, explainer, minimal, retro, news), motion_apply (pop, zoom-punch, slide, drop, spin-in, bounce, shake, fades) and captions_add (word-by-word captions from a script). storyboard_create also takes a style.
-7. Video and audio files in the project can be placed with media_add. Video layers have source_start (trim into the file), volume and fit; audio layers have source_start, volume, role (music, sfx, voice), fade_in and fade_out in ticks. Audio layers have no transform or animations.
-8. Media made by other tools (a voice-over from a text-to-speech MCP server such as ElevenLabs, a clip from a video model such as Higgsfield, Kling or Veo, a stock photo) comes in with media_import: pass the https link or the full path of the saved file, and the generator's name. Then place it with media_add. For a voice-over with word timing, pass the timing to captions_add (words, or the alignment object from the text-to-speech response) so captions match the speech exactly. Generated clips are flattened pixels: keep titles and captions as LayerStage text layers on top, so they stay editable.
-9. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
+6. To change how text looks (colour, font, size, capitals, alignment), use text_style_set: one call can change every text layer of a composition (composition_ids) or of the whole project (all: true). For fonts, fonts_list shows the bundled library (CapCut-style bold caption fonts, fun, clean, elegant, handwritten, retro and Hindi fonts); pass a library font name or id and it is added to the project for you. For a brand-wide font, change the font token instead (token_set with a font asset_id).
+7. To animate, use motion_apply (pop, zoom-punch, slide, drop, spin-in, bounce, shake, typewriter, pulse, float, fades) on layers, or composition_animate to animate every layer at once; on a still poster composition_animate makes a new animated video from it.
+8. For short-form looks use style_apply (bold captions, highlight box, neon, explainer, minimal, retro, news), motion_apply (pop, zoom-punch, slide, drop, spin-in, bounce, shake, fades) and captions_add (word-by-word captions from a script). storyboard_create also takes a style.
+9. Video and audio files in the project can be placed with media_add. Video layers have source_start (trim into the file), volume and fit; audio layers have source_start, volume, role (music, sfx, voice), fade_in and fade_out in ticks. Audio layers have no transform or animations.
+10. Media made by other tools (a voice-over from a text-to-speech MCP server such as ElevenLabs, a clip from a video model such as Higgsfield, Kling or Veo, a stock photo) comes in with media_import: pass the https link or the full path of the saved file, and the generator's name. Then place it with media_add. For a voice-over with word timing, pass the timing to captions_add (words, or the alignment object from the text-to-speech response) so captions match the speech exactly. Generated clips are flattened pixels: keep titles and captions as LayerStage text layers on top, so they stay editable.
+11. When the person gives a reference (an image or video asset they imported, often mentioned with @), call media_frames to look at it, then rebuild what you see as editable layers: matching layout, colours, fonts from the library, text and motion. Do not just place the reference itself.
+12. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
 
 There is no code execution: do not try to add scripts, HTML or code to the project.
 
@@ -413,6 +423,164 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
         } finally {
           await downloaded?.cleanup();
         }
+      }),
+  );
+
+  server.registerTool(
+    "fonts_list",
+    {
+      title: "List fonts",
+      description: `Fonts the project has, and the bundled font library you can use in text_style_set or token_set (by name or id; library fonts are added to the project automatically). Categories: ${FONT_CATEGORIES.map((c) => c.id).join(", ")}.`,
+      inputSchema: z.object({ category: z.enum(FONT_CATEGORIES.map((c) => c.id) as [string, ...string[]]).optional() }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ category }) =>
+      guard(async () => {
+        const project = await (await current()).reload();
+        return json({
+          project_fonts: Object.entries(project.assets)
+            .filter(([, a]) => a.kind === "font")
+            .map(([asset_id, a]) => ({ asset_id, family: a.family })),
+          font_tokens: Object.entries(project.tokens)
+            .filter(([, t]) => t.type === "font")
+            .map(([name, t]) => ({ name, asset_id: t.type === "font" ? t.asset_id : undefined })),
+          library: FONT_LIBRARY.filter((f) => !category || f.category === category).map((f) => ({ id: f.id, name: f.name, category: f.category, scripts: f.scripts, in_project: Boolean(project.assets[libraryAssetId(f)]) })),
+        });
+      }),
+  );
+
+  /** A font given by an agent: a font token, a project font asset, or a library font (added if needed). */
+  const resolveFont = async (store: ProjectStore, font: string) => {
+    const project = store.project;
+    if (project.tokens[font]?.type === "font") return { font: { token: font } as const, added: undefined };
+    if (project.assets[font]?.kind === "font") return { font: { asset_id: font } as const, added: undefined };
+    const byFamily = Object.entries(project.assets).find(([, a]) => a.kind === "font" && a.family?.toLowerCase() === font.toLowerCase());
+    if (byFamily) return { font: { asset_id: byFamily[0] } as const, added: undefined };
+    if (!findLibraryFont(font)) throw new Error(`Unknown font "${font}". Call fonts_list for the fonts you can use.`);
+    const imported = await importLibraryFont(store, font, { actor: actor(), ...(fontsDir() ? { dir: fontsDir()! } : {}) });
+    if (imported.result && !imported.result.ok) throw new Error(imported.result.issues[0]?.message ?? "Could not add the font");
+    return { font: { asset_id: imported.asset_id } as const, added: imported.existing ? undefined : imported.font.name };
+  };
+
+  server.registerTool(
+    "text_style_set",
+    {
+      title: "Change text colour, font and size",
+      description:
+        "Change how text layers look, many at once: pick them with node_ids, composition_ids (every text layer in those compositions) or all: true (every text layer in the project). Set color (#rrggbb or a colour token name such as brand.primary), font (a library font name like \"Bebas Neue\" or \"Montserrat ExtraBold\", a font token, or a project font asset_id), size in px or size_scale (1.2 = 20% bigger), align, text_case (upper, lower, none), letter_spacing, line_height, or a creator style. Locked layers are left alone. One undo step.",
+      inputSchema: z.object({
+        node_ids: z.array(Id).max(200).optional(),
+        composition_ids: z.array(Id).max(50).optional(),
+        all: z.boolean().optional(),
+        color: z.string().min(1).max(100).optional(),
+        font: z.string().min(1).max(100).optional(),
+        size: z.number().positive().max(2000).optional(),
+        size_scale: z.number().positive().max(10).optional(),
+        align: z.enum(["left", "center", "right"]).optional(),
+        text_case: z.enum(["upper", "lower", "none"]).optional(),
+        letter_spacing: z.number().min(-200).max(500).optional(),
+        line_height: z.number().positive().max(10).optional(),
+        style: z.enum(STYLES.map((x) => x.id) as [StyleId, ...StyleId[]]).optional(),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        if (!input.node_ids?.length && !input.composition_ids?.length && !input.all) return json({ ok: false, error: "Say which text: node_ids, composition_ids or all: true" }, true);
+        const store = await current();
+        await store.reload();
+        const { nodes, problems } = textTargets(store.project, input);
+        if (!nodes.length) return json({ ok: false, error: problems[0] ?? "No unlocked text layers found", problems }, true);
+        let color: string | { token: string } | undefined;
+        if (input.color !== undefined) {
+          if (/^#[0-9a-f]{3,8}$/i.test(input.color)) color = HexColor.parse(input.color.length === 4 ? `#${[...input.color.slice(1)].map((c) => c + c).join("")}` : input.color.toLowerCase());
+          else if (store.project.tokens[input.color]?.type === "color") color = { token: input.color };
+          else return json({ ok: false, error: `"${input.color}" is not a #rrggbb colour or a colour token. Colour tokens: ${Object.keys(store.project.tokens).filter((t) => store.project.tokens[t]!.type === "color").join(", ")}` }, true);
+        }
+        const font = input.font ? await resolveFont(store, input.font) : undefined;
+        const result = await store.update(
+          (p) => {
+            const fresh = textTargets(p, input).nodes;
+            const { color: _c, font: _f, node_ids: _n, composition_ids: _ci, all: _a, ...rest } = input;
+            return textStyleOps(p, fresh, { ...rest, ...(color !== undefined ? { color } : {}), ...(font ? { font: font.font.token ? { token: font.font.token } : { asset_id: font.font.asset_id! } } : {}) });
+          },
+          { actor: actor(), message: `Text style (${nodes.length} layer${nodes.length === 1 ? "" : "s"})` },
+        );
+        if (!result.ok) return patchResponse(result);
+        return json({ ok: true, revision: result.revision, changed: nodes.map((n) => n.node_id), ...(font?.added ? { font_added: font.added } : {}), ...(problems.length ? { skipped: problems } : {}), inverse_patch: result.inverse });
+      }),
+  );
+
+  server.registerTool(
+    "composition_animate",
+    {
+      title: "Animate every layer",
+      description:
+        "On a still (image) composition: make a new video composition from it in which the layers enter one after another (backdrop first, then text and pictures), using the same shared copy and brand tokens. On a video composition: give every layer without an animation an entrance. preset \"auto\" (default) picks by layer type; or pass one motion preset for all.",
+      inputSchema: z.object({
+        composition_id: Id,
+        seconds: z.number().min(3).max(30).optional(),
+        stagger_seconds: z.number().min(0).max(1).optional(),
+        preset: z.enum(["auto", ...MOTION_PRESETS.map((m) => m.id)] as [string, ...string[]]).optional(),
+        name: z.string().min(1).max(80).optional(),
+      }),
+    },
+    ({ composition_id, seconds, stagger_seconds, preset, name }) =>
+      guard(async () => {
+        const store = await current();
+        let created = false;
+        let id = composition_id;
+        const result = await store.update(
+          (p) => {
+            const r = animateComposition(p, composition_id, { ...(seconds ? { seconds } : {}), ...(stagger_seconds !== undefined ? { stagger: stagger_seconds } : {}), ...(preset ? { preset: preset as MotionPreset | "auto" } : {}), ...(name ? { name } : {}) });
+            created = r.created;
+            id = r.composition_id;
+            if (!r.ops.length) throw new Error("Every layer is already animated. Use motion_apply to change one.");
+            return stamp(r.ops, "composition_animate");
+          },
+          { actor: actor(), message: `Animate ${composition_id}` },
+        );
+        if (!result.ok) return patchResponse(result);
+        return json({ ok: true, revision: result.revision, composition_id: id, created, inverse_patch: result.inverse, next: "Call render_preview at a few times to check the motion." });
+      }),
+  );
+
+  server.registerTool(
+    "media_frames",
+    {
+      title: "Look at an image or video asset",
+      description: "Returns an image asset, or up to 8 evenly spaced frames of a video asset, as pictures you can see. Use it to study a reference the person imported, then rebuild it as editable layers.",
+      inputSchema: z.object({ asset_id: Id, count: z.number().int().min(1).max(8).optional(), max_width: z.number().int().min(160).max(1024).optional() }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ asset_id, count, max_width }) =>
+      guard(async () => {
+        const store = await current();
+        const project = await store.reload();
+        const asset = project.assets[asset_id];
+        if (!asset || (asset.kind !== "image" && asset.kind !== "video")) return json({ ok: false, error: `"${asset_id}" is not an image or video asset` }, true);
+        const file = await resolveInside(store.dir, asset.path);
+        const width = max_width ?? 640;
+        const images: { data: string; at?: number }[] = [];
+        if (asset.kind === "image") {
+          const img = await loadImage(file);
+          const k = Math.min(1, width / img.width);
+          const c = new Canvas(Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k)));
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          images.push({ data: (await c.encode("png")).toString("base64") });
+        } else {
+          const seconds = (asset.duration ?? 0) / TICKS_PER_SECOND;
+          const n = Math.min(count ?? 4, Math.max(1, Math.floor(seconds * 2)));
+          for (let i = 0; i < n; i++) {
+            const at = n === 1 ? Math.min(0.5, seconds / 2) : (seconds * (i + 0.5)) / n;
+            images.push({ data: (await extractFramePng(file, at, width)).toString("base64"), at: Math.round(at * 10) / 10 });
+          }
+        }
+        return {
+          content: [
+            { type: "text" as const, text: `${asset_id}: ${asset.kind} ${asset.width ?? "?"}x${asset.height ?? "?"}${asset.duration ? `, ${(asset.duration / TICKS_PER_SECOND).toFixed(1)}s` : ""}. ${images.length} picture${images.length === 1 ? "" : "s"}${images.some((i) => i.at !== undefined) ? ` at ${images.map((i) => `${i.at}s`).join(", ")}` : ""}.` },
+            ...images.map((i) => ({ type: "image" as const, data: i.data, mimeType: "image/png" })),
+          ],
+        } as unknown as ToolResult;
       }),
   );
 

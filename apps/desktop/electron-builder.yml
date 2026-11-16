@@ -28,6 +28,13 @@ extraResources:
       - "!project.lock"
   - from: ../../THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
+  # Font library (OFL and Apache fonts) that projects copy fonts from.
+  - from: ../../packages/fonts
+    to: fonts
+    filter:
+      - catalog.json
+      - "files/**"
+      - "licenses/**"
 
 # FFmpeg is NOT bundled (licensing, see docs/specs/ENCODING_AND_LICENSING.md).
 # PNG export always works. Video export uses LAYERSTAGE_FFMPEG or ffmpeg on PATH.

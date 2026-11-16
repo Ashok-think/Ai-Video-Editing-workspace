@@ -123,7 +123,8 @@ export const Timing = z.strictObject({
 });
 
 export const Easing = z.enum(["linear", "ease-in", "ease-out", "ease-in-out", "hold"]);
-export const AnimatedProperty = z.enum(["opacity", "x", "y", "rotation", "scale"]);
+/** "reveal" (text only) is the share of characters shown, 0 to 1: a typewriter effect. */
+export const AnimatedProperty = z.enum(["opacity", "x", "y", "rotation", "scale", "reveal"]);
 
 export const Keyframe = z.strictObject({
   /** Ticks relative to the node's start, so moving a node moves its animation. */

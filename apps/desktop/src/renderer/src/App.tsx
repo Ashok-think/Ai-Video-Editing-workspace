@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { findComposition, findNode, isVisualNode, secondsToTicks, ticksPerFrame, type Project } from "@layerstage/core";
 import { deleteNode, deleteNodes, duplicateNode, duplicateNodes, pasteNode, splitNode, trimToPlayhead } from "@layerstage/edits";
@@ -178,6 +178,30 @@ function handleEditorKey(e: KeyboardEvent): boolean {
 
 const CLIP_TEXT = (name: string) => `LayerStage layer: ${name}`;
 
+const PANEL_MIN = { left: 190, inspector: 220, agent: 250 };
+/** Width the preview keeps before the side panels start to shrink. */
+const CENTER_MIN = 360;
+
+/**
+ * Side panel widths that fit the window. On small screens (for example a
+ * 1024 px laptop) the panels shrink together down to a minimum, instead of
+ * pushing the chat past the edge of the window.
+ */
+export function fitPanels(viewport: number, want: { rail: number; left: number; inspector: number; agent: number }) {
+  const shown = (["left", "inspector", "agent"] as const).filter((k) => want[k] > 0);
+  const room = viewport - want.rail - shown.length * 5 - CENTER_MIN;
+  const total = shown.reduce((n, k) => n + want[k], 0);
+  const out = { left: want.left, inspector: want.inspector, agent: want.agent };
+  if (total <= room || total === 0) return out;
+  const mins = shown.reduce((n, k) => n + Math.min(PANEL_MIN[k], want[k]), 0);
+  const k = Math.max(0, (room - mins) / Math.max(1, total - mins));
+  for (const key of shown) {
+    const min = Math.min(PANEL_MIN[key], want[key]);
+    out[key] = Math.round(min + (want[key] - min) * Math.min(1, k));
+  }
+  return out;
+}
+
 export function App() {
   const project = useEditor((s) => s.project);
   const backend = useEditor((s) => s.backend);
@@ -188,6 +212,12 @@ export function App() {
   const setLayout = useEditor((s) => s.setLayout);
   const comp = useComposition();
   const thumbTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   // Load fonts and images whenever the asset set changes, then repaint.
   useEffect(() => {
@@ -323,15 +353,21 @@ export function App() {
 
   // Stills: Canva-style side rail. Videos: CapCut-style tab strip inside the library, no rail.
   const video = comp?.kind === "video";
+  const sides = fitPanels(viewportWidth, {
+    rail: video ? 0 : 52,
+    left: layout.showLeft ? layout.left : 0,
+    inspector: layout.showInspector ? layout.inspector : 0,
+    agent: layout.showAgent ? layout.agent : 0,
+  });
   const columns = [
     video ? null : "52px",
-    layout.showLeft ? `${layout.left}px` : null,
+    layout.showLeft ? `${sides.left}px` : null,
     layout.showLeft ? "5px" : null,
-    "minmax(380px, 1fr)",
+    "minmax(0, 1fr)",
     layout.showInspector ? "5px" : null,
-    layout.showInspector ? `${layout.inspector}px` : null,
+    layout.showInspector ? `${sides.inspector}px` : null,
     layout.showAgent ? "5px" : null,
-    layout.showAgent ? `${layout.agent}px` : null,
+    layout.showAgent ? `${sides.agent}px` : null,
   ].filter(Boolean);
 
   return (

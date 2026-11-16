@@ -2,7 +2,9 @@ import { useMemo, useRef, useState } from "react";
 import { Captions, Clapperboard, Film, Image as ImageIcon, Music, Palette, Plus, Search, Shapes, Sparkles, Square, Type, Upload, Minus, RectangleHorizontal, Trash2, Copy, Wand2 } from "lucide-react";
 import { CaptionsPanel, EffectsPanel, TemplatesPanel } from "./CreatorPanels.tsx";
 import { TICKS_PER_SECOND, usageOf, type AssetKind, type Composition, type Project } from "@layerstage/core";
-import { addAudio, addComposition, addImage, addShape, addText, addVideo, FORMAT_PRESETS, type ShapePreset, type TextPreset } from "@layerstage/edits";
+import { addAudio, addComposition, addImage, addShape, addText, addVideo, FORMAT_PRESETS, textStyleOps, type ShapePreset, type TextPreset } from "@layerstage/edits";
+import { findComposition, type FontRef, type TextNode } from "@layerstage/core";
+import { FontList } from "./FontPicker.tsx";
 import { WEB_IMPORT_ACCEPT } from "../backend.ts";
 import { useComposition, useEditor, type LeftTab } from "../store.ts";
 import { CommitTextArea, ColorInput } from "../ui.tsx";
@@ -262,6 +264,8 @@ const TEXT_PRESETS: { id: TextPreset; label: string; sample: string; size: numbe
 
 function TextPanel() {
   const add = useAdd();
+  // Re-render when the selection changes, for the note above the font list.
+  useEditor((s) => s.selectedNodeIds);
   return (
     <div className="panel" data-testid="text-panel">
       <PanelHead title="Text" />
@@ -273,9 +277,37 @@ function TextPanel() {
           </button>
         ))}
       </div>
-      <p className="panel-foot">New text uses your brand fonts and colours. Link it to shared copy in the inspector to reuse it across compositions.</p>
+      <h3 className="group-title">Fonts</h3>
+      <p className="panel-note" data-testid="font-library-note">{selectedTexts().length ? `Pick a font for the ${selectedTexts().length} selected text layer${selectedTexts().length === 1 ? "" : "s"}.` : "Pick a font to add a heading in it. Select text first to change its font."}</p>
+      <FontList testId="font-library" onPick={(font) => pickFont(font)} />
+      <p className="panel-foot">New text uses your brand fonts and colours. Every library font is free to use (Open Font License or Apache) and is copied into the project, so it renders the same everywhere.</p>
     </div>
   );
+}
+
+/** Text layers in the current selection. */
+function selectedTexts(): TextNode[] {
+  const s = useEditor.getState();
+  const comp = s.project ? findComposition(s.project, s.compositionId) : undefined;
+  return (comp?.nodes ?? []).filter((n): n is TextNode => n.type === "text" && !n.locked && s.selectedNodeIds.includes(n.node_id));
+}
+
+/** Applies a font to the selected text, or adds a heading in that font. */
+async function pickFont(font: FontRef) {
+  const s = useEditor.getState();
+  const project = s.project;
+  const comp = project ? findComposition(project, s.compositionId) : undefined;
+  if (!project || !comp) return;
+  const texts = selectedTexts();
+  if (texts.length) return void (await s.edit(`Font (${texts.length} layer${texts.length === 1 ? "" : "s"})`, textStyleOps(project, texts, { font })));
+  try {
+    const { ops, id } = addText(project, comp, "heading", s.tick);
+    const op = ops[0];
+    if (op?.op === "add_node" && op.node.type === "text") op.node.style.font = font;
+    if (await s.edit("Add heading", ops)) s.select(id);
+  } catch (error) {
+    s.setNotice({ kind: "error", text: (error as Error).message });
+  }
 }
 
 const SHAPES: { id: ShapePreset; label: string; icon: React.ReactNode }[] = [

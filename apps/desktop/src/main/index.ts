@@ -229,6 +229,10 @@ function registerIpc() {
     return connectExternal(appName, agents.followLaunch());
   });
   // Changing servers starts fresh conversations, so agents see the new list.
+  handle(IPC.addLibraryFont, async (fontId: string) => {
+    if (typeof fontId !== "string" || fontId.length > 100) throw new Error("Invalid font");
+    return service.addLibraryFont(fontId);
+  });
   handle(IPC.listMcpServers, () => mcpServers.list());
   handle(IPC.saveMcpServer, async (input: McpServerInput) => {
     const saved = await mcpServers.save(input);
@@ -262,8 +266,9 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1480,
     height: 920,
-    minWidth: 1100,
-    minHeight: 680,
+    // Small laptops (1024 px screens) must fit: the side panels shrink to the window.
+    minWidth: 900,
+    minHeight: 560,
     backgroundColor: "#16171b",
     title: "LayerStage",
     show: false,

@@ -34,6 +34,8 @@ import {
   type UpdateState,
 } from "../../shared/api.ts";
 import { runDemoTurn } from "./demo-agent.ts";
+import { libraryFontUrl } from "./font-library.ts";
+import { findLibraryFont, libraryAssetId, licenseName } from "@layerstage/fonts";
 
 export interface Backend {
   kind: "desktop" | "web";
@@ -45,6 +47,8 @@ export interface Backend {
   exportComposition(request: ExportRequest, renderPng?: () => Promise<Blob>): Promise<ExportOutcome>;
   revealInFolder?(file: string): Promise<void>;
   importAssets(files?: File[]): Promise<ImportOutcome>;
+  /** Adds a font from the bundled library to the open project, once. */
+  addLibraryFont(fontId: string): Promise<{ asset_id: string; project: Project }>;
   listAgents(): Promise<AgentInfo[]>;
   agentPrompt(request: TurnRequest | (Omit<TurnRequest, "agent"> & { agent: "demo" })): Promise<{ ok: true } | { ok: false; error: string }>;
   agentCancel(agent: AgentId | "demo"): Promise<void>;
@@ -102,6 +106,7 @@ export function desktopBackend(): Backend | undefined {
     exportComposition: (request) => bridge.exportComposition(request),
     revealInFolder: (file) => bridge.revealInFolder(file),
     importAssets: () => bridge.importAssets(),
+    addLibraryFont: (fontId) => bridge.addLibraryFont(fontId),
     listAgents: () => bridge.listAgents(),
     agentPrompt: (request) => (request.agent === "demo" ? Promise.resolve({ ok: false as const, error: "The demo assistant runs only in the browser preview" }) : bridge.agentPrompt(request as TurnRequest)),
     agentCancel: (agent) => (agent === "demo" ? Promise.resolve() : bridge.agentCancel(agent)),
@@ -440,6 +445,22 @@ export function webBackend(): Backend {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       return { ok: true, output: a.download, frames: 1, seconds: 0 };
+    },
+    async addLibraryFont(fontId) {
+      if (!project) throw new Error("No project loaded");
+      const font = findLibraryFont(fontId);
+      if (!font) throw new Error(`"${fontId}" is not in the font library`);
+      const asset_id = libraryAssetId(font);
+      if (project.assets[asset_id]) return { asset_id, project };
+      const url = libraryFontUrl(font);
+      if (!url) throw new Error("This font is not bundled with the editor");
+      const buffer = await (await fetch(url)).arrayBuffer();
+      const hash = await sha256(buffer);
+      blobs.set(hash, url);
+      const asset: Asset = { kind: "font", path: `assets/${asset_id}-${hash.slice(0, 12)}.ttf`, sha256: hash, bytes: buffer.byteLength, mime: "font/ttf", family: font.name, license: { name: licenseName(font), source_url: font.source } };
+      const r = commit({ base_revision: project.revision, ops: [{ op: "add_asset", asset_id, asset }], message: `Add font ${font.name}`, actor: "desktop-editor" }, "desktop-editor");
+      if (!r.ok) throw new Error(r.issues[0]?.message ?? r.reason);
+      return { asset_id, project: r.project };
     },
     async importAssets(files = []) {
       const imported: string[] = [];

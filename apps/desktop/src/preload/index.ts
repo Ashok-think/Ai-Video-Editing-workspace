@@ -17,6 +17,7 @@ const bridge: WorkspaceBridge = {
   exportComposition: (request: ExportRequest) => ipcRenderer.invoke(IPC.export, request),
   revealInFolder: (file: string) => ipcRenderer.invoke(IPC.reveal, file),
   importAssets: () => ipcRenderer.invoke(IPC.importAssets),
+  addLibraryFont: (fontId: string) => ipcRenderer.invoke(IPC.addLibraryFont, fontId),
   listAgents: () => ipcRenderer.invoke(IPC.listAgents),
   agentPrompt: (request: TurnRequest) => ipcRenderer.invoke(IPC.agentPrompt, request),
   agentCancel: (agent: AgentId) => ipcRenderer.invoke(IPC.agentCancel, agent),

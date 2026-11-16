@@ -182,6 +182,8 @@ export interface WorkspaceBridge {
   reload(): Promise<Project>;
   exportComposition(request: ExportRequest): Promise<ExportOutcome>;
   revealInFolder(file: string): Promise<void>;
+  /** Adds a font from the bundled library to the open project (once). */
+  addLibraryFont(fontId: string): Promise<{ asset_id: string; project: Project }>;
   /** Shows a file picker for images and fonts and copies the chosen files into the project. */
   importAssets(): Promise<ImportOutcome>;
   listAgents(): Promise<AgentInfo[]>;
@@ -346,6 +348,7 @@ export const IPC = {
   renameProject: "layerstage:rename-project",
   duplicateProject: "layerstage:duplicate-project",
   deleteProject: "layerstage:delete-project",
+  addLibraryFont: "layerstage:add-library-font",
   listMcpServers: "layerstage:list-mcp-servers",
   saveMcpServer: "layerstage:save-mcp-server",
   removeMcpServer: "layerstage:remove-mcp-server",

@@ -988,7 +988,8 @@ textarea {
 .notice {
   position: absolute;
   z-index: 20;
-  bottom: 52px;
+  top: 44px;
+  font-size: 12px;
   left: 50%;
   translate: -50% 0;
   max-width: min(720px, 90%);
@@ -3486,4 +3487,244 @@ code {
 }
 .select-outline.also {
   stroke-dasharray: 6 4;
+}
+
+/* Font picker and library */
+.font-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--text);
+  text-align: left;
+}
+.font-picker:hover {
+  border-color: var(--accent);
+}
+.font-picker-name {
+  font-size: 15px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.font-picker-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.font-picker.on {
+  border-color: var(--accent);
+}
+.font-menu {
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  min-width: 0;
+}
+.font-menu .font-rows {
+  max-height: 300px;
+}
+.font-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.font-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.font-rows {
+  display: flex;
+  flex-direction: column;
+  max-height: 340px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.panel .font-rows {
+  max-height: none;
+}
+.font-rows.loading .font-sample {
+  opacity: 0.6;
+}
+.font-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  min-width: 0;
+}
+.font-row:hover:not(:disabled) {
+  background: var(--hover);
+}
+.font-row.on {
+  background: var(--accent-bg);
+}
+.font-sample {
+  font-size: 19px;
+  line-height: 1.2;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.font-hint {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+.font-list .search {
+  margin: 0;
+}
+.panel .font-list {
+  padding: 0 12px 12px;
+}
+
+/* Narrow windows and long chat text: nothing may push past its panel. */
+.workspace > * {
+  min-width: 0;
+}
+.center {
+  container-type: inline-size;
+}
+.transport {
+  gap: 6px;
+  min-width: 0;
+}
+.tc {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.transport-right {
+  min-width: 0;
+  overflow: hidden;
+}
+.frame-info {
+  white-space: nowrap;
+}
+@container (max-width: 560px) {
+  .frame-info,
+  .tc .muted {
+    display: none;
+  }
+}
+@container (max-width: 430px) {
+  .text-tool span,
+  #fullscreen-label {
+    display: none;
+  }
+}
+.agent-panel,
+.chat-scroll,
+.turn,
+.agent-reply,
+.composer {
+  min-width: 0;
+}
+.chat-scroll {
+  overflow-x: hidden;
+}
+.bubble {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+}
+.bubble.agent p {
+  margin: 0 0 6px;
+}
+.bubble.agent ul,
+.bubble.agent ol {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+.bubble.agent code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, monospace;
+  font-size: 0.92em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--raised);
+}
+.bubble.agent pre {
+  margin: 0 0 6px;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--bg-2);
+  overflow-x: auto;
+  white-space: pre;
+  font-size: 11px;
+}
+.bubble.agent blockquote {
+  margin: 0 0 6px;
+  padding: 4px 10px;
+  border-left: 3px solid var(--line-2);
+  color: var(--muted);
+}
+.bubble.agent h4 {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.bubble.error details {
+  margin-top: 6px;
+}
+.bubble.error pre {
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 10px;
+  opacity: 0.8;
+}
+.mention-row {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.mention {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.turn-changes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.turn-changes.none {
+  color: var(--warn);
+}
+.turn-changes button {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.turn-changes button:hover {
+  background: var(--accent-bg);
+}
+.composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
 }

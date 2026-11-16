@@ -26,6 +26,7 @@
     "@layerstage/core": "workspace:*",
     "@layerstage/edits": "workspace:*",
     "@layerstage/engine": "workspace:*",
+    "@layerstage/fonts": "workspace:*",
     "@layerstage/mcp-server": "workspace:*",
     "@layerstage/render": "workspace:*",
     "@modelcontextprotocol/client": "2.4.0",

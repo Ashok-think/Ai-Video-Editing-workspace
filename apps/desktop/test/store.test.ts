@@ -23,6 +23,9 @@ function fakeBackend() {
     assetUrl: () => undefined,
     exportComposition: async () => ({ ok: false, error: "n/a" }),
     importAssets: async () => ({ imported: [], errors: [] }),
+    addLibraryFont: async () => {
+      throw new Error("n/a");
+    },
     listAgents: async () => [],
     agentPrompt: async () => ({ ok: false, error: "n/a" }),
     agentCancel: async () => undefined,

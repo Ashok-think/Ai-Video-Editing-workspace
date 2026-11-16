@@ -99,6 +99,8 @@ interface EditorState {
   undo(): Promise<void>;
   redo(): Promise<void>;
   externalChange(project: Project): void;
+  /** Takes a newer project that the editor itself caused (for example adding a library font), without a notice. */
+  adopt(project: Project): void;
   setNotice(notice: Notice | undefined): void;
   setExporting(state: ExportState | undefined): void;
   bumpAssets(): void;
@@ -117,6 +119,12 @@ function clampTick(project: Project, compositionId: string, tick: number): numbe
 }
 
 const MAX_HISTORY = 200;
+
+/** While an agent in the chat is replying, its edits are reported in the chat, not as an "updated from outside" note. */
+let agentTurn = false;
+export function setAgentTurn(active: boolean) {
+  agentTurn = active;
+}
 
 export const useEditor = create<EditorState>((set, get) => {
   /** Applies ops at the current revision. On a revision conflict, reloads and reports it instead of overwriting. */
@@ -263,6 +271,12 @@ export const useEditor = create<EditorState>((set, get) => {
       if (!ok) set((s) => ({ redoStack: [...s.redoStack, entry] }));
     },
 
+    adopt(project) {
+      const current = get().project;
+      if (current && project.revision <= current.revision) return;
+      set({ project });
+    },
+
     externalChange(project) {
       const current = get().project;
       if (current && project.revision <= current.revision) return;
@@ -274,7 +288,7 @@ export const useEditor = create<EditorState>((set, get) => {
         project,
         ...(created ? { selectedNodeId: undefined, selectedNodeIds: [], tick: 0, playing: false } : {}),
         compositionId: created ? created.composition_id : stillHasComp ? s.compositionId : (project.compositions[0]?.composition_id ?? ""),
-        notice: { kind: "external", text: `Updated from outside the editor (revision ${project.revision}), for example by an agent through MCP.` },
+        ...(agentTurn ? {} : { notice: { kind: "external" as const, text: `Updated from outside the editor (revision ${project.revision}), for example by an agent through MCP.` } }),
       }));
     },
 

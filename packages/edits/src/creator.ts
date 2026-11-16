@@ -86,7 +86,7 @@ export function styleById(id: string | undefined): CreatorStyle | undefined {
 
 // ------------------------------------------------------------------ motion
 
-export type MotionPreset = "fade-in" | "fade-out" | "slide-up" | "pop" | "zoom-punch" | "slide-left" | "drop" | "spin-in" | "bounce" | "shake" | "none";
+export type MotionPreset = "fade-in" | "fade-out" | "slide-up" | "pop" | "zoom-punch" | "slide-left" | "drop" | "spin-in" | "bounce" | "shake" | "typewriter" | "pulse" | "float" | "none";
 
 export const MOTION_PRESETS: { id: MotionPreset; label: string }[] = [
   { id: "fade-in", label: "Fade in" },
@@ -99,6 +99,9 @@ export const MOTION_PRESETS: { id: MotionPreset; label: string }[] = [
   { id: "spin-in", label: "Spin in" },
   { id: "bounce", label: "Bounce" },
   { id: "shake", label: "Shake" },
+  { id: "typewriter", label: "Typewriter" },
+  { id: "pulse", label: "Pulse" },
+  { id: "float", label: "Float" },
   { id: "none", label: "None" },
 ];
 
@@ -149,6 +152,25 @@ function rawMotion(preset: MotionPreset, box: { x: number; y: number; width: num
       const keys = [0, 1, 2, 3, 4, 5, 6].map((i) => ({ at: f(i * 2), value: box.x + [0, -amp, amp, -amp, amp, -amp / 2, 0][i]!, easing: "linear" as const }));
       return [{ property: "x", keys: K(...keys) }];
     }
+    case "typewriter": {
+      // Letters appear one after another over about a second (at most 60% of the clip).
+      const typing = Math.max(tpf * 2, Math.min(Math.round((duration * 0.6) / tpf) * tpf, f(Math.round(1.2 * (fps.num / fps.den)))));
+      return [{ property: "reveal", keys: [{ at: 0, value: 0, easing: "linear" }, { at: typing, value: 1, easing: "linear" }] }];
+    }
+    case "pulse": {
+      // Gentle beat for buttons and stickers, for the whole clip (a beat every 0.8 s).
+      const beat = f(Math.max(4, Math.round(0.8 * (fps.num / fps.den))));
+      const keys: Keyframe[] = [];
+      for (let at = 0, i = 0; at <= duration && keys.length < 199; at += beat / 2, i++) keys.push({ at, value: i % 2 ? 1.06 : 1, easing: "ease-in-out" });
+      return [{ property: "scale", keys: K(...keys) }];
+    }
+    case "float": {
+      const amp = Math.max(4, Math.round(stage.height * 0.008));
+      const period = f(Math.max(8, Math.round(1.6 * (fps.num / fps.den))));
+      const keys: Keyframe[] = [];
+      for (let at = 0, i = 0; at <= duration && keys.length < 199; at += period / 2, i++) keys.push({ at, value: box.y + (i % 2 ? -amp : 0), easing: "ease-in-out" });
+      return [{ property: "y", keys: K(...keys) }];
+    }
     case "none":
       return [];
   }
@@ -158,7 +180,9 @@ function rawMotion(preset: MotionPreset, box: { x: number; y: number; width: num
 export function applyMotion(comp: Composition, node: Exclude<Project["compositions"][number]["nodes"][number], { type: "audio" }>, preset: MotionPreset): PatchOp[] {
   if (comp.kind !== "video") return [];
   const duration = node.timing?.duration ?? comp.duration;
-  const added = motionKeys(preset, node.transform, duration, comp.fps, comp.stage).filter((a) => a.keys.length >= 2);
+  // Only text can type itself out; other layers fade in instead.
+  const effective = preset === "typewriter" && node.type !== "text" ? "fade-in" : preset;
+  const added = motionKeys(effective, node.transform, duration, comp.fps, comp.stage).filter((a) => a.keys.length >= 2);
   const replaced = new Set(added.map((a) => a.property));
   // fade-out keeps an existing fade in, and the reverse.
   const others = (node.animations ?? []).filter((a) => preset !== "none" && !replaced.has(a.property));

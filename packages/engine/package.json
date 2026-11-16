@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@layerstage/core": "workspace:*",
+    "@layerstage/fonts": "workspace:*",
     "@layerstage/render": "workspace:*",
     "@napi-rs/canvas": "1.1.1"
   },

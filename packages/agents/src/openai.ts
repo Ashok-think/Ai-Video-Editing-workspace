@@ -102,6 +102,46 @@ interface ToolCall {
   function: { name: string; arguments: string };
 }
 
+/** Sent once when the model answered an edit request without using a tool. */
+const NUDGE = "You have not changed the project yet. Do it now: call the layerstage tools (for example project_summary, then text_style_set, motion_apply, storyboard_create or project_apply_patch). Do not only describe what you would do.";
+
+const EMPTY_ANSWER = "(The model sent back an empty answer and made no changes. Some gateways and models do not support tool calling. Try again, or choose another model in Settings → API keys.)";
+
+/** True when the person asked for a change and the model only talked about it (or said nothing). */
+export function needsNudge(request: string, reply: string | null): boolean {
+  const text = (reply ?? "").trim();
+  if (!text) return true;
+  const asksForChange = /\b(make|change|turn|set|add|remove|delete|create|animate|move|resize|put|apply|use|replace|color|colour|font|bigger|smaller|video|poster|caption|edit|fix)\b/i.test(request);
+  const onlyIntends = text.length < 600 && /\b(I'll|I will|I'm going to|Let me|First,? I|I am going to|I need to|I'd|I would)\b/i.test(text);
+  return asksForChange && onlyIntends;
+}
+
+/** Reads an OpenAI chat completion, also in the shapes some gateways use. */
+export function readCompletion(body: unknown): { content: string | null; tool_calls?: ToolCall[] } {
+  const b = (body ?? {}) as { choices?: { message?: Record<string, unknown> }[]; error?: { message?: string } | string };
+  if (b.error && !b.choices) throw new ProviderError(`The model request failed: ${typeof b.error === "string" ? b.error : (b.error.message ?? "unknown error")}`);
+  const message = b.choices?.[0]?.message;
+  if (!message) throw new ProviderError("The provider returned no answer");
+  const raw = message.content;
+  // Some gateways send content as a list of parts.
+  const content = typeof raw === "string" ? raw : Array.isArray(raw) ? raw.map((p) => (typeof p === "string" ? p : typeof (p as { text?: unknown }).text === "string" ? (p as { text: string }).text : "")).join("") : null;
+  let calls = Array.isArray(message.tool_calls) ? (message.tool_calls as ToolCall[]).filter((c) => c?.function?.name) : [];
+  // The older single function_call field.
+  const legacy = message.function_call as { name?: string; arguments?: string } | undefined;
+  if (!calls.length && legacy?.name) calls = [{ id: `call_${Date.now()}`, type: "function", function: { name: legacy.name, arguments: legacy.arguments ?? "{}" } }];
+  calls = calls.map((c, i) => ({ ...c, id: c.id || `call_${Date.now()}_${i}`, type: "function", function: { name: c.function.name, arguments: typeof c.function.arguments === "string" ? c.function.arguments : JSON.stringify(c.function.arguments ?? {}) } }));
+  return { content: content || null, ...(calls.length ? { tool_calls: calls } : {}) };
+}
+
+/** Plain words for a connection that failed or closed mid-answer. */
+function connectionError(error: unknown, host: string): string {
+  const m = error instanceof Error ? `${error.message} ${(error as { cause?: { message?: string; code?: string } }).cause?.code ?? ""}` : String(error);
+  if (/terminated|other side closed|ECONNRESET|socket|UND_ERR|premature|aborted/i.test(m)) return `${host} closed the connection before the answer was finished (tried twice). Gateways often stop long answers after a time limit. Try again with a shorter request, or use another model.`;
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo|ECONNREFUSED|fetch failed/i.test(m)) return `Could not reach ${host}. Check your internet connection and the base URL.`;
+  if (/Unexpected token|JSON/i.test(m)) return `${host} sent an answer that is not valid JSON. Check that the base URL is an OpenAI-compatible API.`;
+  return `The request to ${host} failed: ${m.trim()}`;
+}
+
 type ChatMessage =
   | { role: "system" | "user"; content: string | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] }
   | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
@@ -191,20 +231,43 @@ export class ApiAgent {
     this.emit({ type: "status", status: "idle" });
   }
 
-  private async complete(signal: AbortSignal): Promise<{ content: string | null; tool_calls?: ToolCall[] }> {
+  private async request(signal: AbortSignal): Promise<Response> {
     const { endpoint, model } = this.options;
     const fetchImpl = this.options.fetchImpl ?? fetch;
-    const res = await fetchImpl(`${normalizeBaseUrl(endpoint.base_url)}/chat/completions`, {
+    return fetchImpl(`${normalizeBaseUrl(endpoint.base_url)}/chat/completions`, {
       method: "POST",
       headers: headers(endpoint),
       body: JSON.stringify({ model, messages: this.messages, tools: this.tools, tool_choice: "auto" }),
       signal,
     });
-    if (!res.ok) throw await responseError(res, "The model request");
-    const body = (await res.json()) as { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] } }[] };
-    const message = body.choices?.[0]?.message;
-    if (!message) throw new ProviderError("The provider returned no answer");
-    return { content: message.content ?? null, ...(message.tool_calls?.length ? { tool_calls: message.tool_calls } : {}) };
+  }
+
+  /** Asks the model once more after a dropped connection or a busy gateway (502, 503, 504, 529). */
+  private async complete(signal: AbortSignal): Promise<{ content: string | null; tool_calls?: ToolCall[] }> {
+    const host = new URL(normalizeBaseUrl(this.options.endpoint.base_url)).host;
+    for (let attempt = 0; ; attempt++) {
+      let res: Response;
+      try {
+        res = await this.request(signal);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        if (attempt === 0) continue;
+        throw new ProviderError(connectionError(error, host));
+      }
+      if ([502, 503, 504, 529].includes(res.status) && attempt === 0) {
+        await res.body?.cancel().catch(() => undefined);
+        continue;
+      }
+      if (!res.ok) throw await responseError(res, "The model request");
+      let body: unknown;
+      try {
+        body = await res.json();
+      } catch (error) {
+        if (attempt === 0 && !signal.aborted) continue;
+        throw new ProviderError(connectionError(error, host));
+      }
+      return readCompletion(body);
+    }
   }
 
   /** One turn: the model calls tools until it answers in text. Resolves with the stop reason. */
@@ -219,12 +282,24 @@ export class ApiAgent {
       this.emit({ type: "status", status: "working" });
       this.messages.push({ role: "user", content: text });
       const maxSteps = this.options.maxSteps ?? 30;
+      let calls = 0;
+      let nudged = false;
       for (let step = 0; ; step++) {
         if (abort.signal.aborted) return this.finish("cancelled", started);
         const reply = await this.complete(abort.signal);
         this.messages.push({ role: "assistant", content: reply.content, ...(reply.tool_calls ? { tool_calls: reply.tool_calls } : {}) });
         if (reply.content) this.emit({ type: "message", text: reply.content });
-        if (!reply.tool_calls) return this.finish("end_turn", started);
+        if (!reply.tool_calls) {
+          // Many models say what they will do and stop. Ask once to really do it with the tools.
+          if (calls === 0 && !nudged && needsNudge(text, reply.content)) {
+            nudged = true;
+            this.messages.push({ role: "user", content: NUDGE });
+            continue;
+          }
+          if (!reply.content?.trim()) this.emit({ type: "message", text: calls ? "Done." : EMPTY_ANSWER });
+          return this.finish("end_turn", started);
+        }
+        calls += reply.tool_calls.length;
         if (step >= maxSteps) {
           this.emit({ type: "message", text: `\n\n(Stopped after ${maxSteps} tool calls in one turn.)` });
           return this.finish("max_turn_requests", started);

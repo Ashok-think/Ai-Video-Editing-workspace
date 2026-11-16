@@ -565,7 +565,7 @@ function Transport({ comp }: { comp: Composition }) {
         <IconButton icon={<SkipForward size={15} />} label="Go to end" shortcut="End" onClick={() => setTick(comp.duration - 1)} />
       </div>
       <div className="transport-right">
-        <span className="muted small">
+        <span className="muted small frame-info">
           frame {Math.floor(tick / tpf)} · {Math.round(comp.fps.num / comp.fps.den)} fps
         </span>
         <IconButton icon={<Repeat size={15} />} label="Loop playback" active={loop} onClick={() => setLoop(!loop)} />

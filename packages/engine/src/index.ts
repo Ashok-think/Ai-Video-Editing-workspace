@@ -5,3 +5,4 @@ export * from "./ffmpeg.ts";
 export * from "./media.ts";
 export * from "./import.ts";
 export * from "./export.ts";
+export * from "./fonts.ts";

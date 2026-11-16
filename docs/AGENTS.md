@@ -103,6 +103,14 @@ Ask for a video, for example: *"Make a 9 second teaser for our beta launch: thre
 
 Agents can also place video and audio that is in the project with `media_add`, for example *"put the whoosh under the call to action at 4.4 seconds"*.
 
+## References: "make it like this"
+
+Press the paperclip in the chat to attach an image or video, for example a CapCut or TikTok video you like. LayerStage imports it and points the agent at it. The agent calls `media_frames` to see it and rebuilds it as editable layers: layout, colours, fonts from the library and motion. It does not copy the file into your video. Only use references you are allowed to use; LayerStage does not take apart CapCut or other apps.
+
+## What a reply changed
+
+Under every reply the chat shows what changed (layers, shared copy, brand, new compositions) with the revision numbers. Click a layer to select it. If a reply changed nothing, the chat says so. When an API model only says what it will do, LayerStage asks it once to really do it.
+
 ## Voice-overs and AI video clips (bring your own)
 
 LayerStage does not build in ElevenLabs, Higgsfield, Kling or Veo. You connect their MCP servers with your own account, and the agent uses them:

@@ -1,0 +1,714 @@
+[
+  {
+    "id": "montserrat-extrabold",
+    "family": "Montserrat",
+    "name": "Montserrat ExtraBold",
+    "weight": 800,
+    "category": "bold",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/montserrat-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/montserrat.txt",
+    "source": "https://fonts.google.com/specimen/Montserrat",
+    "bytes": 183604
+  },
+  {
+    "id": "poppins-bold",
+    "family": "Poppins",
+    "name": "Poppins Bold",
+    "weight": 700,
+    "category": "bold",
+    "scripts": [
+      "latin",
+      "devanagari"
+    ],
+    "file": "files/poppins-bold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/poppins.txt",
+    "source": "https://fonts.google.com/specimen/Poppins",
+    "bytes": 150292
+  },
+  {
+    "id": "poppins-black",
+    "family": "Poppins",
+    "name": "Poppins Black",
+    "weight": 900,
+    "category": "bold",
+    "scripts": [
+      "latin",
+      "devanagari"
+    ],
+    "file": "files/poppins-black.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/poppins.txt",
+    "source": "https://fonts.google.com/specimen/Poppins",
+    "bytes": 147708
+  },
+  {
+    "id": "bebas-neue",
+    "family": "Bebas Neue",
+    "name": "Bebas Neue",
+    "weight": 400,
+    "category": "bold",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/bebas-neue.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/bebas-neue.txt",
+    "source": "https://fonts.google.com/specimen/Bebas+Neue",
+    "bytes": 56136
+  },
+  {
+    "id": "oswald-bold",
+    "family": "Oswald",
+    "name": "Oswald Bold",
+    "weight": 700,
+    "category": "bold",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/oswald-bold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/oswald.txt",
+    "source": "https://fonts.google.com/specimen/Oswald",
+    "bytes": 86416
+  },
+  {
+    "id": "league-spartan-extrabold",
+    "family": "League Spartan",
+    "name": "League Spartan ExtraBold",
+    "weight": 800,
+    "category": "bold",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/league-spartan-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/league-spartan.txt",
+    "source": "https://fonts.google.com/specimen/League+Spartan",
+    "bytes": 53252
+  },
+  {
+    "id": "kanit-extrabold",
+    "family": "Kanit",
+    "name": "Kanit ExtraBold",
+    "weight": 800,
+    "category": "bold",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/kanit-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/kanit.txt",
+    "source": "https://fonts.google.com/specimen/Kanit",
+    "bytes": 173436
+  },
+  {
+    "id": "barlow-condensed-extrabold",
+    "family": "Barlow Condensed",
+    "name": "Barlow Condensed ExtraBold",
+    "weight": 800,
+    "category": "bold",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/barlow-condensed-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/barlow-condensed.txt",
+    "source": "https://fonts.google.com/specimen/Barlow+Condensed",
+    "bytes": 87556
+  },
+  {
+    "id": "rubik-extrabold",
+    "family": "Rubik",
+    "name": "Rubik ExtraBold",
+    "weight": 800,
+    "category": "bold",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/rubik-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/rubik.txt",
+    "source": "https://fonts.google.com/specimen/Rubik",
+    "bytes": 175524
+  },
+  {
+    "id": "teko-semibold",
+    "family": "Teko",
+    "name": "Teko SemiBold",
+    "weight": 600,
+    "category": "bold",
+    "scripts": [
+      "latin",
+      "devanagari"
+    ],
+    "file": "files/teko-semibold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/teko.txt",
+    "source": "https://fonts.google.com/specimen/Teko",
+    "bytes": 153976
+  },
+  {
+    "id": "russo-one",
+    "family": "Russo One",
+    "name": "Russo One",
+    "weight": 400,
+    "category": "bold",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/russo-one.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/russo-one.txt",
+    "source": "https://fonts.google.com/specimen/Russo+One",
+    "bytes": 36816
+  },
+  {
+    "id": "archivo-black",
+    "family": "Archivo Black",
+    "name": "Archivo Black",
+    "weight": 400,
+    "category": "bold",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/archivo-black.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/archivo-black.txt",
+    "source": "https://fonts.google.com/specimen/Archivo+Black",
+    "bytes": 87996
+  },
+  {
+    "id": "bangers",
+    "family": "Bangers",
+    "name": "Bangers",
+    "weight": 400,
+    "category": "fun",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/bangers.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/bangers.txt",
+    "source": "https://fonts.google.com/specimen/Bangers",
+    "bytes": 91216
+  },
+  {
+    "id": "luckiest-guy",
+    "family": "Luckiest Guy",
+    "name": "Luckiest Guy",
+    "weight": 400,
+    "category": "fun",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/luckiest-guy.ttf",
+    "license": "Apache-2.0",
+    "license_file": "licenses/luckiest-guy.txt",
+    "source": "https://fonts.google.com/specimen/Luckiest+Guy",
+    "bytes": 57792
+  },
+  {
+    "id": "titan-one",
+    "family": "Titan One",
+    "name": "Titan One",
+    "weight": 400,
+    "category": "fun",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/titan-one.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/titan-one.txt",
+    "source": "https://fonts.google.com/specimen/Titan+One",
+    "bytes": 52188
+  },
+  {
+    "id": "lilita-one",
+    "family": "Lilita One",
+    "name": "Lilita One",
+    "weight": 400,
+    "category": "fun",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/lilita-one.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/lilita-one.txt",
+    "source": "https://fonts.google.com/specimen/Lilita+One",
+    "bytes": 26332
+  },
+  {
+    "id": "fredoka-bold",
+    "family": "Fredoka",
+    "name": "Fredoka Bold",
+    "weight": 700,
+    "category": "fun",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/fredoka-bold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/fredoka.txt",
+    "source": "https://fonts.google.com/specimen/Fredoka",
+    "bytes": 48588
+  },
+  {
+    "id": "bungee",
+    "family": "Bungee",
+    "name": "Bungee",
+    "weight": 400,
+    "category": "fun",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/bungee.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/bungee.txt",
+    "source": "https://fonts.google.com/specimen/Bungee",
+    "bytes": 110456
+  },
+  {
+    "id": "chewy",
+    "family": "Chewy",
+    "name": "Chewy",
+    "weight": 400,
+    "category": "fun",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/chewy.ttf",
+    "license": "Apache-2.0",
+    "license_file": "licenses/chewy.txt",
+    "source": "https://fonts.google.com/specimen/Chewy",
+    "bytes": 39756
+  },
+  {
+    "id": "dm-sans-bold",
+    "family": "DM Sans",
+    "name": "DM Sans Bold",
+    "weight": 700,
+    "category": "clean",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/dm-sans-bold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/dm-sans.txt",
+    "source": "https://fonts.google.com/specimen/DM+Sans",
+    "bytes": 48200
+  },
+  {
+    "id": "nunito-extrabold",
+    "family": "Nunito",
+    "name": "Nunito ExtraBold",
+    "weight": 800,
+    "category": "clean",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/nunito-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/nunito.txt",
+    "source": "https://fonts.google.com/specimen/Nunito",
+    "bytes": 125416
+  },
+  {
+    "id": "outfit-semibold",
+    "family": "Outfit",
+    "name": "Outfit SemiBold",
+    "weight": 600,
+    "category": "clean",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/outfit-semibold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/outfit.txt",
+    "source": "https://fonts.google.com/specimen/Outfit",
+    "bytes": 48456
+  },
+  {
+    "id": "manrope-extrabold",
+    "family": "Manrope",
+    "name": "Manrope ExtraBold",
+    "weight": 800,
+    "category": "clean",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/manrope-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/manrope.txt",
+    "source": "https://fonts.google.com/specimen/Manrope",
+    "bytes": 96816
+  },
+  {
+    "id": "space-grotesk-bold",
+    "family": "Space Grotesk",
+    "name": "Space Grotesk Bold",
+    "weight": 700,
+    "category": "clean",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/space-grotesk-bold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/space-grotesk.txt",
+    "source": "https://fonts.google.com/specimen/Space+Grotesk",
+    "bytes": 69308
+  },
+  {
+    "id": "roboto-medium",
+    "family": "Roboto",
+    "name": "Roboto Medium",
+    "weight": 500,
+    "category": "clean",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/roboto-medium.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/roboto.txt",
+    "source": "https://fonts.google.com/specimen/Roboto",
+    "bytes": 123904
+  },
+  {
+    "id": "work-sans-semibold",
+    "family": "Work Sans",
+    "name": "Work Sans SemiBold",
+    "weight": 600,
+    "category": "clean",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/work-sans-semibold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/work-sans.txt",
+    "source": "https://fonts.google.com/specimen/Work+Sans",
+    "bytes": 115376
+  },
+  {
+    "id": "playfair-display-extrabold",
+    "family": "Playfair Display",
+    "name": "Playfair Display ExtraBold",
+    "weight": 800,
+    "category": "elegant",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/playfair-display-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/playfair-display.txt",
+    "source": "https://fonts.google.com/specimen/Playfair+Display",
+    "bytes": 123608
+  },
+  {
+    "id": "dm-serif-display",
+    "family": "DM Serif Display",
+    "name": "DM Serif Display",
+    "weight": 400,
+    "category": "elegant",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/dm-serif-display.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/dm-serif-display.txt",
+    "source": "https://fonts.google.com/specimen/DM+Serif+Display",
+    "bytes": 70348
+  },
+  {
+    "id": "abril-fatface",
+    "family": "Abril Fatface",
+    "name": "Abril Fatface",
+    "weight": 400,
+    "category": "elegant",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/abril-fatface.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/abril-fatface.txt",
+    "source": "https://fonts.google.com/specimen/Abril+Fatface",
+    "bytes": 56308
+  },
+  {
+    "id": "cinzel-bold",
+    "family": "Cinzel",
+    "name": "Cinzel Bold",
+    "weight": 700,
+    "category": "elegant",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/cinzel-bold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/cinzel.txt",
+    "source": "https://fonts.google.com/specimen/Cinzel",
+    "bytes": 46124
+  },
+  {
+    "id": "lora-bold",
+    "family": "Lora",
+    "name": "Lora Bold",
+    "weight": 700,
+    "category": "elegant",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/lora-bold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/lora.txt",
+    "source": "https://fonts.google.com/specimen/Lora",
+    "bytes": 132124
+  },
+  {
+    "id": "pacifico",
+    "family": "Pacifico",
+    "name": "Pacifico",
+    "weight": 400,
+    "category": "handwritten",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/pacifico.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/pacifico.txt",
+    "source": "https://fonts.google.com/specimen/Pacifico",
+    "bytes": 251232
+  },
+  {
+    "id": "lobster",
+    "family": "Lobster",
+    "name": "Lobster",
+    "weight": 400,
+    "category": "handwritten",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/lobster.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/lobster.txt",
+    "source": "https://fonts.google.com/specimen/Lobster",
+    "bytes": 392208
+  },
+  {
+    "id": "permanent-marker",
+    "family": "Permanent Marker",
+    "name": "Permanent Marker",
+    "weight": 400,
+    "category": "handwritten",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/permanent-marker.ttf",
+    "license": "Apache-2.0",
+    "license_file": "licenses/permanent-marker.txt",
+    "source": "https://fonts.google.com/specimen/Permanent+Marker",
+    "bytes": 73276
+  },
+  {
+    "id": "caveat-bold",
+    "family": "Caveat",
+    "name": "Caveat Bold",
+    "weight": 700,
+    "category": "handwritten",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/caveat-bold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/caveat.txt",
+    "source": "https://fonts.google.com/specimen/Caveat",
+    "bytes": 251256
+  },
+  {
+    "id": "dancing-script-bold",
+    "family": "Dancing Script",
+    "name": "Dancing Script Bold",
+    "weight": 700,
+    "category": "handwritten",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/dancing-script-bold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/dancing-script.txt",
+    "source": "https://fonts.google.com/specimen/Dancing+Script",
+    "bytes": 76596
+  },
+  {
+    "id": "satisfy",
+    "family": "Satisfy",
+    "name": "Satisfy",
+    "weight": 400,
+    "category": "handwritten",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/satisfy.ttf",
+    "license": "Apache-2.0",
+    "license_file": "licenses/satisfy.txt",
+    "source": "https://fonts.google.com/specimen/Satisfy",
+    "bytes": 46652
+  },
+  {
+    "id": "press-start-2p",
+    "family": "Press Start 2P",
+    "name": "Press Start 2P",
+    "weight": 400,
+    "category": "retro",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/press-start-2p.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/press-start-2p.txt",
+    "source": "https://fonts.google.com/specimen/Press+Start+2P",
+    "bytes": 115280
+  },
+  {
+    "id": "monoton",
+    "family": "Monoton",
+    "name": "Monoton",
+    "weight": 400,
+    "category": "retro",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/monoton.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/monoton.txt",
+    "source": "https://fonts.google.com/specimen/Monoton",
+    "bytes": 49768
+  },
+  {
+    "id": "righteous",
+    "family": "Righteous",
+    "name": "Righteous",
+    "weight": 400,
+    "category": "retro",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/righteous.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/righteous.txt",
+    "source": "https://fonts.google.com/specimen/Righteous",
+    "bytes": 40364
+  },
+  {
+    "id": "orbitron-extrabold",
+    "family": "Orbitron",
+    "name": "Orbitron ExtraBold",
+    "weight": 800,
+    "category": "retro",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/orbitron-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/orbitron.txt",
+    "source": "https://fonts.google.com/specimen/Orbitron",
+    "bytes": 17768
+  },
+  {
+    "id": "audiowide",
+    "family": "Audiowide",
+    "name": "Audiowide",
+    "weight": 400,
+    "category": "retro",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/audiowide.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/audiowide.txt",
+    "source": "https://fonts.google.com/specimen/Audiowide",
+    "bytes": 46972
+  },
+  {
+    "id": "syne-extrabold",
+    "family": "Syne",
+    "name": "Syne ExtraBold",
+    "weight": 800,
+    "category": "retro",
+    "scripts": [
+      "latin"
+    ],
+    "file": "files/syne-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/syne.txt",
+    "source": "https://fonts.google.com/specimen/Syne",
+    "bytes": 52868
+  },
+  {
+    "id": "hind-bold",
+    "family": "Hind",
+    "name": "Hind Bold",
+    "weight": 700,
+    "category": "indian",
+    "scripts": [
+      "latin",
+      "devanagari"
+    ],
+    "file": "files/hind-bold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/hind.txt",
+    "source": "https://fonts.google.com/specimen/Hind",
+    "bytes": 278416
+  },
+  {
+    "id": "mukta-extrabold",
+    "family": "Mukta",
+    "name": "Mukta ExtraBold",
+    "weight": 800,
+    "category": "indian",
+    "scripts": [
+      "latin",
+      "devanagari"
+    ],
+    "file": "files/mukta-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/mukta.txt",
+    "source": "https://fonts.google.com/specimen/Mukta",
+    "bytes": 410004
+  },
+  {
+    "id": "baloo-2-extrabold",
+    "family": "Baloo 2",
+    "name": "Baloo 2 ExtraBold",
+    "weight": 800,
+    "category": "indian",
+    "scripts": [
+      "latin",
+      "devanagari"
+    ],
+    "file": "files/baloo-2-extrabold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/baloo-2.txt",
+    "source": "https://fonts.google.com/specimen/Baloo+2",
+    "bytes": 417564
+  },
+  {
+    "id": "kalam-bold",
+    "family": "Kalam",
+    "name": "Kalam Bold",
+    "weight": 700,
+    "category": "indian",
+    "scripts": [
+      "latin",
+      "devanagari"
+    ],
+    "file": "files/kalam-bold.ttf",
+    "license": "OFL-1.1",
+    "license_file": "licenses/kalam.txt",
+    "source": "https://fonts.google.com/specimen/Kalam",
+    "bytes": 460024
+  }
+]

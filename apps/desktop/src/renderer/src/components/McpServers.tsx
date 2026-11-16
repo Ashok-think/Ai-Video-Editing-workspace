@@ -34,6 +34,11 @@ const PRESETS: { name: string; draft: Partial<Draft>; note: string }[] = [
     draft: { name: "ElevenLabs", transport: "stdio", commandLine: "uvx elevenlabs-mcp", secrets: "ELEVENLABS_API_KEY=" },
     note: "ElevenLabs' local server. Needs uv (docs.astral.sh/uv) and an API key from elevenlabs.io → Developers. ElevenLabs no longer updates it; the hosted server above is their current one.",
   },
+  {
+    name: "Composio (API key)",
+    draft: { name: "Composio", transport: "http", url: "https://connect.composio.dev/mcp", secrets: "x-consumer-api-key: " },
+    note: "Composio connects 1000+ apps (Gmail, Slack, Notion, Google Drive, YouTube, ...) through one server. The free plan is enough to start. Copy your consumer API key from the Composio dashboard, connect the apps you want there, then paste the key here. Composio does not generate video or voice itself; use ElevenLabs or Higgsfield for that.",
+  },
   { name: "Web server with a token", draft: { transport: "http", url: "https://", secrets: "Authorization: Bearer " }, note: "For web MCP servers that accept an API key or token in a header." },
 ];
 

@@ -47,9 +47,12 @@ describe("Video Director MCP over stdio", () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "captions_add",
+      "composition_animate",
       "composition_create",
       "export_composition",
+      "fonts_list",
       "media_add",
+      "media_frames",
       "media_import",
       "motion_apply",
       "node_get",
@@ -59,6 +62,7 @@ describe("Video Director MCP over stdio", () => {
       "render_preview",
       "storyboard_create",
       "style_apply",
+      "text_style_set",
       "token_set",
       "variable_set",
     ]);
@@ -269,6 +273,38 @@ describe("Video Director MCP over stdio", () => {
     expect((await client.callTool({ name: "media_import", arguments: { path: path.join(out, "secrets.txt") } })).isError).toBe(true);
     expect((await client.callTool({ name: "media_import", arguments: { url: "http://example.com/a.mp4" } })).isError).toBe(true);
   }, 30000);
+
+  it("turns all text of a video blue in a library font, animates a poster, and shows a reference", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    const fonts = data(await client.callTool({ name: "fonts_list", arguments: { category: "bold" } }));
+    expect(fonts.library.map((f: { id: string }) => f.id)).toContain("bebas-neue");
+
+    const styled = data(await client.callTool({ name: "text_style_set", arguments: { composition_ids: ["reel"], color: "#1e5bff", font: "Bebas Neue", size_scale: 1.1 } }));
+    expect(styled).toMatchObject({ ok: true, font_added: "Bebas Neue" });
+    expect(styled.changed.sort()).toEqual(["reel-cta", "reel-headline", "reel-subhead"]);
+    const project = await readProject(dir);
+    const reel = project.compositions.find((c: { composition_id: string }) => c.composition_id === "reel");
+    const headline = reel.nodes.find((n: { node_id: string }) => n.node_id === "reel-headline");
+    expect(headline.style.color).toBe("#1e5bff");
+    expect(headline.style.font).toEqual({ asset_id: "font-bebas-neue" });
+    expect(project.assets["font-bebas-neue"].license.name).toContain("Open Font License");
+    // Colour tokens work too, and bad colours are explained.
+    expect(data(await client.callTool({ name: "text_style_set", arguments: { all: true, color: "brand.primary" } })).ok).toBe(true);
+    const bad = await client.callTool({ name: "text_style_set", arguments: { all: true, color: "blueish" } });
+    expect(bad.isError).toBe(true);
+    expect(JSON.stringify(bad.content)).toContain("colour token");
+
+    const animated = data(await client.callTool({ name: "composition_animate", arguments: { composition_id: "poster", seconds: 5 } }));
+    expect(animated).toMatchObject({ ok: true, created: true });
+    const video = (await readProject(dir)).compositions.find((c: { composition_id: string }) => c.composition_id === animated.composition_id);
+    expect(video.kind).toBe("video");
+
+    const frames = (await client.callTool({ name: "media_frames", arguments: { asset_id: "motion-loop", count: 3, max_width: 200 } })) as { content: { type: string }[] };
+    expect(frames.content.filter((c) => c.type === "image").length).toBe(3);
+    const still = (await client.callTool({ name: "media_frames", arguments: { asset_id: "logo-mark" } })) as { content: { type: string }[] };
+    expect(still.content.filter((c) => c.type === "image").length).toBe(1);
+  }, 60000);
 
   it("renders a preview image without touching the project", async () => {
     const dir = await tempProject();

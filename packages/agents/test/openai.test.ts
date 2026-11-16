@@ -207,3 +207,76 @@ describe("checking added MCP servers", () => {
     expect(oauth.message).toMatch(/sign in|OAuth|401/i);
   }, 30000);
 });
+
+describe("models that only talk", () => {
+  it("asks once to really make the change, then reports an empty answer clearly", async () => {
+    const { needsNudge, readCompletion } = await import("../src/openai.ts");
+    expect(needsNudge("turn all texts blue", "I'll look at the project first to find the text layers.")).toBe(true);
+    expect(needsNudge("turn all texts blue", "")).toBe(true);
+    expect(needsNudge("hi", "Hello! How can I help?")).toBe(false);
+    expect(needsNudge("make it blue", "Done: all 3 text layers are now blue.")).toBe(false);
+    // Gateways that send content as parts, or the old function_call field.
+    expect(readCompletion({ choices: [{ message: { content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] } }] }).content).toBe("ab");
+    expect(readCompletion({ choices: [{ message: { content: null, function_call: { name: "project_summary", arguments: "{}" } } }] }).tool_calls?.[0]?.function.name).toBe("project_summary");
+  });
+
+  it("nudges a model that only announced the edit, and it then edits", async () => {
+    const dir = await tempProject();
+    const p = await fakeProvider([
+      () => ({ content: "I'll look at the project first to find the headline." }),
+      (seen) => {
+        expect(String(seen.body!.messages.at(-1)!.content)).toContain("You have not changed the project yet");
+        return { content: null, tool_calls: [call("c1", "text_style_set", { all: true, color: "#2255ff" })] };
+      },
+      () => ({ content: "All text is blue now." }),
+    ]);
+    const events: AgentEvent[] = [];
+    const agent = new ApiAgent({
+      endpoint: { base_url: `${p.base}/v1`, api_key: "sk-test" },
+      model: "model-a",
+      providerName: "Test",
+      mcp: { name: "layerstage", command: process.execPath, args: [mcpServer, "--project", dir] },
+      instructions: agentInstructions("Launch kit"),
+      onEvent: (e) => events.push(e),
+    });
+    try {
+      expect(await agent.prompt("help me to turn texts to blue color")).toBe("end_turn");
+    } finally {
+      agent.close();
+    }
+    const project = JSON.parse(await readFile(path.join(dir, "project.json"), "utf8"));
+    expect(project.compositions[0].nodes.find((n: { node_id: string }) => n.node_id === "poster-headline").style.color).toBe("#2255ff");
+  }, 30000);
+
+  it("tries again once when the gateway drops the connection", async () => {
+    const dir = await tempProject();
+    let calls = 0;
+    const flaky = (async (url: string | URL, init?: RequestInit) => {
+      calls++;
+      if (calls === 1) throw new TypeError("terminated");
+      return new Response(JSON.stringify({ choices: [{ message: { content: "Hello." } }] }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const events: AgentEvent[] = [];
+    const agent = new ApiAgent({
+      endpoint: { base_url: "https://gateway.example.com/v1" },
+      model: "m",
+      providerName: "Test",
+      mcp: { name: "layerstage", command: process.execPath, args: [mcpServer, "--project", dir] },
+      instructions: agentInstructions("Launch kit"),
+      onEvent: (e) => events.push(e),
+      fetchImpl: flaky,
+    });
+    try {
+      expect(await agent.prompt("hi")).toBe("end_turn");
+      expect(calls).toBe(2);
+      // Twice in a row: a plain explanation, not "terminated".
+      calls = -10;
+      const always = new ApiAgent({ endpoint: { base_url: "https://gateway.example.com/v1" }, model: "m", providerName: "Test", mcp: { name: "layerstage", command: process.execPath, args: [mcpServer, "--project", dir] }, instructions: "x", onEvent: (e) => events.push(e), fetchImpl: (async () => { throw new TypeError("terminated"); }) as typeof fetch });
+      expect(await always.prompt("hi")).toBe("error");
+      always.close();
+      expect(events.filter((e) => e.type === "error").at(-1)).toMatchObject({ message: expect.stringMatching(/closed the connection before the answer was finished/) });
+    } finally {
+      agent.close();
+    }
+  }, 30000);
+});

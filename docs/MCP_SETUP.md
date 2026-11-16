@@ -87,8 +87,12 @@ args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/
 | `storyboard_create` | Generate a new editable video from a title, up to 5 points and a call to action, using the brand kit |
 | `composition_create` | Add an empty still or video composition (9:16, 4:5, 1:1 or 16:9) |
 | `captions_add` | Word-by-word captions as timed text clips, in a style, at the top, middle or bottom. Pass `words` (each with start and end seconds) or a text-to-speech `alignment` (character timing, as ElevenLabs returns it) for exact timing; with only `text` the timing is estimated |
+| `text_style_set` | Change colour (`#rrggbb` or a colour token), font, size or `size_scale`, alignment, capitals, spacing of one, several (`node_ids`), every text layer of compositions (`composition_ids`) or every text layer (`all: true`). A library font name such as "Bebas Neue" is added to the project for you. One undo step |
+| `fonts_list` | The project's fonts and the bundled library: 47 open-licence fonts in bold, fun, clean, elegant, handwritten, retro and Hindi (Devanagari) groups |
+| `composition_animate` | Animate every layer at once. On a still poster it makes a new video in which the layers enter one after another, still linked to the shared copy and brand |
+| `media_frames` | Shows the agent an image asset or up to 8 frames of a video asset, for example a reference the person attached in the chat, so it can rebuild it as editable layers |
 | `style_apply` | Give text layers a look: bold captions, highlight box, neon, explainer, minimal, retro or news |
-| `motion_apply` | Entrance or exit animation for layers: pop, zoom-punch, slide-up, slide-left, drop, spin-in, bounce, shake, fades |
+| `motion_apply` | Entrance or exit animation for layers: pop, zoom-punch, slide-up, slide-left, drop, spin-in, bounce, shake, typewriter (text types itself out), pulse, float, fades |
 | `media_import` | Bring in an image, video or audio file made by another tool, for example a voice-over or an AI video clip: a public `https` link, or the full path of a file in the project, Downloads, Desktop, Movies or Videos, Music, the temp folder or a folder in `LAYERSTAGE_IMPORT_DIRS`. At most 500 MB; the file must decode as real media; links to this computer or the local network are refused. `generator` records what made it |
 | `media_add` | Place a video or audio file that is in the project on a video composition's timeline (start, length, trim into the file, volume, role) |
 | `project_validate` | Validate the project and check asset hashes |

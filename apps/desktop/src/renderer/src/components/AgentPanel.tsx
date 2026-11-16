@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleAlert, KeyRound, Loader2, RotateCcw, Settings2, Square, X, Sparkles, Wrench } from "lucide-react";
+import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleAlert, KeyRound, Loader2, Paperclip, RotateCcw, Settings2, Square, X, Sparkles, Wrench } from "lucide-react";
+import { WEB_IMPORT_ACCEPT } from "../backend.ts";
+import { Markdown, splitError } from "./Markdown.tsx";
 import { useSettings } from "../settings.ts";
 import { useAgent, type AgentChoice, type ChatTurn } from "../agent-store.ts";
 import { useComposition, useEditor } from "../store.ts";
 import { MenuButton } from "./common.tsx";
 
-const SUGGESTIONS = ["Make a video about our summer sale: up to 50% off; free shipping; ends Sunday", "Change the headline to Launch day", "Make the brand colour blue", "Add a fade in to the reel headline"];
+const SUGGESTIONS = [
+  "Make a video about our summer sale: up to 50% off; free shipping; ends Sunday",
+  "Make all the text blue and use the Bebas Neue font",
+  "Animate every layer, with a typewriter effect on the headline",
+  "Change the headline to Launch day",
+];
 
 function agentName(agents: ReturnType<typeof useAgent.getState>["agents"], id: AgentChoice) {
   return agents.find((a) => a.id === id)?.name ?? id;
@@ -190,18 +197,95 @@ function Turn({ turn, name }: { turn: ChatTurn; name: string }) {
         )}
         {turn.reply && (
           <div className="bubble agent" data-testid="agent-reply">
-            {turn.reply}
+            <Markdown text={turn.reply} />
           </div>
         )}
-        {turn.error && (
-          <div className="bubble error" data-testid="agent-error">
-            {turn.error}
-            <button className="btn small error-fix" data-testid="error-open-connections" onClick={() => useSettings.getState().openSettings(turn.agent.startsWith("api:") ? "api" : "connections")}>
-              Check the connection
-            </button>
-          </div>
-        )}
+        {turn.error && <ErrorBubble turn={turn} />}
+        {turn.state !== "working" && turn.changes && <Changes turn={turn} />}
       </div>
+    </div>
+  );
+}
+
+function ErrorBubble({ turn }: { turn: ChatTurn }) {
+  const { main, details } = splitError(turn.error!);
+  return (
+    <div className="bubble error" data-testid="agent-error">
+      {main}
+      {details && (
+        <details>
+          <summary>Details</summary>
+          <pre>{details}</pre>
+        </details>
+      )}
+      <button className="btn small error-fix" data-testid="error-open-connections" onClick={() => useSettings.getState().openSettings(turn.agent.startsWith("api:") ? "api" : "connections")}>
+        Check the connection
+      </button>
+    </div>
+  );
+}
+
+/** What the turn changed, with each layer clickable, or a clear note that nothing changed. */
+function Changes({ turn }: { turn: ChatTurn }) {
+  const c = turn.changes!;
+  const open = (compositionId: string, nodeId?: string) => {
+    const s = useEditor.getState();
+    if (s.compositionId !== compositionId) s.selectComposition(compositionId);
+    if (nodeId) s.select(nodeId);
+  };
+  const shown = c.layers.filter((l) => l.kind !== "removed");
+  const removed = c.layers.length - shown.length;
+  if (c.to === c.from)
+    return (
+      <div className="turn-changes none" data-testid="turn-changes">
+        No changes to the project in this reply{turn.state === "done" ? ". Ask again, more directly, or choose another model." : "."}
+      </div>
+    );
+  /** Opens a layer that shows a shared copy or uses a brand value. */
+  const openUsing = (kind: "variable" | "token", name: string) => {
+    const p = useEditor.getState().project;
+    if (!p) return;
+    const comps = [...p.compositions].sort((a, b) => (a.composition_id === useEditor.getState().compositionId ? -1 : b.composition_id === useEditor.getState().compositionId ? 1 : 0));
+    for (const comp of comps)
+      for (const n of comp.nodes) {
+        const json = JSON.stringify(n);
+        if (kind === "variable" ? n.type === "text" && "variable" in n.text && n.text.variable === name : json.includes(`"token":"${name}"`)) return open(comp.composition_id, n.node_id);
+      }
+  };
+  const parts: string[] = [];
+  if (shown.length + removed) parts.push(`${shown.length + removed} layer${shown.length + removed === 1 ? "" : "s"}`);
+  if (c.compositions.length) parts.push(`${c.compositions.length} new composition${c.compositions.length === 1 ? "" : "s"}`);
+  if (c.variables.length) parts.push("shared copy");
+  if (c.tokens.length) parts.push("brand");
+  if (c.assets.length) parts.push(`${c.assets.length} new file${c.assets.length === 1 ? "" : "s"}`);
+  return (
+    <div className="turn-changes" data-testid="turn-changes">
+      <span>
+        Changed {parts.join(", ") || "the project"} · r{c.from} → r{c.to}:
+      </span>
+      {c.compositions.map((comp) => (
+        <button key={comp.id} onClick={() => open(comp.id)} title="Open it">
+          ▶ {comp.name}
+        </button>
+      ))}
+      {c.variables.map((v) => (
+        <button key={`v-${v}`} onClick={() => openUsing("variable", v)} title="Shared copy: select a layer that shows it">
+          “{v}”
+        </button>
+      ))}
+      {c.tokens.map((t) => (
+        <button key={`t-${t}`} onClick={() => openUsing("token", t)} title="Brand value: select a layer that uses it">
+          {t}
+        </button>
+      ))}
+      {shown.slice(0, 12).map((l) => (
+        <button key={l.id} onClick={() => open(l.composition_id, l.id)} title={`${l.kind === "added" ? "Added" : "Changed"}: select it`}>
+          {l.kind === "added" ? "+ " : ""}
+          {l.name}
+        </button>
+      ))}
+      {shown.length > 12 && <span>and {shown.length - 12} more</span>}
+      {removed > 0 && <span>{removed} removed</span>}
     </div>
   );
 }
@@ -221,6 +305,22 @@ function Composer({ disabled, working, onSend, onStop, agentLabel }: { disabled:
   const [query, setQuery] = useState<string | undefined>(undefined);
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const backend = useEditor((s) => s.backend);
+  const setNotice = useEditor((s) => s.setNotice);
+
+  /** Imports a reference image or video and points the agent at it. */
+  const attach = async (files?: File[]) => {
+    if (!backend) return;
+    const r = await backend.importAssets(files);
+    if (r.errors.length) setNotice({ kind: "error", text: r.errors.join("; ") });
+    if (r.project) useEditor.getState().externalChange(r.project);
+    const refs = r.imported.filter((id) => ["image", "video"].includes(r.project?.assets[id]?.kind ?? ""));
+    if (!refs.length) return;
+    setMentions((m) => [...new Set([...m, ...refs])]);
+    setText((t) => t || "Recreate this reference as editable layers: same layout, colours, fonts and motion.");
+    ref.current?.focus();
+  };
 
   const options: MentionOption[] = useMemo(() => {
     if (!project) return [];
@@ -308,8 +408,32 @@ function Composer({ disabled, working, onSend, onStop, agentLabel }: { disabled:
           }}
         />
         <div className="composer-foot">
-          <span className="muted small">
-            <Bot size={12} /> {agentLabel}
+          <span className="composer-tools">
+            <button
+              className="icon-button"
+              data-testid="attach-reference"
+              aria-label="Add a reference image or video"
+              title="Add a reference image or video: the agent looks at it and rebuilds it as editable layers"
+              disabled={disabled || working}
+              onClick={() => (backend?.kind === "web" ? fileRef.current?.click() : void attach())}
+            >
+              <Paperclip size={14} />
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              hidden
+              accept={WEB_IMPORT_ACCEPT}
+              data-testid="attach-input"
+              onChange={(e) => {
+                const files = [...(e.target.files ?? [])];
+                e.target.value = "";
+                if (files.length) void attach(files);
+              }}
+            />
+            <span className="muted small">
+              <Bot size={12} /> {agentLabel}
+            </span>
           </span>
           {working ? (
             <button className="send stop" aria-label="Stop" data-testid="stop" onClick={onStop}>

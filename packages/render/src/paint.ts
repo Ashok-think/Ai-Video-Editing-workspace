@@ -216,12 +216,21 @@ function paintText(ctx: Ctx2D, item: DisplayText, resources: PaintResources) {
   const layout = layoutText(ctx, item, resources);
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
-  const lines = layout.lines.map((line, i) => {
-    const lineTop = layout.top + i * layout.lineHeight;
-    const baseline = lineTop + (layout.lineHeight - (layout.ascent + layout.descent)) / 2 + layout.ascent;
-    const x = item.align === "left" ? 0 : item.align === "center" ? (item.width - line.width) / 2 : item.width - line.width;
-    return { ...line, x, lineTop, baseline };
-  });
+  // Typewriter: lines are placed as for the full text, then cut to the characters shown so far,
+  // so letters appear in place instead of the text sliding as it grows.
+  let shown = item.reveal === undefined ? Infinity : Math.round([...item.content.replace(/\n/g, "")].length * item.reveal);
+  const lines = layout.lines
+    .map((line, i) => {
+      const lineTop = layout.top + i * layout.lineHeight;
+      const baseline = lineTop + (layout.lineHeight - (layout.ascent + layout.descent)) / 2 + layout.ascent;
+      const x = item.align === "left" ? 0 : item.align === "center" ? (item.width - line.width) / 2 : item.width - line.width;
+      const chars = [...line.text];
+      const text = shown >= chars.length ? line.text : chars.slice(0, Math.max(0, shown)).join("");
+      shown -= chars.length + 1;
+      const width = text === line.text ? line.width : ctx.measureText(text).width;
+      return { text, width, x, lineTop, baseline };
+    })
+    .filter((l) => l.text.length > 0 || item.reveal === undefined);
   // 1. A box behind each line, like caption boxes and labels.
   if (item.box) {
     ctx.fillStyle = item.box.color;

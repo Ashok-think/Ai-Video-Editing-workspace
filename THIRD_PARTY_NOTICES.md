@@ -48,3 +48,57 @@ Licences as declared in each package's metadata on 2026-11-13. Transitive depend
 | typescript | Apache-2.0 | |
 | vite, vitest, electron-vite, @vitejs/plugin-react, esbuild, tsx | MIT | |
 | @playwright/test | Apache-2.0 | |
+
+## Font library (`packages/fonts`)
+
+Bundled with LayerStage and copied into projects when a person or an agent picks one. Downloaded from Google Fonts by `scripts/fetch-fonts.mjs`. Each font is under the SIL Open Font License 1.1 or the Apache License 2.0; the licence text ships next to the font and is copied into the project with it. These are open fonts, not CapCut's fonts, which are licensed to ByteDance and cannot be redistributed.
+
+| Font | Licence | Licence text |
+|---|---|---|
+| Montserrat ExtraBold | OFL-1.1 | `packages/fonts/licenses/montserrat.txt` |
+| Poppins Bold | OFL-1.1 | `packages/fonts/licenses/poppins.txt` |
+| Poppins Black | OFL-1.1 | `packages/fonts/licenses/poppins.txt` |
+| Bebas Neue | OFL-1.1 | `packages/fonts/licenses/bebas-neue.txt` |
+| Oswald Bold | OFL-1.1 | `packages/fonts/licenses/oswald.txt` |
+| League Spartan ExtraBold | OFL-1.1 | `packages/fonts/licenses/league-spartan.txt` |
+| Kanit ExtraBold | OFL-1.1 | `packages/fonts/licenses/kanit.txt` |
+| Barlow Condensed ExtraBold | OFL-1.1 | `packages/fonts/licenses/barlow-condensed.txt` |
+| Rubik ExtraBold | OFL-1.1 | `packages/fonts/licenses/rubik.txt` |
+| Teko SemiBold | OFL-1.1 | `packages/fonts/licenses/teko.txt` |
+| Russo One | OFL-1.1 | `packages/fonts/licenses/russo-one.txt` |
+| Archivo Black | OFL-1.1 | `packages/fonts/licenses/archivo-black.txt` |
+| Bangers | OFL-1.1 | `packages/fonts/licenses/bangers.txt` |
+| Luckiest Guy | Apache-2.0 | `packages/fonts/licenses/luckiest-guy.txt` |
+| Titan One | OFL-1.1 | `packages/fonts/licenses/titan-one.txt` |
+| Lilita One | OFL-1.1 | `packages/fonts/licenses/lilita-one.txt` |
+| Fredoka Bold | OFL-1.1 | `packages/fonts/licenses/fredoka.txt` |
+| Bungee | OFL-1.1 | `packages/fonts/licenses/bungee.txt` |
+| Chewy | Apache-2.0 | `packages/fonts/licenses/chewy.txt` |
+| DM Sans Bold | OFL-1.1 | `packages/fonts/licenses/dm-sans.txt` |
+| Nunito ExtraBold | OFL-1.1 | `packages/fonts/licenses/nunito.txt` |
+| Outfit SemiBold | OFL-1.1 | `packages/fonts/licenses/outfit.txt` |
+| Manrope ExtraBold | OFL-1.1 | `packages/fonts/licenses/manrope.txt` |
+| Space Grotesk Bold | OFL-1.1 | `packages/fonts/licenses/space-grotesk.txt` |
+| Roboto Medium | OFL-1.1 | `packages/fonts/licenses/roboto.txt` |
+| Work Sans SemiBold | OFL-1.1 | `packages/fonts/licenses/work-sans.txt` |
+| Playfair Display ExtraBold | OFL-1.1 | `packages/fonts/licenses/playfair-display.txt` |
+| DM Serif Display | OFL-1.1 | `packages/fonts/licenses/dm-serif-display.txt` |
+| Abril Fatface | OFL-1.1 | `packages/fonts/licenses/abril-fatface.txt` |
+| Cinzel Bold | OFL-1.1 | `packages/fonts/licenses/cinzel.txt` |
+| Lora Bold | OFL-1.1 | `packages/fonts/licenses/lora.txt` |
+| Pacifico | OFL-1.1 | `packages/fonts/licenses/pacifico.txt` |
+| Lobster | OFL-1.1 | `packages/fonts/licenses/lobster.txt` |
+| Permanent Marker | Apache-2.0 | `packages/fonts/licenses/permanent-marker.txt` |
+| Caveat Bold | OFL-1.1 | `packages/fonts/licenses/caveat.txt` |
+| Dancing Script Bold | OFL-1.1 | `packages/fonts/licenses/dancing-script.txt` |
+| Satisfy | Apache-2.0 | `packages/fonts/licenses/satisfy.txt` |
+| Press Start 2P | OFL-1.1 | `packages/fonts/licenses/press-start-2p.txt` |
+| Monoton | OFL-1.1 | `packages/fonts/licenses/monoton.txt` |
+| Righteous | OFL-1.1 | `packages/fonts/licenses/righteous.txt` |
+| Orbitron ExtraBold | OFL-1.1 | `packages/fonts/licenses/orbitron.txt` |
+| Audiowide | OFL-1.1 | `packages/fonts/licenses/audiowide.txt` |
+| Syne ExtraBold | OFL-1.1 | `packages/fonts/licenses/syne.txt` |
+| Hind Bold | OFL-1.1 | `packages/fonts/licenses/hind.txt` |
+| Mukta ExtraBold | OFL-1.1 | `packages/fonts/licenses/mukta.txt` |
+| Baloo 2 ExtraBold | OFL-1.1 | `packages/fonts/licenses/baloo-2.txt` |
+| Kalam Bold | OFL-1.1 | `packages/fonts/licenses/kalam.txt` |
