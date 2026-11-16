@@ -10,6 +10,7 @@
  * - Waveforms for the timeline are computed from the decoded buffers.
  */
 import { TICKS_PER_SECOND, audioClips, clipGain, type AudioClip, type Project } from "@layerstage/core";
+import { cachedFrame, focusFrames, frameCacheSupported, setFrameCacheListener, warmFrames } from "./frame-cache.ts";
 
 const listeners = new Set<() => void>();
 /** Called when a video frame becomes ready or a waveform finishes decoding, so views can repaint. */
@@ -26,6 +27,7 @@ function notify() {
     listeners.forEach((l) => l());
   });
 }
+setFrameCacheListener(notify);
 
 const urls = new Map<string, string>();
 const assetKey = (assetId: string, sha: string) => `${assetId}:${sha}`;
@@ -47,6 +49,10 @@ interface LayerVideo {
   url: string;
   /** Copy of the last frame shown, drawn while the element is seeking so the layer does not flicker. */
   still?: HTMLCanvasElement;
+  /** Scrubbing: the last target time and when it changed, so the element seeks only once the playhead rests. */
+  target?: number;
+  changedAt?: number;
+  restTimer?: ReturnType<typeof setTimeout>;
   /** Second try: the whole file loaded into memory and played from a blob: URL. */
   blobUrl?: string;
   failed?: boolean;
@@ -105,6 +111,8 @@ const videos = new Map<string, LayerVideo>();
 const SEEK_TOLERANCE = 1 / 120;
 /** While playing, the element runs on its own clock and is only corrected when it drifts this far. */
 const PLAY_DRIFT = 0.15;
+/** While the playhead moves faster than this (scrubbing), cached frames are shown and the element is not seeked. */
+const SCRUB_REST_MS = 140;
 
 function videoFor(nodeId: string, url: string): LayerVideo {
   let v = videos.get(nodeId);
@@ -156,7 +164,29 @@ export function videoFrame(project: Project, nodeId: string, assetId: string, so
     } else if (Math.abs(el.currentTime - target) > PLAY_DRIFT) el.currentTime = target;
   } else {
     if (!el.paused) el.pause();
-    if (!el.seeking && Math.abs(el.currentTime - target) > SEEK_TOLERANCE) el.currentTime = target;
+    const now = performance.now();
+    if (layer.target !== target) {
+      layer.target = target;
+      layer.changedAt = now;
+    }
+    const exactHere = el.readyState >= 2 && !el.seeking && Math.abs(el.currentTime - target) <= SEEK_TOLERANCE;
+    if (!exactHere) {
+      const seconds = (project.assets[assetId]?.duration ?? 0) / TICKS_PER_SECOND;
+      warmFrames(url, seconds);
+      const hit = cachedFrame(url, target);
+      // With an exact copy on screen, the full-size frame can wait a little longer (stepping frame by frame).
+      const resting = now - (layer.changedAt ?? 0) >= (hit?.exact ? SCRUB_REST_MS * 3 : SCRUB_REST_MS);
+      if (resting || !hit) {
+        if (!el.seeking && Math.abs(el.currentTime - target) > SEEK_TOLERANCE) el.currentTime = target;
+        focusFrames(url, target, seconds);
+      } else {
+        // Scrubbing: seek once the playhead stops.
+        clearTimeout(layer.restTimer);
+        layer.restTimer = setTimeout(notify, (hit.exact ? SCRUB_REST_MS * 3 : SCRUB_REST_MS) + 10);
+      }
+      // The cached copy, unless the element already shows something closer.
+      if (hit && (hit.exact || el.seeking || el.readyState < 2 || Math.abs(hit.frame.t - target) < Math.abs(el.currentTime - target))) return hit.frame.image;
+    }
   }
   return currentImage(layer);
 }
@@ -213,13 +243,34 @@ export function filmFrame(project: Project, assetId: string, seconds: number): H
   const at = Math.max(0, Math.round(seconds / FILM_STEP) * FILM_STEP);
   const have = film.get(url)?.get(at);
   if (have) return have;
+  // From the scrub cache when it has a frame close by (the reader plays through the file quickly).
+  const near = cachedFrame(url, at);
+  if (near && Math.abs(near.frame.t - at) <= FILM_STEP / 2) {
+    const img = near.frame.image;
+    const c = document.createElement("canvas");
+    c.height = FILM_HEIGHT;
+    c.width = Math.max(1, Math.round((FILM_HEIGHT * img.width) / img.height));
+    c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
+    let list = film.get(url);
+    if (!list) film.set(url, (list = new Map()));
+    list.set(at, c);
+    return c;
+  }
+  if (frameCacheSupported()) {
+    warmFrames(url, (project.assets[assetId]?.duration ?? 0) / TICKS_PER_SECOND);
+    return nearestFilm(url, at);
+  }
   const key = `${url}#${at}`;
   if (!filmQueued.has(key) && filmCount < MAX_FILM_FRAMES) {
     filmQueued.add(key);
     filmQueue.push({ url, at });
     void pumpFilm();
   }
-  // Meanwhile, the nearest frame already decoded.
+  return nearestFilm(url, at);
+}
+
+/** Meanwhile, the nearest film frame already made. */
+function nearestFilm(url: string, at: number): HTMLCanvasElement | undefined {
   let best: HTMLCanvasElement | undefined;
   let gap = Infinity;
   for (const [t, c] of film.get(url) ?? []) if (Math.abs(t - at) < gap) ((gap = Math.abs(t - at)), (best = c));

@@ -380,6 +380,12 @@ function paintVideo(ctx: Ctx2D, item: DisplayVideo, resources: PaintResources, o
   ctx.rect(0, 0, item.width, item.height);
   ctx.clip();
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(frame as never, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
+  // The editor may hand over a smaller copy of the frame while scrubbing: scale the source rectangle to it.
+  const f = frame as { videoWidth?: number; videoHeight?: number; width?: number; height?: number };
+  const fw = f.videoWidth || f.width || item.intrinsic_width;
+  const fh = f.videoHeight || f.height || item.intrinsic_height;
+  const kx = item.intrinsic_width ? fw / item.intrinsic_width : 1;
+  const ky = item.intrinsic_height ? fh / item.intrinsic_height : 1;
+  ctx.drawImage(frame as never, r.sx * kx, r.sy * ky, r.sw * kx, r.sh * ky, r.dx, r.dy, r.dw, r.dh);
   ctx.restore();
 }
