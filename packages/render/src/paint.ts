@@ -6,7 +6,7 @@
  * Fonts are always project assets registered under a deterministic family
  * alias; system fonts are never used.
  */
-import type { DisplayImage, DisplayItem, DisplayList, DisplayRect, DisplayText, DisplayVideo } from "@layerstage/core";
+import type { Adjust, DisplayImage, DisplayItem, DisplayList, DisplayRect, DisplayText, DisplayVideo } from "@layerstage/core";
 
 /** Measured text, a subset of the DOM TextMetrics. */
 export interface TextMetricsLike {
@@ -51,6 +51,10 @@ export interface Ctx2D {
   shadowOffsetX?: number;
   shadowOffsetY?: number;
   measureText(text: string): TextMetricsLike;
+  /** CSS filter for later drawing (brightness, contrast, saturate). Browser and Skia both have it. */
+  filter?: string;
+  globalCompositeOperation?: string;
+  createRadialGradient?(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): { addColorStop(offset: number, color: string): void };
   drawImage(image: never, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void;
 }
 
@@ -78,10 +82,62 @@ const DEG = Math.PI / 180;
 export function paintDisplayList(ctx: Ctx2D, list: DisplayList, resources: PaintResources, options: PaintOptions = {}): void {
   ctx.save();
   ctx.globalAlpha = 1;
+  // A grade's brightness, contrast and saturation are per-pixel, so applying them to every
+  // drawing equals applying them to the finished frame. Colour casts and the vignette are
+  // laid over the frame at the end.
+  const filter = list.grade ? adjustFilter(list.grade) : "";
+  if (filter && ctx.filter !== undefined) ctx.filter = filter;
   ctx.fillStyle = list.background;
   ctx.fillRect(0, 0, list.width, list.height);
-  for (const item of list.items) paintItem(ctx, item, resources, options);
+  for (const item of list.items) paintItem(ctx, item, resources, options, filter);
+  if (ctx.filter !== undefined) ctx.filter = "none";
+  if (list.grade) paintOverlays(ctx, list.grade, list.width, list.height);
   ctx.restore();
+}
+
+/** The CSS filter part of an adjustment, or "" when it changes nothing. */
+export function adjustFilter(a: Adjust): string {
+  const parts: string[] = [];
+  const bright = (1 + (a.brightness ?? 0) / 200) * (1 + (a.exposure ?? 0) / 125);
+  if (Math.abs(bright - 1) > 0.001) parts.push(`brightness(${round(bright)})`);
+  const contrast = 1 + (a.contrast ?? 0) / 100 - (a.fade ?? 0) / 300;
+  if (Math.abs(contrast - 1) > 0.001) parts.push(`contrast(${round(Math.max(0, contrast))})`);
+  const sat = 1 + (a.saturation ?? 0) / 100;
+  if (Math.abs(sat - 1) > 0.001) parts.push(`saturate(${round(Math.max(0, sat))})`);
+  return parts.join(" ");
+}
+
+const round = (v: number) => Math.round(v * 1000) / 1000;
+
+/**
+ * Warm or cool cast, green or magenta tint, lifted blacks (fade) and the
+ * vignette, laid over the area [0, 0, w, h] in the current transform.
+ */
+function paintOverlays(ctx: Ctx2D, a: Adjust, w: number, h: number) {
+  if (ctx.globalCompositeOperation === undefined) return;
+  const layer = (op: string, color: string, alpha: number) => {
+    if (alpha <= 0.001) return;
+    ctx.save();
+    ctx.globalCompositeOperation = op;
+    ctx.globalAlpha = Math.min(1, alpha);
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  };
+  const t = a.temperature ?? 0;
+  if (t) layer("soft-light", t > 0 ? "#ff8a1e" : "#1e78ff", (Math.abs(t) / 100) * 0.7);
+  const tint = a.tint ?? 0;
+  if (tint) layer("soft-light", tint > 0 ? "#ff2dc8" : "#2dff7a", (Math.abs(tint) / 100) * 0.5);
+  if (a.fade) layer("screen", "#4a4a4a", (a.fade / 100) * 0.5);
+  if (a.vignette && ctx.createRadialGradient) {
+    const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.25, w / 2, h / 2, Math.hypot(w, h) / 2);
+    g.addColorStop(0, "rgba(0,0,0,0)");
+    g.addColorStop(1, `rgba(0,0,0,${round(Math.min(0.9, (a.vignette / 100) * 0.85))})`);
+    ctx.save();
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
 }
 
 function withItemTransform(ctx: Ctx2D, item: DisplayItem, draw: () => void) {
@@ -96,8 +152,11 @@ function withItemTransform(ctx: Ctx2D, item: DisplayItem, draw: () => void) {
   ctx.restore();
 }
 
-export function paintItem(ctx: Ctx2D, item: DisplayItem, resources: PaintResources, options: PaintOptions = {}): void {
+export function paintItem(ctx: Ctx2D, item: DisplayItem, resources: PaintResources, options: PaintOptions = {}, gradeFilter = ""): void {
   withItemTransform(ctx, item, () => {
+    // A layer's own adjustment adds to the frame's grade.
+    const own = (item.type === "image" || item.type === "video") && item.adjust ? adjustFilter(item.adjust) : "";
+    if (own && ctx.filter !== undefined) ctx.filter = [gradeFilter, own].filter(Boolean).join(" ");
     switch (item.type) {
       case "rect":
         paintRect(ctx, item);
@@ -111,6 +170,16 @@ export function paintItem(ctx: Ctx2D, item: DisplayItem, resources: PaintResourc
       case "video":
         paintVideo(ctx, item, resources, options);
         break;
+    }
+    if (own && ctx.filter !== undefined) ctx.filter = gradeFilter || "none";
+    if ((item.type === "image" || item.type === "video") && item.adjust) {
+      // Casts and vignette only over the picture's box.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, item.width, item.height);
+      ctx.clip();
+      paintOverlays(ctx, item.adjust, item.width, item.height);
+      ctx.restore();
     }
   });
 }

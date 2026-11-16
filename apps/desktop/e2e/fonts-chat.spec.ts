@@ -30,6 +30,8 @@ test.describe("fonts", () => {
   test("the Text tab lists the library; picking a font adds a heading in it, or changes the selected text", async ({ page }) => {
     await page.getByTestId("comp-reel").click();
     await page.getByTestId("rail-text").click();
+    // Videos have CapCut's sub-pages on the left: Add text, Fonts, Text styles.
+    await page.getByTestId("lib-fonts").click();
     const library = page.getByTestId("font-library");
     await expect(library).toBeVisible();
     await library.getByTestId("font-group-indian").click();

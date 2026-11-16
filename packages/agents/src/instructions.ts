@@ -1,10 +1,13 @@
 import { skillsInstructions, type Skill } from "./skills.ts";
+import type { ProgramMode } from "./types.ts";
 
 /** What the agent is told at the start of a conversation, on top of its own instructions. */
-export function agentInstructions(projectName: string, mentions: string[] = [], skills: Skill[] = [], servers: string[] = []): string {
+export function agentInstructions(projectName: string, mentions: string[] = [], skills: Skill[] = [], servers: string[] = [], programs: ProgramMode = "never"): string {
   return [
     `You are working inside LayerStage, a desktop editor for AI-made videos and images that stay editable, on the project "${projectName}". The person sees the editor next to this chat.`,
-    "Edit the project ONLY with the tools of the `layerstage` MCP server. Do not write or edit files directly and do not run shell commands.",
+    programs === "never"
+      ? "Edit the project ONLY with the tools of the `layerstage` MCP server. Do not write or edit files directly and do not run shell commands (LayerStage refuses them; the person can allow programs in Settings)."
+      : `Edit the project ONLY with the tools of the \`layerstage\` MCP server; never edit project.json yourself. The person lets you run programs on this computer${programs === "ask" ? " (they approve each command in the chat)" : ""}: when the layerstage tools cannot make something (a 3D or particle shot, an HTML/CSS motion graphic with HyperFrames \`npx hyperframes\`, an FFmpeg filter, a Remotion composition the person is licensed to use), render it as a short clip into the project's \`renders/\` folder, then bring it in with layerstage media_import (full path) and place it with media_add. Keep titles and captions as LayerStage text layers on top, so they stay editable. Prefer the layerstage tools whenever they can do the job.`,
     `You may use tools of other MCP servers the person connected${servers.length ? ` (${servers.map((s) => `\`${s}\``).join(", ")})` : ""} to generate media, for example a voice-over, music, a video clip or an image. Bring each result into the project with layerstage media_import (its https link, or the full path of the saved file, and the generator's name), then place it with media_add or an image layer. For a voice-over with word timing, pass the timing to captions_add. Keep titles and captions as LayerStage text layers on top of generated clips, so they stay editable. Generating costs the person credits on that service: make one take unless they ask for more.`,
     "Always build editable results: real text, shape, image, video and audio layers with timing and keyframes, bound to the brand tokens and shared copy. Never flatten text or graphics into one picture.",
     "1. Call layerstage project_summary first to learn the compositions, node ids, shared copy (variables) and brand tokens.",

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleAlert, History, KeyRound, Loader2, Paperclip, Settings2, Square, SquarePen, Trash2, X, Sparkles, Wrench } from "lucide-react";
+import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleAlert, History, KeyRound, Loader2, Paperclip, Settings2, Square, SquarePen, Terminal, Trash2, X, Sparkles, Wrench } from "lucide-react";
 import { WEB_IMPORT_ACCEPT } from "../backend.ts";
 import { Markdown, splitError } from "./Markdown.tsx";
 import { useSettings } from "../settings.ts";
@@ -208,9 +208,37 @@ function Turn({ turn, name }: { turn: ChatTurn; name: string }) {
             <Markdown text={turn.reply} />
           </div>
         )}
+        {turn.state === "working" && turn.permission && <PermissionCard request={turn.permission} name={name} />}
         {turn.error && <ErrorBubble turn={turn} />}
         {turn.state !== "working" && turn.changes && <Changes turn={turn} />}
       </div>
+    </div>
+  );
+}
+
+/** "Allow this command?" when Settings say "Ask each time". The agent waits for the answer. */
+function PermissionCard({ request, name }: { request: NonNullable<ChatTurn["permission"]>; name: string }) {
+  const answer = useAgent((s) => s.answerPermission);
+  const allow = request.options.filter((o) => o.kind.startsWith("allow"));
+  return (
+    <div className="permission-card" data-testid="permission-card" role="alertdialog" aria-label={`${name} asks to run a program`}>
+      <div className="permission-head">
+        <Terminal size={14} />
+        <strong>{name} wants to run this on your computer</strong>
+      </div>
+      <div className="permission-title">{request.title}</div>
+      {request.detail && request.detail !== request.title && <pre className="permission-detail">{request.detail}</pre>}
+      <div className="permission-actions">
+        {allow.map((o) => (
+          <button key={o.id} className={`btn small${o.kind === "allow_once" ? " primary" : ""}`} data-testid={`permission-${o.kind}`} onClick={() => void answer(o.id)}>
+            {o.kind === "allow_always" ? "Allow for this chat" : "Allow once"}
+          </button>
+        ))}
+        <button className="btn small ghost" data-testid="permission-refuse" onClick={() => void answer(undefined)}>
+          Refuse
+        </button>
+      </div>
+      <p className="muted small">Only allow commands you understand. Settings → MCP servers → “Let agents run programs” changes this.</p>
     </div>
   );
 }

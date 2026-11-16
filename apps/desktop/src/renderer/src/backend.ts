@@ -7,7 +7,7 @@
  */
 import { TICKS_PER_SECOND, applyPatch, creditsFor, parseProject, ticksToSeconds, type Asset, type HistoryEntry, type Patch, type PatchOp, type PatchResult, type Project } from "@layerstage/core";
 import { newProject, slugify } from "@layerstage/edits";
-import type { AgentId, AgentInfo, ApiProviderInfo, TurnRequest } from "@layerstage/agents/types";
+import type { AgentId, AgentInfo, ApiProviderInfo, ProgramMode, TurnRequest } from "@layerstage/agents/types";
 import { parseSkill } from "@layerstage/agents/skills";
 import {
   assetUrl,
@@ -34,7 +34,8 @@ import {
   type UpdateState,
 } from "../../shared/api.ts";
 import { runDemoTurn } from "./demo-agent.ts";
-import { libraryFontUrl } from "./font-library.ts";
+import { libraryFontUrl, librarySoundUrl } from "./font-library.ts";
+import { SFX_LICENSE, findSound, soundAssetId } from "@layerstage/sfx";
 import { findLibraryFont, libraryAssetId, licenseName } from "@layerstage/fonts";
 
 export interface Backend {
@@ -49,6 +50,7 @@ export interface Backend {
   importAssets(files?: File[]): Promise<ImportOutcome>;
   /** Adds a font from the bundled library to the open project, once. */
   addLibraryFont(fontId: string): Promise<{ asset_id: string; project: Project }>;
+  addLibrarySound(soundId: string): Promise<{ asset_id: string; project: Project }>;
   listAgents(): Promise<AgentInfo[]>;
   agentPrompt(request: TurnRequest | (Omit<TurnRequest, "agent"> & { agent: "demo" })): Promise<{ ok: true } | { ok: false; error: string }>;
   agentCancel(agent: AgentId | "demo"): Promise<void>;
@@ -83,6 +85,8 @@ export interface Backend {
   removeMcpServer(id: string): Promise<void>;
   testMcpServer(id: string): Promise<McpServerCheck>;
   setAllowAgentMcp(allow: boolean): Promise<McpServersInfo>;
+  setRunPrograms(mode: ProgramMode): Promise<McpServersInfo>;
+  agentPermission(agent: AgentId, requestId: string, optionId?: string): Promise<void>;
   updateState(): Promise<UpdateState>;
   checkForUpdates(): Promise<UpdateState>;
   installUpdate(): Promise<void>;
@@ -107,6 +111,7 @@ export function desktopBackend(): Backend | undefined {
     revealInFolder: (file) => bridge.revealInFolder(file),
     importAssets: () => bridge.importAssets(),
     addLibraryFont: (fontId) => bridge.addLibraryFont(fontId),
+    addLibrarySound: (soundId) => bridge.addLibrarySound(soundId),
     listAgents: () => bridge.listAgents(),
     agentPrompt: (request) => (request.agent === "demo" ? Promise.resolve({ ok: false as const, error: "The demo assistant runs only in the browser preview" }) : bridge.agentPrompt(request as TurnRequest)),
     agentCancel: (agent) => (agent === "demo" ? Promise.resolve() : bridge.agentCancel(agent)),
@@ -141,6 +146,8 @@ export function desktopBackend(): Backend | undefined {
     removeMcpServer: (id) => bridge.removeMcpServer(id),
     testMcpServer: (id) => bridge.testMcpServer(id),
     setAllowAgentMcp: (allow) => bridge.setAllowAgentMcp(allow),
+    setRunPrograms: (mode) => bridge.setRunPrograms(mode),
+    agentPermission: (agent, requestId, optionId) => bridge.agentPermission(agent, requestId, optionId),
     updateState: () => bridge.updateState(),
     checkForUpdates: () => bridge.checkForUpdates(),
     installUpdate: () => bridge.installUpdate(),
@@ -155,6 +162,12 @@ export interface WebTestHooks {
   current(): Project | undefined;
   /** Pretends the updater reported something, to test the update notices. */
   setUpdate(state: Partial<UpdateState>): void;
+  /** Pretends an agent sent an event, for example a permission request. */
+  agentEvent(event: AgentEventEnvelope): void;
+  /** Answers given to permission requests in the chat. */
+  permissionAnswers: { request_id: string; option_id?: string }[];
+  /** When true, a message to the demo assistant starts a turn but nothing answers it (tests send the events). */
+  holdAgent?: boolean;
 }
 
 declare global {
@@ -259,6 +272,7 @@ export function webBackend(): Backend {
   /** MCP servers added in this browser session (they only run in the desktop app). */
   const mcp = new Map<string, McpServerInfo>();
   let allowAgentMcp = true;
+  let runPrograms: ProgramMode = "never";
 
   const loadExample = async () => {
     if (!pristineExample) pristineExample = parseProject(await (await fetch("./project.json")).json());
@@ -303,6 +317,8 @@ export function webBackend(): Backend {
       update = { ...update, ...state };
       updateListeners.forEach((l) => l(update));
     },
+    agentEvent: (event) => agentListeners.forEach((l) => l(event)),
+    permissionAnswers: [],
   };
   window.__layerstageWeb = hooks;
 
@@ -462,6 +478,22 @@ export function webBackend(): Backend {
       if (!r.ok) throw new Error(r.issues[0]?.message ?? r.reason);
       return { asset_id, project: r.project };
     },
+    async addLibrarySound(soundId) {
+      if (!project) throw new Error("No project loaded");
+      const sound = findSound(soundId);
+      if (!sound) throw new Error(`"${soundId}" is not a bundled sound`);
+      const asset_id = soundAssetId(sound);
+      if (project.assets[asset_id]) return { asset_id, project };
+      const url = librarySoundUrl(sound);
+      if (!url) throw new Error("This sound is not bundled with the editor");
+      const buffer = await (await fetch(url)).arrayBuffer();
+      const hash = await sha256(buffer);
+      blobs.set(hash, url);
+      const asset: Asset = { kind: "audio", path: `assets/${asset_id}-${hash.slice(0, 12)}.wav`, sha256: hash, bytes: buffer.byteLength, mime: "audio/wav", duration: Math.round(sound.seconds * TICKS_PER_SECOND), license: { name: SFX_LICENSE } };
+      const r = commit({ base_revision: project.revision, ops: [{ op: "add_asset", asset_id, asset }], message: `Add sound ${sound.label}`, actor: "desktop-editor" }, "desktop-editor");
+      if (!r.ok) throw new Error(r.issues[0]?.message ?? r.reason);
+      return { asset_id, project: r.project };
+    },
     async importAssets(files = []) {
       const imported: string[] = [];
       const errors: string[] = [];
@@ -509,6 +541,7 @@ export function webBackend(): Backend {
     },
     async agentPrompt(request) {
       if (request.agent !== "demo") return { ok: false, error: "Real agents run in the desktop app. Use the demo assistant here." };
+      if (hooks.holdAgent) return { ok: true };
       void runDemoTurn(request.prompt, {
         project: () => project!,
         apply: applyOps,
@@ -527,7 +560,7 @@ export function webBackend(): Backend {
       agentListeners.add(listener);
       return () => agentListeners.delete(listener);
     },
-    listMcpServers: async () => ({ servers: [...mcp.values()], allow_agent_mcp: allowAgentMcp }),
+    listMcpServers: async () => ({ servers: [...mcp.values()], allow_agent_mcp: allowAgentMcp, run_programs: runPrograms }),
     async saveMcpServer(input) {
       const name = String(input.name ?? "").trim();
       if (!name) throw new Error("Give the server a name");
@@ -550,7 +583,15 @@ export function webBackend(): Backend {
     testMcpServer: async () => ({ ok: false, message: "MCP servers run in the desktop app.", tools: [], ms: 0 }),
     setAllowAgentMcp: async (allow) => {
       allowAgentMcp = allow;
-      return { servers: [...mcp.values()], allow_agent_mcp: allowAgentMcp };
+      return { servers: [...mcp.values()], allow_agent_mcp: allowAgentMcp, run_programs: runPrograms };
+    },
+    setRunPrograms: async (mode) => {
+      runPrograms = mode;
+      return { servers: [...mcp.values()], allow_agent_mcp: allowAgentMcp, run_programs: runPrograms };
+    },
+    agentPermission: async (_agent, requestId, optionId) => {
+      // The browser preview has no real agents; tests answer a simulated request.
+      hooks.permissionAnswers.push({ request_id: requestId, ...(optionId ? { option_id: optionId } : {}) });
     },
     updateState: async () => update,
     checkForUpdates: async () => update,

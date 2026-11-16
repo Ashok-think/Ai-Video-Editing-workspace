@@ -7,6 +7,7 @@
 import { findComposition } from "./query.ts";
 import {
   isTokenRef,
+  type Adjust,
   type Animation,
   type AnimatedProperty,
   type Composition,
@@ -61,6 +62,7 @@ export interface DisplayText extends DisplayBase {
 
 export interface DisplayImage extends DisplayBase {
   type: "image";
+  adjust?: Adjust;
   asset_id: string;
   fit: "contain" | "cover" | "fill";
   intrinsic_width: number;
@@ -76,6 +78,7 @@ export interface DisplayRect extends DisplayBase {
 
 export interface DisplayVideo extends DisplayBase {
   type: "video";
+  adjust?: Adjust;
   asset_id: string;
   fit: "contain" | "cover" | "fill";
   intrinsic_width: number;
@@ -93,6 +96,8 @@ export interface DisplayList {
   background: string;
   tick: number;
   items: DisplayItem[];
+  /** Colour grade over the whole frame. */
+  grade?: Adjust;
 }
 
 export class EvaluationError extends Error {
@@ -217,6 +222,7 @@ export function evaluateNode(project: Project, composition: Composition, node: V
       return {
         ...base,
         type: "image",
+        ...(node.adjust ? { adjust: node.adjust } : {}),
         asset_id: node.asset_id,
         fit: node.fit,
         intrinsic_width: asset.width ?? 1,
@@ -238,6 +244,7 @@ export function evaluateNode(project: Project, composition: Composition, node: V
       return {
         ...base,
         type: "video",
+        ...(node.adjust ? { adjust: node.adjust } : {}),
         asset_id: node.asset_id,
         fit: node.fit,
         intrinsic_width: asset.width ?? 1,
@@ -264,5 +271,6 @@ export function evaluateComposition(project: Project, compositionId: string, tic
     background: resolvePaint(project, composition.stage.background),
     tick,
     items,
+    ...(composition.grade && Object.keys(composition.grade).some((k) => k !== "look") ? { grade: composition.grade } : {}),
   };
 }

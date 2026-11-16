@@ -21,6 +21,7 @@ import {
   Composition as CompositionSchema,
   DottedName,
   HexColor,
+  Adjust,
   Id,
   Motion,
   Node,
@@ -66,9 +67,11 @@ const NodeSet = z.strictObject({
   fade_out: z.number().int().nonnegative().max(MAX_DURATION_TICKS).optional(),
   // visual layers in videos: which In, Out and Loop presets made the keyframes
   motion: Motion.optional(),
+  // image and video: colour adjustments
+  adjust: Adjust.optional(),
 });
 
-const UnsettableNodeKey = z.enum(["timing", "stroke", "component_id", "hidden", "locked", "style.outline", "style.shadow", "style.box", "style.text_case", "motion"]);
+const UnsettableNodeKey = z.enum(["timing", "stroke", "component_id", "hidden", "locked", "style.outline", "style.shadow", "style.box", "style.text_case", "motion", "adjust"]);
 
 export const PatchOp = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("set_project_name"), name: z.string().trim().min(1).max(200) }),
@@ -97,6 +100,8 @@ export const PatchOp = z.discriminatedUnion("op", [
       name: z.string().min(1).max(120).optional(),
       stage: Stage.partial().optional(),
       duration: z.number().int().positive().max(MAX_DURATION_TICKS).optional(),
+      /** An empty object removes the grade. */
+      grade: Adjust.optional(),
     }),
   }),
 ]);
@@ -139,9 +144,9 @@ class OpError extends Error {
 
 const TYPE_KEYS: Record<NodeT["type"], readonly string[]> = {
   text: ["text", "style", "transform"],
-  image: ["asset_id", "fit", "transform"],
+  image: ["asset_id", "fit", "transform", "adjust"],
   rect: ["fill", "radius", "stroke", "transform"],
-  video: ["asset_id", "fit", "source_start", "volume", "transform"],
+  video: ["asset_id", "fit", "source_start", "volume", "transform", "adjust"],
   audio: ["asset_id", "source_start", "volume", "role", "fade_in", "fade_out"],
 };
 const TYPE_SPECIFIC = new Set(Object.values(TYPE_KEYS).flat());
@@ -260,6 +265,11 @@ function applyOp(project: Project, op: PatchOp): PatchOp {
         if (comp.kind !== "video") throw new OpError("not_a_video", `Composition "${comp.composition_id}" is an image and has no duration`);
         inverse.set.duration = comp.duration;
         comp.duration = op.set.duration;
+      }
+      if (op.set.grade !== undefined) {
+        inverse.set.grade = clone(comp.grade ?? {});
+        if (Object.keys(op.set.grade).length) comp.grade = clone(op.set.grade);
+        else delete comp.grade;
       }
       return inverse;
     }

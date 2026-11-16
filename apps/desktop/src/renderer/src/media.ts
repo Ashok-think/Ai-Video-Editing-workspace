@@ -47,6 +47,57 @@ interface LayerVideo {
   url: string;
   /** Copy of the last frame shown, drawn while the element is seeking so the layer does not flicker. */
   still?: HTMLCanvasElement;
+  /** Second try: the whole file loaded into memory and played from a blob: URL. */
+  blobUrl?: string;
+  failed?: boolean;
+}
+
+const errorListeners = new Set<(message: string) => void>();
+/** Called once per file when a video cannot be shown in the preview (the export decodes with FFmpeg and is not affected). */
+export function onMediaError(listener: (message: string) => void): () => void {
+  errorListeners.add(listener);
+  return () => errorListeners.delete(listener);
+}
+const reported = new Set<string>();
+
+const MEDIA_ERRORS: Record<number, string> = { 1: "loading was stopped", 2: "a network error", 3: "the file could not be decoded", 4: "this format is not supported here" };
+
+/** How long a video may take to show its first frame before the second try. */
+const FIRST_FRAME_MS = 5000;
+
+/**
+ * Some setups fail to stream a file into a <video> element (graphics drivers,
+ * security software, odd file paths). The second try loads the file into
+ * memory and plays it from there; if that fails too, the person is told why.
+ */
+async function recover(v: LayerVideo) {
+  // Already reported, or the layer is gone or uses another file now.
+  if (v.failed || ![...videos.values()].includes(v)) return;
+  if (!v.blobUrl && !v.url.startsWith("blob:")) {
+    try {
+      const response = await fetch(v.url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      if (![...videos.values()].includes(v)) return;
+      v.blobUrl = URL.createObjectURL(blob);
+      const at = v.el.currentTime;
+      v.el.src = v.blobUrl;
+      v.el.currentTime = at;
+      setTimeout(() => {
+        if (v.el.readyState < 2 && !v.el.error) void recover(v);
+      }, FIRST_FRAME_MS);
+      return;
+    } catch {
+      // Fall through to the report.
+    }
+  }
+  v.failed = true;
+  const code = v.el.error?.code ?? 0;
+  const name = decodeURIComponent(v.url.split("/").pop() ?? "video");
+  if (reported.has(v.url)) return;
+  reported.add(v.url);
+  const why = MEDIA_ERRORS[code] ?? "it did not load in time";
+  errorListeners.forEach((l) => l(`The video “${name}” can't be shown in the preview (${why}${v.el.error?.message ? `: ${v.el.error.message}` : ""}). Exports still include it. Converting it to MP4 (H.264) usually fixes the preview.`));
 }
 
 const videos = new Map<string, LayerVideo>();
@@ -58,7 +109,7 @@ const PLAY_DRIFT = 0.15;
 function videoFor(nodeId: string, url: string): LayerVideo {
   let v = videos.get(nodeId);
   if (v && v.url === url) return v;
-  v?.el.removeAttribute("src");
+  if (v) release(v);
   const el = document.createElement("video");
   el.muted = true;
   el.playsInline = true;
@@ -67,9 +118,22 @@ function videoFor(nodeId: string, url: string): LayerVideo {
   el.addEventListener("seeked", notify);
   el.addEventListener("loadeddata", notify);
   el.src = url;
-  v = { el, url };
-  videos.set(nodeId, v);
-  return v;
+  const layer: LayerVideo = { el, url };
+  el.addEventListener("error", () => void recover(layer));
+  // A file streamed from the app that shows nothing for a while gets the second try (blob: URLs are already in memory).
+  if (!url.startsWith("blob:"))
+    setTimeout(() => {
+      if (el.readyState < 2 && !el.error) void recover(layer);
+    }, FIRST_FRAME_MS);
+  videos.set(nodeId, layer);
+  return layer;
+}
+
+function release(v: LayerVideo) {
+  v.el.pause();
+  v.el.removeAttribute("src");
+  v.el.load();
+  if (v.blobUrl) URL.revokeObjectURL(v.blobUrl);
 }
 
 /**
@@ -117,9 +181,7 @@ function currentImage(layer: LayerVideo): CanvasImageSource | undefined {
 export function settleVideos(visible: Set<string>, existing: Set<string>) {
   for (const [nodeId, v] of videos) {
     if (!existing.has(nodeId)) {
-      v.el.pause();
-      v.el.removeAttribute("src");
-      v.el.load();
+      release(v);
       videos.delete(nodeId);
     } else if (!visible.has(nodeId) && !v.el.paused) v.el.pause();
   }

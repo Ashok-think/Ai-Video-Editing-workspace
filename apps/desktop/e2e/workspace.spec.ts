@@ -372,9 +372,11 @@ test.describe("creator tools", () => {
     await page.getByTestId("comp-reel").click();
     await page.getByTestId("layer-reel-headline").click();
     await page.getByTestId("rail-effects").click();
-    await page.getByTestId("motion-bounce").click();
+    await expect(page.getByTestId("lib-target")).toContainText("Headline");
+    await page.getByTestId("motion-in-bounce").click();
     await expect(page.getByTestId("revision")).toContainText("r1");
-    await page.getByTestId("text-style-bold").click();
+    await page.getByTestId("lib-text").click();
+    await page.getByTestId("lib-text-style-bold").click();
     await expect(page.getByTestId("revision")).toContainText("r2");
     let h = (await project(page)).compositions[1]!.nodes.find((n) => n.node_id === "reel-headline")!;
     expect(h.type === "text" && [h.style.text_case, Boolean(h.style.outline)]).toEqual(["upper", true]);

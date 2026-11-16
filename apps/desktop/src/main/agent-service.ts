@@ -102,7 +102,8 @@ export class AgentService {
 
   private async create(agent: AgentId, open: { dir: string; name: string }, onEvent: (e: AgentEvent) => void): Promise<ChatAgent> {
     const extraMcp = await this.servers.enabled();
-    const instructions = agentInstructions(open.name, [], await this.skills.enabled(), extraMcp.map((m) => m.name));
+    const programs = await this.servers.runPrograms();
+    const instructions = agentInstructions(open.name, [], await this.skills.enabled(), extraMcp.map((m) => m.name), isApiAgent(agent) ? "never" : programs);
     const mcp = { name: "layerstage", ...this.mcpLaunch()! };
     if (isApiAgent(agent)) {
       const provider = await this.providers.get(agent.slice(4));
@@ -127,6 +128,7 @@ export class AgentService {
       mcp,
       extraMcp: await Promise.all(extraMcp.map(forAgentProgram)),
       allowAgentMcp: await this.servers.allowAgentMcp(),
+      programs: () => this.servers.runPrograms(),
       instructions,
       onEvent,
     });
@@ -195,6 +197,12 @@ export class AgentService {
     } finally {
       session?.close();
     }
+  }
+
+  /** The person's answer to "Allow this command?" in the chat. */
+  answerPermission(agent: AgentId, requestId: string, optionId: string | undefined) {
+    const session = this.sessions.get(agent)?.session;
+    if (session instanceof AgentSession) session.answerPermission(requestId, optionId);
   }
 
   async cancel(agent: AgentId) {

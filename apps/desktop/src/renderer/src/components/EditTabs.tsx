@@ -9,19 +9,20 @@ import { sampleAnimation, ticksToSeconds, type Composition, type Motion, type No
 import { DEFAULT_SECONDS, IN_PRESETS, LOOP_PRESETS, OUT_PRESETS, motionAnimations, setMotion, type MotionPresetInfo } from "@layerstage/edits";
 import { useEditor } from "../store.ts";
 
-export type EditTab = "text" | "video" | "audio" | "image" | "shape" | "animation";
+export type EditTab = "text" | "video" | "audio" | "image" | "shape" | "animation" | "adjust";
 
 function tabsFor(node: Node, comp: Composition): { id: EditTab; label: string }[] {
   const animation = comp.kind === "video" && node.type !== "audio" ? [{ id: "animation" as const, label: "Animation" }] : [];
+  const adjust = { id: "adjust" as const, label: "Adjust" };
   switch (node.type) {
     case "text":
       return [{ id: "text", label: "Text" }, ...animation];
     case "video":
-      return [{ id: "video", label: "Video" }, { id: "audio", label: "Audio" }, ...animation];
+      return [{ id: "video", label: "Video" }, { id: "audio", label: "Audio" }, ...animation, adjust];
     case "audio":
       return [{ id: "audio", label: "Audio" }];
     case "image":
-      return [{ id: "image", label: "Image" }, ...animation];
+      return [{ id: "image", label: "Image" }, ...animation, adjust];
     case "rect":
       return [{ id: "shape", label: "Shape" }, ...animation];
   }
@@ -59,6 +60,7 @@ export function EditTabs({ node, comp, children }: { node: Node; comp: Compositi
             >
               {t.label}
               {t.id === "animation" && "motion" in node && node.motion && <span className="tab-dot" title="This layer has animations" />}
+              {t.id === "adjust" && "adjust" in node && node.adjust && <span className="tab-dot" title="This layer has colour adjustments" />}
             </button>
           ))}
         </div>
@@ -68,9 +70,9 @@ export function EditTabs({ node, comp, children }: { node: Node; comp: Compositi
   );
 }
 
-type Slot = "in" | "out" | "loop";
-const SLOT_PRESETS: Record<Slot, MotionPresetInfo[]> = { in: IN_PRESETS, out: OUT_PRESETS, loop: LOOP_PRESETS };
-const SLOT_LABEL: Record<Slot, string> = { in: "In", out: "Out", loop: "Loop" };
+export type Slot = "in" | "out" | "loop";
+export const SLOT_PRESETS: Record<Slot, MotionPresetInfo[]> = { in: IN_PRESETS, out: OUT_PRESETS, loop: LOOP_PRESETS };
+export const SLOT_LABEL: Record<Slot, string> = { in: "In", out: "Out", loop: "Loop" };
 
 /** Plays a preset on a tile with the Web Animations API, using the real keyframe generator. */
 function usePreview(slot: Slot, preset: string, text: boolean) {
@@ -117,7 +119,7 @@ function usePreview(slot: Slot, preset: string, text: boolean) {
   return { ref, play, stop };
 }
 
-function PresetTile({ slot, preset, on, text, onPick }: { slot: Slot; preset: MotionPresetInfo | { id: "none"; label: string }; on: boolean; text: boolean; onPick(): void }) {
+export function PresetTile({ slot, preset, on, text, onPick }: { slot: Slot; preset: MotionPresetInfo | { id: "none"; label: string }; on: boolean; text: boolean; onPick(): void }) {
   const { ref, play, stop } = usePreview(slot, preset.id, text);
   return (
     <button className={`motion-tile${on ? " on" : ""}`} data-testid={`motion-${slot}-${preset.id}`} onClick={onPick} onMouseEnter={play} onMouseLeave={stop} onFocus={play} onBlur={stop} title={preset.label}>

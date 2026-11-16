@@ -80,6 +80,8 @@ export interface ChatTurn {
   started_at: number;
   before?: Snapshot;
   changes?: TurnChanges;
+  /** The agent waits for the person to allow or refuse a program ("Ask each time" in Settings). */
+  permission?: { request_id: string; title: string; detail?: string; options: { id: string; name: string; kind: string }[] };
 }
 
 /** One conversation. Each project has its own list, so a poster's chat never shows up in a video project. */
@@ -113,6 +115,8 @@ interface AgentState {
   cancel(): Promise<void>;
   clear(): Promise<void>;
   handle(event: AgentEventEnvelope): void;
+  /** Answers the open permission request of the last turn. No option refuses. */
+  answerPermission(optionId?: string): Promise<void>;
 }
 
 let nextId = Date.now();
@@ -139,7 +143,7 @@ function readAll(): Record<string, StoredProjectChats> {
 function storable(chat: Chat): Chat {
   return {
     ...chat,
-    turns: chat.turns.slice(-MAX_TURNS).map(({ before: _before, ...t }) => ({ ...t, ...(t.state === "working" ? { state: "cancelled" as const } : {}) })),
+    turns: chat.turns.slice(-MAX_TURNS).map(({ before: _before, permission: _permission, ...t }) => ({ ...t, ...(t.state === "working" ? { state: "cancelled" as const } : {}) })),
   };
 }
 
@@ -255,6 +259,16 @@ export const useAgent = create<AgentState>((set, get) => ({
     await get().newChat();
   },
 
+  async answerPermission(optionId) {
+    const last = get().turns.at(-1);
+    const request = last?.permission;
+    if (!last || !request) return;
+    const chosen = request.options.find((o) => o.id === optionId);
+    // The agent reports the outcome as a tool step.
+    set((s) => ({ turns: s.turns.map((t) => (t.id === last.id ? { ...t, permission: undefined } : t)) }));
+    await useEditor.getState().backend?.agentPermission(last.agent as AgentId, request.request_id, chosen?.id);
+  },
+
   handle(event) {
     // After a turn ends, compare the project with how it was when the person sent the message.
     // Changes made through MCP reach the editor through the file watcher a moment later.
@@ -285,10 +299,12 @@ export const useAgent = create<AgentState>((set, get) => ({
             : [...last.steps, { id: event.id, title: event.title, status: event.status, ...(event.kind ? { kind: event.kind } : {}) }];
           return update({ steps });
         }
+        case "permission":
+          return update({ permission: { request_id: event.request_id, title: event.title, ...(event.detail ? { detail: event.detail } : {}), options: event.options } });
         case "done":
-          return { ...update({ state: event.stop_reason === "cancelled" ? "cancelled" : "done", elapsed_ms: event.elapsed_ms }), status: "idle" as const };
+          return { ...update({ state: event.stop_reason === "cancelled" ? "cancelled" : "done", elapsed_ms: event.elapsed_ms, permission: undefined }), status: "idle" as const };
         case "error":
-          return { ...update({ state: "error", error: event.message }), status: "idle" as const };
+          return { ...update({ state: "error", error: event.message, permission: undefined }), status: "idle" as const };
         default:
           return {};
       }

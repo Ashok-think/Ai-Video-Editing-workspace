@@ -1,9 +1,9 @@
 import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
-import { AgentSession, agentInstructions, listAgents, mcpServerOf, permissionDecision, quoteForCmd, resolveLaunch, spawnSpec, type AgentEvent, type ExtraMcpServer } from "../src/index.ts";
+import { AgentSession, agentInstructions, classifyPermission, listAgents, mcpServerOf, permissionDecision, quoteForCmd, resolveLaunch, spawnSpec, type AgentEvent, type ExtraMcpServer, type ProgramMode } from "../src/index.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const tsxCli = path.join(root, "node_modules/tsx/dist/cli.mjs");
@@ -16,7 +16,7 @@ async function tempProject() {
   return dir;
 }
 
-function session(dir: string, events: AgentEvent[], more: { extraMcp?: ExtraMcpServer[]; allowAgentMcp?: boolean; env?: NodeJS.ProcessEnv } = {}) {
+function session(dir: string, events: AgentEvent[], more: { extraMcp?: ExtraMcpServer[]; allowAgentMcp?: boolean; env?: NodeJS.ProcessEnv; programs?: () => ProgramMode } = {}) {
   return new AgentSession({
     launch: { command: process.execPath, args: [tsxCli, mockAgent] },
     cwd: dir,
@@ -146,6 +146,16 @@ describe("permissions", () => {
     expect(permissionDecision(req("Fetch https://example.com", "fetch"), added, true)).toBe("no");
   });
 
+  it("with \"Let agents run programs\" on, allows the agent's own tools, but never a direct edit of project.json", () => {
+    const added = ["layerstage"];
+    expect(classifyPermission(req("npx hyperframes render", "execute"), added)).toBe("program");
+    expect(permissionDecision(req("npx hyperframes render", "execute"), added, false, "always")).toBe("yes");
+    expect(permissionDecision(req("npx hyperframes render", "execute"), added, false, "never")).toBe("no");
+    expect(classifyPermission(req("Edit ~/Documents/LayerStage/x/project.json", "edit"), added)).toBe("protected");
+    expect(permissionDecision(req("Edit ~/Documents/LayerStage/x/project.json", "edit"), added, false, "always")).toBe("no");
+    expect(permissionDecision(req("Write renders/intro.html", "edit"), added, false, "always")).toBe("yes");
+  });
+
   it("passes added servers to the agent and applies the rules to its requests", async () => {
     const dir = await tempProject();
     const events: AgentEvent[] = [];
@@ -164,6 +174,37 @@ describe("permissions", () => {
       expect(replies(events)).toBe("allow");
       events.length = 0;
       await s.prompt("ask: rm -rf /|execute|");
+      expect(replies(events)).toMatch(/reject$/);
+      // The person is told how to allow programs.
+      expect(replies(events)).toContain("Let agents run programs");
+    } finally {
+      s.close();
+    }
+  }, 60000);
+
+  it("\"Ask each time\": the chat asks, and the agent gets the person's answer", async () => {
+    const dir = await tempProject();
+    const events: AgentEvent[] = [];
+    const s = session(dir, events, { programs: () => "ask" });
+    try {
+      const answer = async (option: string | undefined) => {
+        const ask = await vi.waitFor(() => {
+          const e = events.find((x) => x.type === "permission");
+          if (!e) throw new Error("no permission event yet");
+          return e as Extract<AgentEvent, { type: "permission" }>;
+        }, { timeout: 30000 });
+        expect(ask.title).toBe("npx hyperframes render intro.html");
+        expect(ask.options.map((o) => o.kind)).toEqual(["allow_once", "reject_once"]);
+        s.answerPermission(ask.request_id, option);
+      };
+      let turn = s.prompt("ask: npx hyperframes render intro.html|execute|");
+      await answer("allow");
+      await turn;
+      expect(replies(events)).toBe("allow");
+      events.length = 0;
+      turn = s.prompt("ask: npx hyperframes render intro.html|execute|");
+      await answer(undefined);
+      await turn;
       expect(replies(events)).toBe("reject");
     } finally {
       s.close();

@@ -7,3 +7,6 @@ export * from "./text.ts";
 export * from "./animate.ts";
 export * from "./keyframes.ts";
 export * from "./motion.ts";
+export * from "./looks.ts";
+export * from "./beats.ts";
+export * from "./autocut.ts";

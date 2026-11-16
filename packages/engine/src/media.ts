@@ -178,3 +178,20 @@ export async function extractFramePng(file: string, seconds: number, maxWidth = 
   if (code !== 0 || png.length < 8) throw new MediaProbeError(`Could not read a frame at ${seconds.toFixed(1)}s${err.trim() ? `: ${err.trim()}` : ""}`);
   return png;
 }
+
+/** The sound of a file as mono samples at `rate` Hz (at most `maxSeconds`), for beat detection. */
+export async function decodeAudioMono(file: string, rate = 22050, maxSeconds = 300, ffmpegPath?: string): Promise<Float32Array> {
+  const info = await resolveFfmpeg(ffmpegPath);
+  const args = ["-hide_banner", "-loglevel", "error", "-nostdin", "-i", file, "-vn", "-t", String(maxSeconds), "-ac", "1", "-ar", String(rate), "-f", "f32le", "pipe:1"];
+  const child = spawn(info.path, args, { stdio: ["ignore", "pipe", "pipe"] });
+  const chunks: Buffer[] = [];
+  let err = "";
+  child.stdout.on("data", (c: Buffer) => chunks.push(c));
+  child.stderr.on("data", (d: Buffer) => (err = (err + d.toString()).slice(-2000)));
+  const code = await new Promise<number>((resolve) => child.on("close", (c) => resolve(c ?? 1)));
+  if (code !== 0) throw new MediaProbeError(`Could not read the sound of ${file}${err.trim() ? `: ${err.trim()}` : ""}`);
+  const all = Buffer.concat(chunks);
+  const out = new Float32Array(Math.floor(all.length / 4));
+  for (let i = 0; i < out.length; i++) out[i] = all.readFloatLE(i * 4);
+  return out;
+}

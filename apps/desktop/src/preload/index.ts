@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { Patch, Project } from "@layerstage/core";
-import type { AgentId, TurnRequest } from "@layerstage/agents/types";
+import type { AgentId, ProgramMode, TurnRequest } from "@layerstage/agents/types";
 import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type ExternalApp, type McpServerInput, type MenuCommand, type NewProjectRequest, type ProviderCheck, type ProviderInput, type UpdateState, type WorkspaceBridge } from "../shared/api.ts";
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
@@ -18,6 +18,7 @@ const bridge: WorkspaceBridge = {
   revealInFolder: (file: string) => ipcRenderer.invoke(IPC.reveal, file),
   importAssets: () => ipcRenderer.invoke(IPC.importAssets),
   addLibraryFont: (fontId: string) => ipcRenderer.invoke(IPC.addLibraryFont, fontId),
+  addLibrarySound: (soundId: string) => ipcRenderer.invoke(IPC.addLibrarySound, soundId),
   listAgents: () => ipcRenderer.invoke(IPC.listAgents),
   agentPrompt: (request: TurnRequest) => ipcRenderer.invoke(IPC.agentPrompt, request),
   agentCancel: (agent: AgentId) => ipcRenderer.invoke(IPC.agentCancel, agent),
@@ -52,6 +53,8 @@ const bridge: WorkspaceBridge = {
   removeMcpServer: (id: string) => ipcRenderer.invoke(IPC.removeMcpServer, id),
   testMcpServer: (id: string) => ipcRenderer.invoke(IPC.testMcpServer, id),
   setAllowAgentMcp: (allow: boolean) => ipcRenderer.invoke(IPC.setAllowAgentMcp, allow),
+  setRunPrograms: (mode: ProgramMode) => ipcRenderer.invoke(IPC.setRunPrograms, mode),
+  agentPermission: (agent: AgentId, requestId: string, optionId?: string) => ipcRenderer.invoke(IPC.agentPermission, agent, requestId, optionId),
   updateState: () => ipcRenderer.invoke(IPC.updateState),
   checkForUpdates: () => ipcRenderer.invoke(IPC.updateCheck),
   installUpdate: () => ipcRenderer.invoke(IPC.updateInstall),

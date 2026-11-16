@@ -4,7 +4,7 @@
  * methods, and the main process validates every argument.
  */
 import type { Patch, PatchResult, Project } from "@layerstage/core";
-import type { AgentEvent, AgentId, AgentInfo, ApiProviderInfo, TurnRequest } from "@layerstage/agents/types";
+import type { AgentEvent, AgentId, AgentInfo, ApiProviderInfo, ProgramMode, TurnRequest } from "@layerstage/agents/types";
 
 export interface OpenedProject {
   project: Project;
@@ -184,6 +184,8 @@ export interface WorkspaceBridge {
   revealInFolder(file: string): Promise<void>;
   /** Adds a font from the bundled library to the open project (once). */
   addLibraryFont(fontId: string): Promise<{ asset_id: string; project: Project }>;
+  /** Adds a bundled sound effect to the open project (once). */
+  addLibrarySound(soundId: string): Promise<{ asset_id: string; project: Project }>;
   /** Shows a file picker for images and fonts and copies the chosen files into the project. */
   importAssets(): Promise<ImportOutcome>;
   listAgents(): Promise<AgentInfo[]>;
@@ -232,6 +234,9 @@ export interface WorkspaceBridge {
   /** Starts the server, lists its tools and stops it. */
   testMcpServer(id: string): Promise<McpServerCheck>;
   setAllowAgentMcp(allow: boolean): Promise<McpServersInfo>;
+  setRunPrograms(mode: ProgramMode): Promise<McpServersInfo>;
+  /** Answers an agent's permission event ("Ask each time"). No option rejects. */
+  agentPermission(agent: AgentId, requestId: string, optionId?: string): Promise<void>;
   updateState(): Promise<UpdateState>;
   /** Looks for a newer version now. */
   checkForUpdates(): Promise<UpdateState>;
@@ -273,6 +278,8 @@ export interface McpServersInfo {
   servers: McpServerInfo[];
   /** Let Claude Code and Codex in LayerStage's chat use the MCP servers set up in those programs. */
   allow_agent_mcp: boolean;
+  /** Let agents run programs on this computer (HyperFrames, FFmpeg, Remotion): never, ask each time, or always. */
+  run_programs: ProgramMode;
 }
 
 export interface McpServerCheck {
@@ -349,11 +356,14 @@ export const IPC = {
   duplicateProject: "layerstage:duplicate-project",
   deleteProject: "layerstage:delete-project",
   addLibraryFont: "layerstage:add-library-font",
+  addLibrarySound: "layerstage:add-library-sound",
   listMcpServers: "layerstage:list-mcp-servers",
   saveMcpServer: "layerstage:save-mcp-server",
   removeMcpServer: "layerstage:remove-mcp-server",
   testMcpServer: "layerstage:test-mcp-server",
   setAllowAgentMcp: "layerstage:set-allow-agent-mcp",
+  setRunPrograms: "layerstage:set-run-programs",
+  agentPermission: "layerstage:agent-permission",
   updateState: "layerstage:update-state",
   updateCheck: "layerstage:update-check",
   updateInstall: "layerstage:update-install",

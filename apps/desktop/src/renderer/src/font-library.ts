@@ -36,3 +36,13 @@ export function loadPreviews(fonts: LibraryFont[] = FONT_LIBRARY): Promise<void>
     }),
   ).then(() => undefined);
 }
+
+// ---------------------------------------------------------------- sound effects
+
+const soundUrls = import.meta.glob("../../../../../packages/sfx/files/*.wav", { query: "?url", import: "default", eager: true }) as Record<string, string>;
+const soundByFile = new Map(Object.entries(soundUrls).map(([k, v]) => [k.split("/").pop()!, v]));
+
+/** URL of a bundled sound effect inside the editor bundle, for previews and the browser build. */
+export function librarySoundUrl(sound: { file: string }): string | undefined {
+  return soundByFile.get(sound.file.split("/").pop()!);
+}

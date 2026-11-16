@@ -2,7 +2,7 @@ import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type IpcMainInvokeEvent } from "electron";
 import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import { isApiAgent, isCliAgent, type AgentId, type TurnRequest } from "@layerstage/agents/types";
+import { isApiAgent, isCliAgent, type AgentId, type ProgramMode, type TurnRequest } from "@layerstage/agents/types";
 import { AUDIO_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_EXTENSIONS, VIDEO_EXTENSIONS } from "@layerstage/engine";
 import { ASSET_SCHEME, IPC, type ExportRequest, type ExternalApp, type McpServerInput, type NewProjectRequest, type OpenedProject, type ProviderCheck, type ProviderInput } from "../shared/api.ts";
 import { AgentService } from "./agent-service.ts";
@@ -233,6 +233,10 @@ function registerIpc() {
     if (typeof fontId !== "string" || fontId.length > 100) throw new Error("Invalid font");
     return service.addLibraryFont(fontId);
   });
+  handle(IPC.addLibrarySound, async (soundId: string) => {
+    if (typeof soundId !== "string" || soundId.length > 100) throw new Error("Invalid sound");
+    return service.addLibrarySound(soundId);
+  });
   handle(IPC.listMcpServers, () => mcpServers.list());
   handle(IPC.saveMcpServer, async (input: McpServerInput) => {
     const saved = await mcpServers.save(input);
@@ -248,6 +252,15 @@ function registerIpc() {
     const info = await mcpServers.setAllowAgentMcp(Boolean(allow));
     agents.resetAll();
     return info;
+  });
+  handle(IPC.setRunPrograms, async (mode: ProgramMode) => {
+    const info = await mcpServers.setRunPrograms(mode);
+    // The agent's instructions say what it may do, so the next message starts a fresh session.
+    agents.resetAll();
+    return info;
+  });
+  handle(IPC.agentPermission, async (agent: AgentId, requestId: string, optionId?: string) => {
+    if (validAgent(agent) && typeof requestId === "string") agents.answerPermission(agent, requestId, typeof optionId === "string" ? optionId : undefined);
   });
   handle(IPC.updateState, async () => updates.get());
   handle(IPC.updateCheck, () => updates.check());

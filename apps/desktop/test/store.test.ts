@@ -26,6 +26,9 @@ function fakeBackend() {
     addLibraryFont: async () => {
       throw new Error("n/a");
     },
+    addLibrarySound: async () => {
+      throw new Error("n/a");
+    },
     listAgents: async () => [],
     agentPrompt: async () => ({ ok: false, error: "n/a" }),
     agentCancel: async () => undefined,
@@ -58,13 +61,15 @@ function fakeBackend() {
     addSkill: async () => null,
     removeSkill: async () => undefined,
     setSkillEnabled: async () => undefined,
-    listMcpServers: async () => ({ servers: [], allow_agent_mcp: true }),
+    listMcpServers: async () => ({ servers: [], allow_agent_mcp: true, run_programs: "never" }),
     saveMcpServer: async () => {
       throw new Error("n/a");
     },
     removeMcpServer: async () => undefined,
     testMcpServer: async () => ({ ok: false, message: "n/a", tools: [], ms: 0 }),
-    setAllowAgentMcp: async () => ({ servers: [], allow_agent_mcp: true }),
+    setAllowAgentMcp: async () => ({ servers: [], allow_agent_mcp: true, run_programs: "never" }),
+    setRunPrograms: async () => ({ servers: [], allow_agent_mcp: true, run_programs: "never" }),
+    agentPermission: async () => undefined,
     updateState: async () => ({ status: "off", current: "test", manual: true, auto: false }),
     checkForUpdates: async () => ({ status: "off", current: "test", manual: true, auto: false }),
     installUpdate: async () => undefined,

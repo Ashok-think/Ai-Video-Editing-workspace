@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from "react";
-import { Captions, Clapperboard, Film, Image as ImageIcon, Music, Palette, Plus, Search, Shapes, Sparkles, Square, Type, Upload, Minus, RectangleHorizontal, Trash2, Copy, Wand2 } from "lucide-react";
-import { CaptionsPanel, EffectsPanel, TemplatesPanel } from "./CreatorPanels.tsx";
+import { Aperture, Captions, ChevronLeft, ChevronRight, Clapperboard, Film, Image as ImageIcon, Music, Palette, Plus, Search, Shapes, SlidersHorizontal, Sparkles, Square, Type, Upload, Minus, RectangleHorizontal, Trash2, Copy, Wand2, Zap } from "lucide-react";
+import { AdjustLibrary, CinematicPanel, EffectsLibrary, FiltersLibrary, LibraryPage, SoundsLibrary } from "./Library.tsx";
+import { CaptionsPanel, EffectsPanel, StyleGridPublic, TemplatesPanel } from "./CreatorPanels.tsx";
 import { TICKS_PER_SECOND, usageOf, type AssetKind, type Composition, type Project } from "@layerstage/core";
-import { addAudio, addComposition, addImage, addShape, addText, addVideo, FORMAT_PRESETS, textStyleOps, type ShapePreset, type TextPreset } from "@layerstage/edits";
+import { addAudio, addComposition, addImage, addShape, addText, addVideo, applyStyleToText, FORMAT_PRESETS, textStyleOps, type ShapePreset, type TextPreset } from "@layerstage/edits";
 import { findComposition, type FontRef, type TextNode } from "@layerstage/core";
 import { FontList } from "./FontPicker.tsx";
 import { WEB_IMPORT_ACCEPT } from "../backend.ts";
@@ -29,6 +30,9 @@ const VIDEO_TABS: { id: LeftTab; label: string; icon: React.ReactNode }[] = [
   { id: "text", label: "Text", icon: <Type size={16} /> },
   { id: "captions", label: "Captions", icon: <Captions size={16} /> },
   { id: "effects", label: "Effects", icon: <Sparkles size={16} /> },
+  { id: "filters", label: "Filters", icon: <Aperture size={16} /> },
+  { id: "adjust", label: "Adjust", icon: <SlidersHorizontal size={16} /> },
+  { id: "autocut", label: "Auto cut", icon: <Zap size={16} /> },
   { id: "templates", label: "Templates", icon: <Wand2 size={16} /> },
   { id: "shapes", label: "Shapes", icon: <Shapes size={16} /> },
   { id: "brand", label: "Brand", icon: <Palette size={16} /> },
@@ -42,8 +46,14 @@ export function VideoTabs() {
   const showLeft = useEditor((s) => s.layout.showLeft);
   const setLeftTab = useEditor((s) => s.setLeftTab);
   const setLayout = useEditor((s) => s.setLayout);
+  const strip = useRef<HTMLDivElement>(null);
+  const scroll = (dir: number) => strip.current?.scrollBy({ left: dir * 160, behavior: "smooth" });
   return (
-    <nav className="video-tabs" aria-label="Library" data-testid="video-tabs">
+    <div className="video-tabs-wrap">
+    <button className="tabs-arrow" aria-label="More tabs to the left" onClick={() => scroll(-1)}>
+      <ChevronLeft size={14} />
+    </button>
+    <nav className="video-tabs" aria-label="Library" data-testid="video-tabs" ref={strip}>
       {VIDEO_TABS.map((t) => (
         <button
           key={t.id}
@@ -56,6 +66,10 @@ export function VideoTabs() {
         </button>
       ))}
     </nav>
+    <button className="tabs-arrow" aria-label="More tabs to the right" onClick={() => scroll(1)}>
+      <ChevronRight size={14} />
+    </button>
+    </div>
   );
 }
 
@@ -87,20 +101,33 @@ export function LeftPanel() {
   const comp = useComposition();
   const video = comp?.kind === "video";
   // Tabs that only make sense in videos fall back to Media in a still.
-  const shown = !video && (tab === "audio" || tab === "captions" || tab === "effects") ? "media" : tab;
+  const shown = !video && (["audio", "captions", "effects", "autocut"] as LeftTab[]).includes(tab) ? "media" : tab;
   return (
     <aside className={`left-panel${video ? " video-mode" : ""}`} data-testid="left-panel">
       {video && <VideoTabs />}
       {shown === "media" && <MediaPanel />}
-      {shown === "audio" && <MediaPanel only="audio" />}
+      {shown === "audio" && <AudioPanel />}
       {shown === "captions" && <CaptionsPanel />}
-      {shown === "effects" && <EffectsPanel />}
+      {shown === "effects" && (video ? <EffectsLibrary /> : <EffectsPanel />)}
+      {shown === "filters" && <FiltersLibrary />}
+      {shown === "adjust" && <AdjustLibrary />}
+      {shown === "autocut" && <CinematicPanel />}
       {shown === "templates" && <TemplatesPanel />}
       {shown === "text" && <TextPanel />}
       {shown === "shapes" && <ShapesPanel />}
       {shown === "brand" && <BrandPanel />}
       {shown === "scenes" && <ScenesPanel />}
     </aside>
+  );
+}
+
+/** CapCut's Audio tab: your files and the bundled sound effects. */
+function AudioPanel() {
+  const [page, setPage] = useState<"yours" | "sfx">("yours");
+  return (
+    <LibraryPage<"yours" | "sfx"> title="Audio" testId="audio-library" value={page} onChange={setPage} items={[{ id: "yours", label: "Yours" }, { id: "sfx", label: "Sound effects" }]}>
+      {page === "yours" ? <MediaPanel only="audio" /> : <SoundsLibrary />}
+    </LibraryPage>
   );
 }
 
@@ -262,25 +289,88 @@ const TEXT_PRESETS: { id: TextPreset; label: string; sample: string; size: numbe
   { id: "caption", label: "Caption", sample: "Add a caption", size: 11 },
 ];
 
-function TextPanel() {
+function TextPresets() {
   const add = useAdd();
+  return (
+    <div className="preset-list">
+      {TEXT_PRESETS.map((p) => (
+        <button key={p.id} className="text-preset" data-testid={`add-text-${p.id}`} onClick={() => void add(`Add ${p.label.toLowerCase()}`, (proj, c, t) => addText(proj, c, p.id, t))}>
+          <span style={{ fontSize: p.size, fontWeight: p.id === "heading" ? 800 : p.id === "subheading" ? 650 : 400 }}>{p.sample}</span>
+          <span className="muted">{p.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FontsBlock() {
   // Re-render when the selection changes, for the note above the font list.
   useEditor((s) => s.selectedNodeIds);
+  const n = selectedTexts().length;
+  return (
+    <>
+      <p className="panel-note" data-testid="font-library-note">{n ? `Pick a font for the ${n} selected text layer${n === 1 ? "" : "s"}.` : "Pick a font to add a heading in it. Select text first to change its font."}</p>
+      <FontList testId="font-library" onPick={(font) => pickFont(font)} />
+    </>
+  );
+}
+
+const FONT_NOTE = "Every library font is free to use (Open Font License or Apache) and is copied into the project, so it renders the same everywhere.";
+
+/** Stills (Canva-like): one simple page. Videos: CapCut's sub-pages on the left. */
+function TextPanel() {
+  const comp = useComposition();
+  if (comp?.kind === "video") return <VideoTextPanel />;
   return (
     <div className="panel" data-testid="text-panel">
       <PanelHead title="Text" />
-      <div className="preset-list">
-        {TEXT_PRESETS.map((p) => (
-          <button key={p.id} className="text-preset" data-testid={`add-text-${p.id}`} onClick={() => void add(`Add ${p.label.toLowerCase()}`, (proj, c, t) => addText(proj, c, p.id, t))}>
-            <span style={{ fontSize: p.size, fontWeight: p.id === "heading" ? 800 : p.id === "subheading" ? 650 : 400 }}>{p.sample}</span>
-            <span className="muted">{p.label}</span>
-          </button>
-        ))}
-      </div>
+      <TextPresets />
       <h3 className="group-title">Fonts</h3>
-      <p className="panel-note" data-testid="font-library-note">{selectedTexts().length ? `Pick a font for the ${selectedTexts().length} selected text layer${selectedTexts().length === 1 ? "" : "s"}.` : "Pick a font to add a heading in it. Select text first to change its font."}</p>
-      <FontList testId="font-library" onPick={(font) => pickFont(font)} />
-      <p className="panel-foot">New text uses your brand fonts and colours. Every library font is free to use (Open Font License or Apache) and is copied into the project, so it renders the same everywhere.</p>
+      <FontsBlock />
+      <p className="panel-foot">New text uses your brand fonts and colours. {FONT_NOTE}</p>
+    </div>
+  );
+}
+
+function VideoTextPanel() {
+  const [page, setPage] = useState<"add" | "fonts" | "styles">("add");
+  const project = useEditor((s) => s.project);
+  const edit = useEditor((s) => s.edit);
+  useEditor((s) => s.selectedNodeIds);
+  const texts = selectedTexts();
+  return (
+    <div className="panel" data-testid="text-panel">
+      <LibraryPage<"add" | "fonts" | "styles">
+        title="Text"
+        value={page}
+        onChange={setPage}
+        items={[
+          { id: "add", label: "Add text" },
+          { id: "fonts", label: "Fonts" },
+          { id: "styles", label: "Text styles" },
+        ]}
+      >
+        {page === "add" && (
+          <>
+            <TextPresets />
+            <p className="panel-foot">Added at the playhead in your brand fonts and colours. For timed subtitles, use Captions.</p>
+          </>
+        )}
+        {page === "fonts" && (
+          <>
+            <FontsBlock />
+            <p className="panel-foot">{FONT_NOTE}</p>
+          </>
+        )}
+        {page === "styles" && project && (
+          <>
+            <p className={`lib-target${texts.length ? "" : " none"}`} data-testid="lib-target">
+              {texts.length ? `Applies to ${texts.length === 1 ? `“${texts[0]!.name}”` : `${texts.length} text layers`}` : "Select text on the timeline or the canvas, then pick a style."}
+            </p>
+            {texts.length > 0 && <StyleGridPublic project={project} testId="text-lib-style" onPick={(id) => void edit(`Style ${id}`, texts.flatMap((t) => applyStyleToText(project, t, id)))} />}
+          </>
+        )}
+      </LibraryPage>
     </div>
   );
 }

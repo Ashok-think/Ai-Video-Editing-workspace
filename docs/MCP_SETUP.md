@@ -92,6 +92,10 @@ args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/
 | `motion_set` | CapCut-style In, Out and Loop animations for layers in a video, each with a length in seconds; `none` removes one. The editor's Animation tab shows the same choices |
 | `composition_animate` | Animate every layer at once. On a still poster it makes a new video in which the layers enter one after another, still linked to the shared copy and brand |
 | `media_frames` | Shows the agent an image asset or up to 8 frames of a video asset, for example a reference the person attached in the chat, so it can rebuild it as editable layers |
+| `filter_apply` | A film look (cinematic, moody, warm-film, golden-hour, cool-blue, noir, vintage, vivid, matte, dramatic) at a strength, on chosen picture and video layers or on the whole composition (like an adjustment layer); `none` removes it |
+| `adjust_set` | Colour by hand: brightness, exposure, contrast, saturation, temperature, tint, fade and vignette, on layers or the whole composition |
+| `sfx_add` | Place a bundled sound effect (whoosh, fast whoosh, impact, riser, pop, click, glitch, swoosh down) at a time, as its own audio clip |
+| `cinematic_edit` | Cuts the project's clips on the beat of a song into a new video: push-ins, a film grade, letterbox bars, fades and sound effects on the cuts. Every shot, sound and bar is its own editable layer |
 | `style_apply` | Give text layers a look: bold captions, highlight box, neon, explainer, minimal, retro or news |
 | `motion_apply` | Entrance or exit animation for layers: pop, zoom-punch, slide-up, slide-left, drop, spin-in, bounce, shake, typewriter (text types itself out), pulse, float, fades |
 | `media_import` | Bring in an image, video or audio file made by another tool, for example a voice-over or an AI video clip: a public `https` link, or the full path of a file in the project, Downloads, Desktop, Movies or Videos, Music, the temp folder or a folder in `LAYERSTAGE_IMPORT_DIRS`. At most 500 MB; the file must decode as real media; links to this computer or the local network are refused. `generator` records what made it |

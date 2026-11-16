@@ -46,10 +46,13 @@ describe("Video Director MCP over stdio", () => {
     const client = await connect(await tempProject());
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "adjust_set",
       "captions_add",
+      "cinematic_edit",
       "composition_animate",
       "composition_create",
       "export_composition",
+      "filter_apply",
       "fonts_list",
       "media_add",
       "media_frames",
@@ -61,6 +64,7 @@ describe("Video Director MCP over stdio", () => {
       "project_summary",
       "project_validate",
       "render_preview",
+      "sfx_add",
       "storyboard_create",
       "style_apply",
       "text_style_set",
@@ -311,6 +315,35 @@ describe("Video Director MCP over stdio", () => {
     expect(frames.content.filter((c) => c.type === "image").length).toBe(3);
     const still = (await client.callTool({ name: "media_frames", arguments: { asset_id: "logo-mark" } })) as { content: { type: string }[] };
     expect(still.content.filter((c) => c.type === "image").length).toBe(1);
+  }, 60000);
+
+  it("grades colour, adds sound effects and makes a cinematic edit cut to the music", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    expect(data(await client.callTool({ name: "filter_apply", arguments: { composition_id: "reel", look: "cinematic" } })).ok).toBe(true);
+    expect(data(await client.callTool({ name: "adjust_set", arguments: { composition_id: "reel", node_ids: ["reel-background"], brightness: 10, temperature: -20 } })).ok).toBe(true);
+    let project = await readProject(dir);
+    const reel = project.compositions.find((c: { composition_id: string }) => c.composition_id === "reel");
+    expect(reel.grade.look).toBe("cinematic");
+    expect(reel.nodes.find((n: { node_id: string }) => n.node_id === "reel-background").adjust).toEqual({ brightness: 10, temperature: -20 });
+    expect((await client.callTool({ name: "filter_apply", arguments: { composition_id: "reel", node_ids: ["reel-headline"], look: "noir" } })).isError).toBe(true);
+
+    const sfx = data(await client.callTool({ name: "sfx_add", arguments: { composition_id: "reel", sound: "impact", start_seconds: 4.4 } }));
+    expect(sfx.ok).toBe(true);
+    project = await readProject(dir);
+    expect(project.assets["sound-impact"].license.name).toContain("CC0");
+
+    const edit = data(await client.callTool({ name: "cinematic_edit", arguments: { seconds: 8 } }));
+    expect(edit).toMatchObject({ ok: true });
+    expect(edit.shots).toBeGreaterThanOrEqual(3);
+    project = await readProject(dir);
+    const cine = project.compositions.find((c: { composition_id: string }) => c.composition_id === edit.composition_id);
+    expect(cine.grade.look).toBe("cinematic");
+    expect(cine.nodes.some((n: { type: string; role?: string }) => n.type === "audio" && n.role === "music")).toBe(true);
+    expect(cine.nodes.every((n: { provenance: { source: string } }) => n.provenance.source === "agent")).toBe(true);
+    // The grade shows up in the rendered frame.
+    const frame = (await client.callTool({ name: "render_preview", arguments: { composition_id: edit.composition_id, time_seconds: 3 } })) as { content: { type: string }[] };
+    expect(frame.content.some((c) => c.type === "image")).toBe(true);
   }, 60000);
 
   it("renders a preview image without touching the project", async () => {

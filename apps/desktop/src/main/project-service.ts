@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { utilityProcess, type UtilityProcess } from "electron";
 import { creditsFor, parseProject, type Asset, type PatchResult, type Project } from "@layerstage/core";
 import { FORMAT_IDS, newProject, slugify } from "@layerstage/edits";
-import { LOCK_FILE, PROJECT_FILE, ProjectStore, fontsDir, importLibraryFont, importMediaFile, resolveInside, serializeProject } from "@layerstage/engine";
+import { LOCK_FILE, PROJECT_FILE, ProjectStore, fontsDir, importLibraryFont, importLibrarySound, sfxDir, importMediaFile, resolveInside, serializeProject } from "@layerstage/engine";
 import type { CreditsSummary, ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, NewProjectRequest, OpenedProject } from "../shared/api.ts";
 import type { ExportJob, WorkerMessage } from "./export-worker.ts";
 import { parseRange } from "./range.ts";
@@ -46,6 +46,19 @@ export class ProjectService {
     const dir = fontsDir(import.meta.dirname);
     if (!dir) throw new Error("The font library is missing from this installation.");
     const r = await importLibraryFont(store, fontId, { dir, actor: "desktop-editor" });
+    if (r.result) {
+      if (!r.result.ok) throw new Error(r.result.issues[0]?.message ?? r.result.reason);
+      this.lastRevision = r.result.revision;
+    }
+    return { asset_id: r.asset_id, project: store.project };
+  }
+
+  /** Adds a bundled sound effect (resources/sfx when installed, packages/sfx in development). */
+  async addLibrarySound(soundId: string): Promise<{ asset_id: string; project: Project }> {
+    const store = this.requireStore();
+    const dir = sfxDir(import.meta.dirname);
+    if (!dir) throw new Error("The sound library is missing from this installation.");
+    const r = await importLibrarySound(store, soundId, { dir, actor: "desktop-editor" });
     if (r.result) {
       if (!r.result.ok) throw new Error(r.result.issues[0]?.message ?? r.result.reason);
       this.lastRevision = r.result.revision;

@@ -48,7 +48,11 @@ import {
   buildStoryboard,
   mediaMaxDuration,
   IN_PRESETS,
+  LOOKS,
   LOOP_PRESETS,
+  applyLook,
+  detectBeats,
+  planAutoCut,
   OUT_PRESETS,
   animateComposition,
   setMotion,
@@ -58,7 +62,8 @@ import {
   type MotionPreset,
   type StyleId,
 } from "@layerstage/edits";
-import { LocalRenderer, ProjectStore, exportPng, exportVideo, extractFramePng, fontsDir, importLibraryFont, importMediaFile, resolveInside } from "@layerstage/engine";
+import { LocalRenderer, ProjectStore, decodeAudioMono, exportPng, exportVideo, extractFramePng, fontsDir, importLibraryFont, importLibrarySound, importMediaFile, resolveInside } from "@layerstage/engine";
+import { SFX_LIBRARY } from "@layerstage/sfx";
 import { FONT_CATEGORIES, FONT_LIBRARY, findLibraryFont, libraryAssetId } from "@layerstage/fonts";
 import { loadImage } from "@napi-rs/canvas";
 import { checkLocalFile, downloadMedia, importFolders, type DownloadOptions } from "./media-import.ts";
@@ -87,8 +92,9 @@ How to edit safely:
 8. For short-form looks use style_apply (bold captions, highlight box, neon, explainer, minimal, retro, news), motion_apply (pop, zoom-punch, slide, drop, spin-in, bounce, shake, fades) and captions_add (word-by-word captions from a script). storyboard_create also takes a style.
 9. Video and audio files in the project can be placed with media_add. Video layers have source_start (trim into the file), volume and fit; audio layers have source_start, volume, role (music, sfx, voice), fade_in and fade_out in ticks. Audio layers have no transform or animations.
 10. Media made by other tools (a voice-over from a text-to-speech MCP server such as ElevenLabs, a clip from a video model such as Higgsfield, Kling or Veo, a stock photo) comes in with media_import: pass the https link or the full path of the saved file, and the generator's name. Then place it with media_add. For a voice-over with word timing, pass the timing to captions_add (words, or the alignment object from the text-to-speech response) so captions match the speech exactly. Generated clips are flattened pixels: keep titles and captions as LayerStage text layers on top, so they stay editable.
-11. When the person gives a reference (an image or video asset they imported, often mentioned with @), call media_frames to look at it, then rebuild what you see as editable layers: matching layout, colours, fonts from the library, text and motion. Do not just place the reference itself.
-12. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
+11. Colour: filter_apply puts a film look (cinematic, moody, warm-film, noir, ...) on chosen picture and video layers, or on the whole composition; adjust_set sets brightness, contrast, saturation, temperature and more by hand. Sound effects: sfx_add places a bundled whoosh, impact, riser, pop, click or glitch at a time. For a music video or a "cinematic" edit, call cinematic_edit: it cuts the project's clips on the beat of a song and adds a grade, letterbox bars, fades and sound effects, all editable.
+12. When the person gives a reference (an image or video asset they imported, often mentioned with @), call media_frames to look at it, then rebuild what you see as editable layers: matching layout, colours, fonts from the library, text and motion. Do not just place the reference itself.
+13. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
 
 There is no code execution: do not try to add scripts, HTML or code to the project.
 
@@ -550,6 +556,166 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
           { actor: actor(), message: "Animation" },
         );
         return result.ok ? json({ ok: true, revision: result.revision, inverse_patch: result.inverse }) : patchResponse(result);
+      }),
+  );
+
+  const ADJUST_KEYS = ["brightness", "exposure", "contrast", "saturation", "temperature", "tint", "fade", "vignette"] as const;
+
+  server.registerTool(
+    "filter_apply",
+    {
+      title: "Apply a filter (colour grade)",
+      description: `Give picture and video layers, or a whole composition (leave out node_ids), a film look: ${LOOKS.map((l) => `${l.id} (${l.description})`).join(" ")} "none" removes it. strength 0 to 100.`,
+      inputSchema: z.object({
+        composition_id: Id,
+        node_ids: z.array(Id).max(100).optional(),
+        look: z.enum(["none", ...LOOKS.map((l) => l.id)] as [string, ...string[]]),
+        strength: z.number().min(0).max(100).optional(),
+      }),
+    },
+    ({ composition_id, node_ids, look, strength }) =>
+      guard(async () => {
+        const store = await current();
+        const result = await store.update((p) => applyLook(p, { composition_id, ...(node_ids ? { node_ids } : {}) }, look === "none" ? undefined : look, strength ?? 100), { actor: actor(), message: `Filter ${look}` });
+        return result.ok ? json({ ok: true, revision: result.revision, inverse_patch: result.inverse }) : patchResponse(result);
+      }),
+  );
+
+  server.registerTool(
+    "adjust_set",
+    {
+      title: "Adjust colour by hand",
+      description: "Set colour adjustments (each -100 to 100, 0 = unchanged; fade and vignette 0 to 100) on picture or video layers, or on a whole composition (leave out node_ids). Values you leave out stay as they are; pass reset: true to clear first.",
+      inputSchema: z.object({
+        composition_id: Id,
+        node_ids: z.array(Id).max(100).optional(),
+        reset: z.boolean().optional(),
+        ...Object.fromEntries(ADJUST_KEYS.map((k) => [k, z.number().min(k === "fade" || k === "vignette" ? 0 : -100).max(100).optional()])),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        const store = await current();
+        const values = Object.fromEntries(ADJUST_KEYS.filter((k) => (input as Record<string, unknown>)[k] !== undefined).map((k) => [k, Math.round((input as unknown as Record<string, number>)[k]!)]));
+        const result = await store.update(
+          (p) => {
+            const comp = findComposition(p, input.composition_id);
+            if (!comp) throw new Error(`Unknown composition "${input.composition_id}"`);
+            if (!input.node_ids?.length) return [{ op: "update_composition", composition_id: comp.composition_id, set: { grade: { ...(input.reset ? {} : (comp.grade ?? {})), ...values } } }];
+            return input.node_ids.map((id) => {
+              const n = findNode(p, id)?.node;
+              if (!n || (n.type !== "image" && n.type !== "video")) throw new Error(`"${id}" is not a picture or video layer`);
+              return { op: "update_node" as const, node_id: id, set: { adjust: { ...(input.reset ? {} : (n.adjust ?? {})), ...values } } };
+            });
+          },
+          { actor: actor(), message: "Adjust colour" },
+        );
+        return result.ok ? json({ ok: true, revision: result.revision, inverse_patch: result.inverse }) : patchResponse(result);
+      }),
+  );
+
+  server.registerTool(
+    "sfx_add",
+    {
+      title: "Add a sound effect",
+      description: `Place a bundled sound effect (free to use) on a video composition: ${SFX_LIBRARY.map((x) => `${x.id} (${x.label}, ${x.seconds}s)`).join(", ")}. A whoosh sounds best starting about 0.2 s before a cut.`,
+      inputSchema: z.object({ composition_id: Id, sound: z.enum(SFX_LIBRARY.map((x) => x.id) as [string, ...string[]]), start_seconds: z.number().min(0).max(3600), volume: z.number().min(0).max(2).optional() }),
+    },
+    ({ composition_id, sound, start_seconds, volume }) =>
+      guard(async () => {
+        const store = await current();
+        await store.reload();
+        const added = await importLibrarySound(store, sound, { actor: actor() });
+        if (added.result && !added.result.ok) return patchResponse(added.result);
+        let nodeId = "";
+        const result = await store.update(
+          (p) => {
+            const comp = findComposition(p, composition_id);
+            if (!comp || comp.kind !== "video") throw new Error(`"${composition_id}" is not a video composition`);
+            const tpf = ticksPerFrame(comp.fps);
+            const built = addAudio(p, comp, added.asset_id, Math.round(secondsToTicks(start_seconds) / tpf) * tpf, "sfx");
+            nodeId = built.id;
+            const op = stamp(built.ops, "sfx_add")[0]!;
+            if (op.op === "add_node" && op.node.type === "audio") {
+              op.node.fade_in = 0;
+              op.node.fade_out = 0;
+              if (volume !== undefined) op.node.volume = volume;
+            }
+            return built.ops;
+          },
+          { actor: actor(), message: `Sound ${sound}` },
+        );
+        return result.ok ? json({ ok: true, revision: result.revision, node_id: nodeId, inverse_patch: result.inverse }) : patchResponse(result);
+      }),
+  );
+
+  server.registerTool(
+    "cinematic_edit",
+    {
+      title: "Cut clips to a song, cinematic",
+      description:
+        "Makes a new video composition that cuts the project's video clips (and pictures) on the beat of a song, with slow push-ins and punch-ins on big hits, a film colour grade, letterbox bars, a fade from and to black, and sound effects (whoosh into cuts, riser and impact on the first drop). Everything is editable afterwards. music_asset_id defaults to the longest audio file; clip_asset_ids defaults to every video (else every picture).",
+      inputSchema: z.object({
+        music_asset_id: Id.optional(),
+        clip_asset_ids: z.array(Id).max(100).optional(),
+        seconds: z.number().min(3).max(300).optional(),
+        look: z.enum(["none", ...LOOKS.map((l) => l.id)] as [string, ...string[]]).optional(),
+        letterbox: z.boolean().optional(),
+        sfx: z.boolean().optional(),
+        pace: z.enum(["fast", "medium", "calm"]).optional(),
+        format: z.enum(["9:16", "4:5", "1:1", "16:9"]).optional(),
+        name: z.string().min(1).max(80).optional(),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        const store = await current();
+        const project = await store.reload();
+        const audio = Object.entries(project.assets).filter(([, a]) => a.kind === "audio").sort((a, b) => (b[1].duration ?? 0) - (a[1].duration ?? 0));
+        const musicId = input.music_asset_id ?? audio[0]?.[0];
+        const music = musicId ? project.assets[musicId] : undefined;
+        if (!musicId || !music || music.kind !== "audio") return json({ ok: false, error: "Import a song first (an audio file), or give music_asset_id." }, true);
+        const videos = Object.entries(project.assets).filter(([, a]) => a.kind === "video");
+        const pictures = Object.entries(project.assets).filter(([, a]) => a.kind === "image");
+        const chosen = input.clip_asset_ids ?? (videos.length ? videos : pictures).map(([id]) => id);
+        const clips = chosen.map((id) => {
+          const a = project.assets[id];
+          if (!a || (a.kind !== "video" && a.kind !== "image")) throw new Error(`"${id}" is not a video or picture asset`);
+          return { asset_id: id, kind: a.kind as "video" | "image", ...(a.duration ? { duration: a.duration / TICKS_PER_SECOND } : {}) };
+        });
+        const samples = await decodeAudioMono(await resolveInside(store.dir, music.path));
+        const beats = detectBeats(samples, 22050);
+        const sfx: { whoosh?: string; impact?: string; riser?: string } = {};
+        if (input.sfx !== false) {
+          for (const [slot, id] of [["whoosh", "whoosh"], ["impact", "impact"], ["riser", "riser"]] as const) {
+            const r = await importLibrarySound(store, id, { actor: actor() });
+            if (r.result && !r.result.ok) return patchResponse(r.result);
+            sfx[slot] = r.asset_id;
+          }
+        }
+        const preset = FORMAT_PRESETS[{ "9:16": 0, "4:5": 1, "1:1": 2, "16:9": 3 }[input.format ?? "9:16"]]!;
+        let plan: ReturnType<typeof planAutoCut> | undefined;
+        const result = await store.update(
+          (p) => {
+            plan = planAutoCut(p, {
+              music_asset_id: musicId,
+              music_duration: (music.duration ?? 0) / TICKS_PER_SECOND,
+              beats,
+              clips,
+              sfx,
+              stage: { width: preset.width, height: preset.height },
+              ...(input.seconds ? { seconds: input.seconds } : {}),
+              ...(input.look ? { look: input.look } : {}),
+              ...(input.letterbox !== undefined ? { letterbox: input.letterbox } : {}),
+              ...(input.pace ? { pace: input.pace } : {}),
+              ...(input.name ? { name: input.name } : {}),
+            });
+            return stamp(plan.ops, "cinematic_edit");
+          },
+          { actor: actor(), message: "Cinematic edit" },
+        );
+        if (!result.ok) return patchResponse(result);
+        return json({ ok: true, revision: result.revision, composition_id: plan!.composition_id, bpm: beats.bpm, shots: plan!.shots, seconds: plan!.seconds, next: "Check a few frames with render_preview. Every shot, sound and bar is its own layer." });
       }),
   );
 

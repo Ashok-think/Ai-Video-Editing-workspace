@@ -29,6 +29,8 @@ import {
   Diamond,
   Film,
   Music,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   agentName,
@@ -37,6 +39,7 @@ import {
   isTokenRef,
   isVisualNode,
   type AudioNode,
+  type ImageNode,
   type VideoNode,
   type VisualNode,
   secondsToTicks,
@@ -56,7 +59,25 @@ import {
 } from "@layerstage/core";
 import { layoutText, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "../assets.ts";
-import { alignNodes, animateComposition, deleteNodes, refreshMotion, duplicateNodes, mediaMaxDuration, textStyleOps, type Alignment } from "@layerstage/edits";
+import {
+  LOOKS,
+  alignNodes,
+  animateComposition,
+  applyLook,
+  deleteNodes,
+  duplicateNodes,
+  keyedTransformOps,
+  mediaMaxDuration,
+  neighbourKey,
+  refreshMotion,
+  removeKeyAt,
+  setKeyAt,
+  textStyleOps,
+  transformAt,
+  type Alignment,
+  type KeyedProperty,
+} from "@layerstage/edits";
+import { AdjustSliders, LookSwatch } from "./Library.tsx";
 import { useComposition, useEditor } from "../store.ts";
 import { CommitTextArea, LevelBadge, NumberField, PaintField, Section, Segmented, TextField, paintHex } from "../ui.tsx";
 import { IconButton } from "./common.tsx";
@@ -258,6 +279,7 @@ function NodeInspector({ project, comp, node }: { project: Project; comp: Compos
             {/* Position, size and timing sit in the layer's first tab, like CapCut's "Basic" settings. */}
             {isVisualNode(node) && ["text", "video", "image", "shape"].includes(tab) && <TransformSection comp={comp} node={node} update={update} />}
             {comp.kind === "video" && (["text", "video", "image", "shape"].includes(tab) || (node.type === "audio" && tab === "audio")) && <TimingSection project={project} comp={comp} node={node} />}
+            {tab === "adjust" && (node.type === "image" || node.type === "video") && <AdjustTab project={project} comp={comp} node={node} />}
             {tab === "animation" && comp.kind === "video" && isVisualNode(node) && (
               <>
                 <MotionPanel comp={comp} node={node} />
@@ -404,14 +426,108 @@ function MediaSection({ project, comp, node, update, part = "all" }: { project: 
   );
 }
 
+/** Colour settings of one picture or clip: quick filters and CapCut's Adjust sliders. */
+function AdjustTab({ project, comp, node }: { project: Project; comp: Composition; node: ImageNode | VideoNode }) {
+  const edit = useEditor((s) => s.edit);
+  const current = node.adjust?.look;
+  const look = (id: string | undefined, label: string) => void edit(`Filter ${label} (${node.name})`, applyLook(project, { composition_id: comp.composition_id, node_ids: [node.node_id] }, id));
+  return (
+    <>
+      <Section title="Filter" testId="adjust-filter">
+        <div className="look-grid small">
+          <button className={`look-tile${!current ? " on" : ""}`} data-testid="node-look-none" onClick={() => look(undefined, "none")}>
+            <LookSwatch />
+            <span>None</span>
+          </button>
+          {LOOKS.map((l) => (
+            <button key={l.id} className={`look-tile${current === l.id ? " on" : ""}`} data-testid={`node-look-${l.id}`} title={l.description} onClick={() => look(l.id, l.label)}>
+              <LookSwatch look={l} />
+              <span>{l.label}</span>
+            </button>
+          ))}
+        </div>
+      </Section>
+      <Section title="Adjust" testId="adjust-section">
+        <AdjustSliders
+          testId="node-adjust"
+          value={node.adjust}
+          onCommit={(adjust) => void edit(`Adjust (${node.name})`, [Object.keys(adjust).length ? { op: "update_node", node_id: node.node_id, set: { adjust } } : { op: "update_node", node_id: node.node_id, unset: ["adjust"] }])}
+        />
+        <p className="panel-note">Only this {node.type === "video" ? "clip" : "picture"} changes. To grade everything, use Filters or Adjust in the library.</p>
+      </Section>
+    </>
+  );
+}
+
+const KEY_LABEL: Record<KeyedProperty, string> = { x: "X", y: "Y", rotation: "Rotation", opacity: "Opacity", scale: "Scale" };
+
+/**
+ * CapCut's keyframe controls next to a property: ◇ adds a key at the playhead
+ * (◆ when there is one: click to remove it), and < > jump to the previous or next key.
+ */
+function KeyButtons({ node, property, keying, value }: { node: VisualNode; property: KeyedProperty; keying: Keying; value: number }) {
+  const edit = useEditor((s) => s.edit);
+  const setTick = useEditor((s) => s.setTick);
+  const anim = node.animations?.find((a) => a.property === property);
+  const here = keying.inRange && anim?.keys.some((k) => k.at === keying.local);
+  const prev = neighbourKey(node.animations, property, keying.local, -1);
+  const next = neighbourKey(node.animations, property, keying.local, 1);
+  const go = (at: number | undefined) => at !== undefined && setTick(keying.start + at);
+  const toggle = () =>
+    void edit(`${here ? "Remove" : "Add"} ${KEY_LABEL[property]} keyframe (${node.name})`, [
+      { op: "set_animations", node_id: node.node_id, animations: here ? removeKeyAt(node.animations, property, keying.local) : setKeyAt(node.animations, property, keying.local, value) },
+    ]);
+  return (
+    <span className={`key-buttons${anim ? " on" : ""}`}>
+      {anim && (
+        <button className="key-nav" data-testid={`key-prev-${property}`} aria-label={`Previous ${KEY_LABEL[property]} keyframe`} disabled={prev === undefined} onClick={() => go(prev)}>
+          <ChevronLeft size={11} />
+        </button>
+      )}
+      <button className={`key-toggle${here ? " here" : ""}`} data-testid={`key-${property}`} aria-label={here ? `Remove ${KEY_LABEL[property]} keyframe` : `Add ${KEY_LABEL[property]} keyframe at the playhead`} title={here ? "Remove this keyframe" : "Add a keyframe at the playhead"} disabled={!keying.inRange} onClick={toggle}>
+        <Diamond size={11} fill={here ? "currentColor" : "none"} />
+      </button>
+      {anim && (
+        <button className="key-nav" data-testid={`key-next-${property}`} aria-label={`Next ${KEY_LABEL[property]} keyframe`} disabled={next === undefined} onClick={() => go(next)}>
+          <ChevronRight size={11} />
+        </button>
+      )}
+    </span>
+  );
+}
+
+type Keying = { start: number; local: number; inRange: boolean };
+
+/** Where the playhead is inside the layer, for keyframes. Undefined in stills. */
+function useKeying(comp: Composition, node: VisualNode): Keying | undefined {
+  const tick = useEditor((s) => s.tick);
+  if (comp.kind !== "video") return undefined;
+  const start = node.timing?.start ?? 0;
+  const duration = node.timing?.duration ?? comp.duration;
+  return { start, local: Math.max(0, Math.min(snapToFrame(tick - start, comp.fps), duration)), inRange: tick >= start && tick < start + duration };
+}
+
 function TransformSection({ comp, node, update }: { comp: Composition; node: VisualNode; update(label: string, set: NodeSet): unknown }) {
-  const t = node.transform;
+  const edit = useEditor((s) => s.edit);
+  const keying = useKeying(comp, node);
+  // In a video the fields show the value at the playhead; keyframed ones set a key there.
+  const t = keying ? transformAt(node, keying.local) : node.transform;
   const W = comp.stage.width;
   const H = comp.stage.height;
-  const animated = new Set(node.animations?.map((a) => a.property) ?? []);
-  const align = (label: string, set: Partial<typeof t>) => update(label, { transform: set });
+  const setT = (label: string, set: Partial<typeof t>) => {
+    const ops = keyedTransformOps(node, keying?.local, set);
+    if (ops.length) void edit(`${label} (${node.name})`, ops);
+  };
+  const align = setT;
+  const scaleAnim = node.animations?.find((a) => a.property === "scale");
+  const scalePct = Math.round((scaleAnim && keying ? sampleAnimation(scaleAnim, keying.local) : 1) * 100);
+  const setScale = (pct: number) => {
+    const v = Math.max(0.01, Math.min(10, pct / 100));
+    if (keying) void edit(`Scale (${node.name})`, [{ op: "set_animations", node_id: node.node_id, animations: setKeyAt(node.animations, "scale", keying.local, v) }]);
+  };
+  const keyed = (p: KeyedProperty, value: number) => (keying ? <KeyButtons node={node} property={p} keying={keying} value={value} /> : null);
   return (
-    <Section title="Position and size">
+    <Section title="Position and size" testId="transform-section">
       <div className="align-row">
         <IconButton icon={<AlignStartVertical size={14} />} label="Align left" onClick={() => align("Align left", { x: 0 })} />
         <IconButton icon={<AlignCenterVertical size={14} />} label="Align centre" onClick={() => align("Align centre", { x: Math.round((W - t.width) / 2) })} />
@@ -421,14 +537,35 @@ function TransformSection({ comp, node, update }: { comp: Composition; node: Vis
         <IconButton icon={<AlignCenterHorizontal size={14} />} label="Align middle" onClick={() => align("Align middle", { y: Math.round((H - t.height) / 2) })} />
         <IconButton icon={<AlignEndHorizontal size={14} />} label="Align bottom" onClick={() => align("Align bottom", { y: H - t.height })} />
       </div>
+      {keying && (
+        <div className="field scale-row" data-testid="scale-row">
+          <span className="field-label">Scale</span>
+          <CommitSlider value={Math.min(400, Math.max(10, scalePct))} min={10} max={400} label="Scale" testId="scale-slider" onCommit={setScale} />
+          <NumberField testId="field-scale" label="" value={scalePct} min={1} max={1000} suffix="%" onCommit={setScale} />
+          {keyed("scale", scalePct / 100)}
+        </div>
+      )}
       <div className="grid2">
-        <NumberField testId="field-x" label="X" value={t.x} onCommit={(v) => void update("Move", { transform: { x: v } })} title={animated.has("x") ? "X is animated: this is the base value" : undefined} />
-        <NumberField testId="field-y" label="Y" value={t.y} onCommit={(v) => void update("Move", { transform: { y: v } })} title={animated.has("y") ? "Y is animated: this is the base value" : undefined} />
-        <NumberField testId="field-w" label="W" value={t.width} min={1} onCommit={(v) => void update("Resize", { transform: { width: v } })} />
-        <NumberField testId="field-h" label="H" value={t.height} min={1} onCommit={(v) => void update("Resize", { transform: { height: v } })} />
-        <NumberField label="↻" title="Rotation" value={t.rotation} precision={1} suffix="°" onCommit={(v) => void update("Rotate", { transform: { rotation: v } })} />
-        <NumberField label="◐" title="Opacity" value={Math.round(t.opacity * 100)} min={0} max={100} suffix="%" onCommit={(v) => void update("Opacity", { transform: { opacity: Math.min(1, Math.max(0, v / 100)) } })} />
+        <div className="keyed">
+          <NumberField testId="field-x" label="X" value={t.x} onCommit={(v) => setT("Move", { x: v })} />
+          {keyed("x", t.x)}
+        </div>
+        <div className="keyed">
+          <NumberField testId="field-y" label="Y" value={t.y} onCommit={(v) => setT("Move", { y: v })} />
+          {keyed("y", t.y)}
+        </div>
+        <NumberField testId="field-w" label="W" value={node.transform.width} min={1} onCommit={(v) => void update("Resize", { transform: { width: v } })} />
+        <NumberField testId="field-h" label="H" value={node.transform.height} min={1} onCommit={(v) => void update("Resize", { transform: { height: v } })} />
+        <div className="keyed">
+          <NumberField testId="field-rotation" label="↻" title="Rotation" value={t.rotation} precision={1} suffix="°" onCommit={(v) => setT("Rotate", { rotation: v })} />
+          {keyed("rotation", t.rotation)}
+        </div>
+        <div className="keyed">
+          <NumberField testId="field-opacity" label="◐" title="Opacity" value={Math.round(t.opacity * 100)} min={0} max={100} suffix="%" onCommit={(v) => setT("Opacity", { opacity: Math.min(1, Math.max(0, v / 100)) })} />
+          {keyed("opacity", t.opacity)}
+        </div>
       </div>
+      {keying && <p className="panel-note">◇ adds a keyframe at the playhead. Once a property has keyframes, changing it here or on the canvas sets the key at the playhead.</p>}
     </Section>
   );
 }
@@ -642,17 +779,7 @@ function AnimationSection({ comp, node }: { comp: Extract<Composition, { kind: "
     const existing = animations.find((a) => a.property === property);
     const base = property === "opacity" ? node.transform.opacity : property === "scale" || property === "reveal" ? 1 : property === "rotation" ? node.transform.rotation : node.transform[property];
     const value = existing ? sampleAnimation(existing, local) : base;
-    let next;
-    if (existing) {
-      const keys = existing.keys.filter((k) => k.at !== local);
-      keys.push({ at: local, value, easing: "ease-in-out" });
-      keys.sort((a, b) => a.at - b.at);
-      next = animations.map((a) => (a === existing ? { ...a, keys } : a));
-    } else {
-      const other = local === 0 ? Math.min(duration, snapToFrame(TICKS_PER_SECOND / 2, comp.fps)) : 0;
-      const keys = [{ at: Math.min(local, other), value, easing: "ease-in-out" as const }, { at: Math.max(local, other), value, easing: "linear" as const }];
-      next = [...animations, { property, keys }];
-    }
+    const next = setKeyAt(animations, property, local, value);
     void edit(`Keyframe ${PROPERTY_LABEL[property]} (${node.name})`, [{ op: "set_animations", node_id: node.node_id, animations: next }]);
   };
 

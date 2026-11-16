@@ -66,6 +66,9 @@ function StyleGrid({ project, value, onPick, testId }: { project: Project; value
   );
 }
 
+/** The style picker, for the library's Text looks page. */
+export const StyleGridPublic = StyleGrid;
+
 export function CaptionsPanel() {
   const project = useEditor((s) => s.project);
   const comp = useComposition();

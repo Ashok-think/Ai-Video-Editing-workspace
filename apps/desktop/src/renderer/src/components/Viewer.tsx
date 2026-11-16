@@ -11,6 +11,7 @@ import {
   resolveFont,
   resolvePaint,
   resolveText,
+  snapToFrame,
   ticksPerFrame,
   type Composition,
   type DisplayItem,
@@ -22,7 +23,7 @@ import {
 import { hitTest, itemCorners, paintDisplayList, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "../assets.ts";
 import { audioPlayhead, onMediaUpdate, playAudio, preloadAudio, settleVideos, stopAudio } from "../media.ts";
-import { addAudio, addImage, addVideo } from "@layerstage/edits";
+import { addAudio, addImage, addVideo, keyedTransformOps, transformAt } from "@layerstage/edits";
 import { useComposition, useEditor } from "../store.ts";
 import { IconButton, useSize } from "./common.tsx";
 
@@ -54,10 +55,20 @@ const rot = (x: number, y: number, a: number) => ({ x: x * Math.cos(a) - y * Mat
 /** Copy of the project with one node's transform replaced, for live previews during a gesture. */
 function withTransform(project: Project, nodeId: string | undefined, t: Transform | undefined): Project {
   if (!nodeId || !t) return project;
+  // `t` already holds the animated position and rotation at the playhead, so those keys are left out while dragging.
+  const still = (n: Node) => ("animations" in n && n.animations ? { animations: n.animations.filter((a) => a.property !== "x" && a.property !== "y" && a.property !== "rotation") } : {});
   return {
     ...project,
-    compositions: project.compositions.map((c) => ({ ...c, nodes: c.nodes.map((n) => (n.node_id === nodeId ? { ...n, transform: t } : n)) })) as Project["compositions"],
+    compositions: project.compositions.map((c) => ({ ...c, nodes: c.nodes.map((n) => (n.node_id === nodeId ? { ...n, ...still(n), transform: t } : n)) })) as Project["compositions"],
   };
+}
+
+/** Time inside a layer for keyframes, or undefined in a still (where animations don't play). */
+function localTime(comp: Composition, node: Node, tick: number): number | undefined {
+  if (comp.kind !== "video") return undefined;
+  const start = node.timing?.start ?? 0;
+  const duration = node.timing?.duration ?? comp.duration;
+  return Math.max(0, Math.min(snapToFrame(tick - start, comp.fps), duration));
 }
 
 /** Snaps a moving box to stage edges and centre and to other items. Returns the delta to apply and the guides to draw. */
@@ -267,14 +278,21 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
     const node = findNode(project, hit.node_id)?.node;
     if (!node || node.locked || !isVisualNode(node)) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    setGesture({ kind: "move", nodeId: hit.node_id, start: p, orig: node.transform, moved: false });
+    setGesture({ kind: "move", nodeId: hit.node_id, start: p, orig: seenTransform(node), moved: false });
+  };
+
+  /** The layer's box as seen now: keyframed values at the playhead replace the base ones. */
+  const seenTransform = (node: Exclude<Node, { type: "audio" }>) => {
+    const at = localTime(comp, node, useEditor.getState().tick);
+    return at === undefined ? node.transform : transformAt(node, at);
   };
 
   const beginHandle = (e: RPointerEvent, kind: "resize" | "rotate", handle?: { hx: number; hy: number }) => {
     e.stopPropagation();
     if (!selectedNode || selectedNode.locked) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    setGesture(kind === "rotate" ? { kind, nodeId: selectedNode.node_id, orig: selectedNode.transform } : { kind, nodeId: selectedNode.node_id, handle: handle!, orig: selectedNode.transform });
+    const orig = seenTransform(selectedNode);
+    setGesture(kind === "rotate" ? { kind, nodeId: selectedNode.node_id, orig } : { kind, nodeId: selectedNode.node_id, handle: handle!, orig });
   };
 
   const onMove = (e: RPointerEvent) => {
@@ -345,7 +363,9 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
     const name = node?.name ?? g.nodeId;
     const set: Partial<Transform> =
       g.kind === "move" ? { x: t.x, y: t.y } : g.kind === "resize" ? { x: t.x, y: t.y, width: t.width, height: t.height } : { rotation: t.rotation };
-    void edit(`${g.kind === "move" ? "Move" : g.kind === "resize" ? "Resize" : "Rotate"} ${name}`, [{ op: "update_node", node_id: g.nodeId, set: { transform: set } }]);
+    // Keyframed properties get a key at the playhead (as in CapCut); the rest change the layer.
+    const ops = node && isVisualNode(node) ? keyedTransformOps(node, localTime(comp, node, useEditor.getState().tick), set) : [{ op: "update_node" as const, node_id: g.nodeId, set: { transform: set } }];
+    if (ops.length) void edit(`${g.kind === "move" ? "Move" : g.kind === "resize" ? "Resize" : "Rotate"} ${name}`, ops);
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
@@ -454,7 +474,7 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
           </div>
         )}
         {editingTextId && <InlineTextEditor project={project} comp={comp} nodeId={editingTextId} scale={scale} onDone={() => setEditingText(undefined)} />}
-        {selectedNode && (animated.has("x") || animated.has("y")) && gesture?.kind === "move" && <div className="stage-hint">This layer's position is animated: moving it changes the base position only.</div>}
+        {selectedNode && (animated.has("x") || animated.has("y")) && gesture?.kind === "move" && <div className="stage-hint">Position has keyframes: this sets a key at the playhead.</div>}
         {notShown && anyNode && (
           <div className="stage-hint action" data-testid="not-shown-hint">
             {anyNode.hidden ? "This layer is hidden." : "Not on screen at the playhead."}

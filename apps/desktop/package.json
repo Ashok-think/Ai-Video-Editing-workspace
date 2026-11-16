@@ -29,6 +29,7 @@
     "@layerstage/fonts": "workspace:*",
     "@layerstage/mcp-server": "workspace:*",
     "@layerstage/render": "workspace:*",
+    "@layerstage/sfx": "workspace:*",
     "@modelcontextprotocol/client": "2.4.0",
     "@playwright/test": "1.65.0",
     "@types/node": "26.6.6",

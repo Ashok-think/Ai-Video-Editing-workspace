@@ -72,4 +72,28 @@ describe("timeline keyframes", () => {
     // Onto another key of the same property: refused.
     expect(moveKeyframe(p, "reel-headline", times[0]!, times[1]!)).toEqual([]);
   });
+
+  it("inspector keys: one key holds a value, later edits of a keyed property set a key at the playhead", async () => {
+    const { setKeyAt, removeKeyAt, neighbourKey, keyedTransformOps, transformAt } = await import("../src/index.ts");
+    let p = example();
+    const id = "reel-headline";
+    const node = () => findNode(p, id)!.node as Extract<ReturnType<typeof findNode>, object>["node"] & { animations?: never[]; transform: { x: number; y: number } };
+    // Start from no x animation.
+    const start = (node() as unknown as { animations?: { property: string }[] }).animations?.filter((a) => a.property !== "x");
+    p = run(p, [{ op: "set_animations", node_id: id, animations: (start ?? []) as never }]).project;
+    p = run(p, [{ op: "set_animations", node_id: id, animations: setKeyAt(node().animations, "x", 0, 100) }]).project;
+    expect(transformAt(node() as never, 5_000_000_000).x).toBe(100);
+    // x now has keys: a change at 1 s adds a key there; width can't be keyed, so it changes the layer.
+    const at = 705_600_000;
+    const ops = keyedTransformOps(node() as never, at, { x: 300, width: 500 });
+    expect(ops.map((o) => o.op).sort()).toEqual(["set_animations", "update_node"]);
+    p = run(p, ops).project;
+    expect((node().transform as unknown as { width: number }).width).toBe(500);
+    expect(transformAt(node() as never, at).x).toBe(300);
+    expect(transformAt(node() as never, at / 2).x).toBeGreaterThan(100);
+    expect(neighbourKey(node().animations, "x", at, -1)).toBe(0);
+    expect(neighbourKey(node().animations, "x", 0, 1)).toBe(at);
+    const left = removeKeyAt(removeKeyAt(node().animations, "x", 0), "x", at);
+    expect(left.some((a) => a.property === "x")).toBe(false);
+  });
 });

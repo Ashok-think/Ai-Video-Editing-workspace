@@ -132,6 +132,29 @@ export function McpServers() {
       </p>
       {web && <p className="warning">MCP servers run in the desktop app. In the browser preview you can try the form, but nothing starts.</p>}
 
+      <h3>Programs on this computer</h3>
+      <div className="programs-setting" data-testid="run-programs">
+        <p className="muted">
+          Let Claude Code, Codex and the other agents run programs such as HyperFrames (<code>npx hyperframes</code>), FFmpeg or Remotion to render a clip LayerStage can't make itself. The agent saves the clip in the project's <code>renders</code> folder and places it on the timeline, with titles kept as editable text. It can never
+          edit <code>project.json</code> directly.
+        </p>
+        <div className="segmented" role="radiogroup" aria-label="Let agents run programs">
+          {(
+            [
+              ["never", "Never"],
+              ["ask", "Ask each time"],
+              ["always", "Always"],
+            ] as const
+          ).map(([mode, label]) => (
+            <button key={mode} role="radio" aria-checked={info.run_programs === mode} className={info.run_programs === mode ? "on" : ""} data-testid={`run-programs-${mode}`} onClick={async () => setInfo(await backend.setRunPrograms(mode))}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {info.run_programs === "always" && <p className="warning">Agents can then run any command with your user account, including deleting files. Use “Ask each time” unless you trust the agent and the request.</p>}
+        <p className="panel-note">Remotion needs a company licence for teams above its free tier; HyperFrames and FFmpeg are free. Changing this starts a fresh chat session.</p>
+      </div>
+
       <h3>Servers you sign in to (ElevenLabs, Higgsfield)</h3>
       <p className="muted">
         These hosted servers sign in with your account in the browser (OAuth). Add them to Claude Code or Codex once, sign in there, and the Claude Code and Codex chats inside LayerStage can use them.

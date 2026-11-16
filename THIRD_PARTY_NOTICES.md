@@ -102,3 +102,7 @@ Bundled with LayerStage and copied into projects when a person or an agent picks
 | Mukta ExtraBold | OFL-1.1 | `packages/fonts/licenses/mukta.txt` |
 | Baloo 2 ExtraBold | OFL-1.1 | `packages/fonts/licenses/baloo-2.txt` |
 | Kalam Bold | OFL-1.1 | `packages/fonts/licenses/kalam.txt` |
+
+## Sound effects (`packages/sfx`)
+
+The whoosh, fast whoosh, impact, riser, pop, click, glitch and swoosh-down sounds are synthesised for LayerStage by `scripts/make-sfx.mjs` (no recordings or samples from others) and released under CC0 1.0. They are copied into a project when a person or an agent adds one.

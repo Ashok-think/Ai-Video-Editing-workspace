@@ -1,0 +1,19 @@
+{
+  "name": "@layerstage/sfx",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sound effects synthesised for LayerStage (whoosh, impact, riser, pop, click, glitch). Public domain (CC0). Regenerate with scripts/make-sfx.mjs.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
+}

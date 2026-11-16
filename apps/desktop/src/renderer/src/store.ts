@@ -20,7 +20,7 @@ export interface ExportState {
   total?: number;
 }
 
-export type LeftTab = "media" | "audio" | "text" | "captions" | "effects" | "templates" | "shapes" | "brand" | "scenes";
+export type LeftTab = "media" | "audio" | "text" | "captions" | "effects" | "filters" | "adjust" | "autocut" | "templates" | "shapes" | "brand" | "scenes";
 
 export interface Layout {
   left: number;

@@ -136,7 +136,8 @@ export const Keyframe = z.strictObject({
 
 export const Animation = z.strictObject({
   property: AnimatedProperty,
-  keys: z.array(Keyframe).min(2).max(200),
+  /** One key holds that value for the whole clip (as in CapCut); two or more animate between them. */
+  keys: z.array(Keyframe).min(1).max(200),
 });
 
 /** Fields every node has, visual or not. */
@@ -230,11 +231,30 @@ export const TextNode = z.strictObject({
   style: TextStyle,
 });
 
+/**
+ * Colour adjustments (CapCut's Adjust panel), each -100 to 100 with 0 as
+ * unchanged; vignette, fade and grain 0 to 100. `look` names the filter preset
+ * the values came from, for display only.
+ */
+const AdjustValue = z.number().min(-100).max(100);
+export const Adjust = z.strictObject({
+  look: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).optional(),
+  brightness: AdjustValue.optional(),
+  exposure: AdjustValue.optional(),
+  contrast: AdjustValue.optional(),
+  saturation: AdjustValue.optional(),
+  temperature: AdjustValue.optional(),
+  tint: AdjustValue.optional(),
+  fade: z.number().min(0).max(100).optional(),
+  vignette: z.number().min(0).max(100).optional(),
+});
+
 export const ImageNode = z.strictObject({
   ...nodeBase,
   type: z.literal("image"),
   asset_id: Id,
   fit: z.enum(["contain", "cover", "fill"]),
+  adjust: Adjust.optional(),
 });
 
 export const Stroke = z.strictObject({
@@ -256,6 +276,7 @@ export const VideoNode = z.strictObject({
   ...mediaFields,
   type: z.literal("video"),
   fit: z.enum(["contain", "cover", "fill"]),
+  adjust: Adjust.optional(),
 });
 
 export const AudioRole = z.enum(["music", "sfx", "voice"]);
@@ -288,6 +309,8 @@ const compositionBase = {
   composition_id: Id,
   name: z.string().min(1).max(120),
   stage: Stage,
+  /** Colour grade of the whole composition, on top of every layer (CapCut's adjustment layer). */
+  grade: Adjust.optional(),
   /** Bottom to top: the first node is drawn first. */
   nodes: z.array(Node).max(MAX_NODES_PER_COMPOSITION),
 };
@@ -334,6 +357,7 @@ export type AnimatedProperty = z.infer<typeof AnimatedProperty>;
 export type Keyframe = z.infer<typeof Keyframe>;
 export type Animation = z.infer<typeof Animation>;
 export type Motion = z.infer<typeof Motion>;
+export type Adjust = z.infer<typeof Adjust>;
 export type MotionChoice = z.infer<typeof MotionChoice>;
 export type TextStyle = z.infer<typeof TextStyle>;
 export type TextOutline = z.infer<typeof TextOutline>;

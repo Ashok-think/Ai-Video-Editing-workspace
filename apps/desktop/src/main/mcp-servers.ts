@@ -12,6 +12,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { safeStorage } from "electron";
 import type { ExtraMcpServer } from "@layerstage/agents";
+import { PROGRAM_MODES, type ProgramMode } from "@layerstage/agents/types";
 import type { McpServerInfo, McpServerInput, McpServersInfo } from "../shared/api.ts";
 
 interface Stored {
@@ -30,6 +31,8 @@ interface Stored {
 interface File {
   servers: Stored[];
   allow_agent_mcp: boolean;
+  /** "Let agents run programs": never (default), ask each time, always. */
+  run_programs: ProgramMode;
 }
 
 const MAX_SERVERS = 20;
@@ -72,10 +75,11 @@ export class McpServerStore {
     try {
       const parsed = JSON.parse(await readFile(this.file, "utf8")) as Partial<File>;
       const servers = Array.isArray(parsed.servers) ? parsed.servers.filter((s) => typeof s?.id === "string" && (s.transport === "stdio" || s.transport === "http")) : [];
-      return { servers, allow_agent_mcp: parsed.allow_agent_mcp !== false };
+      const run_programs = PROGRAM_MODES.includes(parsed.run_programs as ProgramMode) ? (parsed.run_programs as ProgramMode) : "never";
+      return { servers, allow_agent_mcp: parsed.allow_agent_mcp !== false, run_programs };
     } catch {
       // Default on: people connect their generators in Claude Code or Codex, and expect the chat to use them.
-      return { servers: [], allow_agent_mcp: true };
+      return { servers: [], allow_agent_mcp: true, run_programs: "never" };
     }
   }
 
@@ -100,7 +104,18 @@ export class McpServerStore {
 
   async list(): Promise<McpServersInfo> {
     const f = await this.read();
-    return { servers: f.servers.map((s) => this.info(s)), allow_agent_mcp: f.allow_agent_mcp };
+    return { servers: f.servers.map((s) => this.info(s)), allow_agent_mcp: f.allow_agent_mcp, run_programs: f.run_programs };
+  }
+
+  async setRunPrograms(mode: ProgramMode): Promise<McpServersInfo> {
+    if (!PROGRAM_MODES.includes(mode)) throw new Error("Unknown setting");
+    const f = await this.read();
+    await this.write({ ...f, run_programs: mode });
+    return this.list();
+  }
+
+  async runPrograms(): Promise<ProgramMode> {
+    return (await this.read()).run_programs;
   }
 
   async setAllowAgentMcp(allow: boolean): Promise<McpServersInfo> {

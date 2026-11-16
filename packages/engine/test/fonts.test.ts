@@ -75,3 +75,20 @@ describe("font library in projects", () => {
     expect(png.readUInt32BE(16)).toBeLessThanOrEqual(320);
   });
 });
+
+describe("sound effects and music", () => {
+  it("adds a bundled sound and finds the beat of the example's music", async () => {
+    const { importLibrarySound, decodeAudioMono } = await import("../src/index.ts");
+    const { detectBeats } = await import("@layerstage/edits");
+    const store = await project();
+    const r = await importLibrarySound(store, "impact");
+    expect(r).toMatchObject({ asset_id: "sound-impact", existing: false });
+    expect(store.project.assets["sound-impact"]!.duration).toBeGreaterThan(0);
+    expect((await store.verifyAssets()).length).toBe(0);
+    const samples = await decodeAudioMono(path.join(example, "assets", "music-bed.ogg"));
+    const beats = detectBeats(samples, 22050);
+    expect(beats.bpm).toBeGreaterThanOrEqual(70);
+    expect(beats.bpm).toBeLessThanOrEqual(180);
+    expect(beats.beats.length).toBeGreaterThan(4);
+  });
+});

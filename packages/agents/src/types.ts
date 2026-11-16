@@ -41,13 +41,21 @@ export type AgentStatus = "connecting" | "working" | "idle" | "error";
 
 export type ToolStatus = "pending" | "in_progress" | "completed" | "failed";
 
+/**
+ * May agents run programs on this computer (HyperFrames, FFmpeg, Remotion,
+ * scripts) and use files outside LayerStage's tools? Default "never".
+ */
+export type ProgramMode = "never" | "ask" | "always";
+export const PROGRAM_MODES: readonly ProgramMode[] = ["never", "ask", "always"];
+
 export type AgentEvent =
   | { type: "status"; status: AgentStatus; detail?: string }
   | { type: "message"; text: string }
   | { type: "thought"; text: string }
   | { type: "tool"; id: string; title: string; status: ToolStatus; kind?: string }
   | { type: "plan"; entries: { content: string; status: string }[] }
-  | { type: "permission"; request_id: string; title: string; options: { id: string; name: string; kind: string }[] }
+  /** The agent wants to run a program or touch files; the person answers in the chat (Settings: "Ask each time"). */
+  | { type: "permission"; request_id: string; title: string; detail?: string; options: { id: string; name: string; kind: string }[] }
   | { type: "done"; stop_reason: string; elapsed_ms: number }
   | { type: "error"; message: string };
 

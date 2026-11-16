@@ -107,6 +107,20 @@ Agents can also place video and audio that is in the project with `media_add`, f
 
 Press the paperclip in the chat to attach an image or video, for example a CapCut or TikTok video you like. LayerStage imports it and points the agent at it. The agent calls `media_frames` to see it and rebuilds it as editable layers: layout, colours, fonts from the library and motion. It does not copy the file into your video. Only use references you are allowed to use; LayerStage does not take apart CapCut or other apps.
 
+## Cinematic edits, filters and sound effects
+
+Ask *"make a cinematic edit of my clips to this song"*. The agent calls `cinematic_edit`: LayerStage finds the beat, cuts the clips on it, adds slow push-ins, a film grade, letterbox bars, fades and a whoosh or impact on the cuts. Every shot, sound and bar is its own layer, so you can move, trim or delete any of it. The same is in the editor under **Auto cut**. Agents also use `filter_apply`, `adjust_set` and `sfx_add`.
+
+## Programs such as HyperFrames, FFmpeg and Remotion
+
+By default agents in LayerStage cannot run programs or change files on your computer. In **Settings → MCP servers → Let agents run programs** choose:
+
+- **Never** (default): only LayerStage's tools.
+- **Ask each time**: the chat shows the command (for example `npx hyperframes render intro.html`) and waits for **Allow once** or **Refuse**.
+- **Always**: the agent runs commands without asking. Only use this if you trust the agent and the request.
+
+The agent renders what LayerStage cannot make itself (a 3D or particle shot, an HTML motion graphic) into the project's `renders/` folder, imports it with `media_import` and places it on the timeline. Titles stay LayerStage text layers. Whatever the setting, an agent can never edit `project.json` directly. HyperFrames and FFmpeg are free; Remotion needs a company licence above its free tier.
+
 ## What a reply changed
 
 Under every reply the chat shows what changed (layers, shared copy, brand, new compositions) with the revision numbers. Click a layer to select it. If a reply changed nothing, the chat says so. When an API model only says what it will do, LayerStage asks it once to really do it.

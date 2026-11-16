@@ -140,3 +140,159 @@ test.describe("video editing", () => {
     await expect(page.getByTestId("node-section")).toBeVisible();
   });
 });
+
+test.describe("library pages apply to the selection", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto("/?project=example");
+    await page.getByTestId("comp-reel").click();
+    await expect(page.getByTestId("timeline")).toBeVisible();
+  });
+  const reel = async (page: Page) => (await project(page)).compositions.find((c) => c.composition_id === "reel")! as Record<string, any>;
+
+  test("filters grade the whole video, or only the selected clip", async ({ page }) => {
+    await page.getByTestId("rail-filters").click();
+    await expect(page.getByTestId("lib-target")).toContainText("whole video");
+    await page.getByTestId("look-cinematic").click();
+    await expect.poll(async () => (await reel(page)).grade?.look).toBe("cinematic");
+    await expect(page.getByTestId("look-cinematic")).toHaveClass(/on/);
+
+    await page.getByTestId("layer-reel-background").click();
+    await expect(page.getByTestId("lib-target")).toContainText("Applies to");
+    await page.getByTestId("look-noir").click();
+    await expect.poll(async () => (await reelNode(page, "reel-background")).adjust?.look).toBe("noir");
+    // The whole-video grade is untouched.
+    expect((await reel(page)).grade?.look).toBe("cinematic");
+    await page.getByTestId("look-none").click();
+    await expect.poll(async () => (await reelNode(page, "reel-background")).adjust).toBeUndefined();
+  });
+
+  test("Adjust sliders change the whole video; the inspector's Adjust tab changes one clip", async ({ page }) => {
+    await page.getByTestId("rail-adjust").click();
+    const brightness = page.getByTestId("grade-brightness");
+    await brightness.focus();
+    for (let i = 0; i < 5; i++) await brightness.press("ArrowRight");
+    await expect.poll(async () => (await reel(page)).grade?.brightness).toBe(5);
+    await page.getByTestId("grade-reset").click();
+    await expect.poll(async () => (await reel(page)).grade).toBeUndefined();
+
+    await page.getByTestId("layer-reel-background").click();
+    await page.getByTestId("edit-tab-adjust").click();
+    await page.getByTestId("node-look-warm-film").click();
+    await expect.poll(async () => (await reelNode(page, "reel-background")).adjust?.look).toBe("warm-film");
+    const contrast = page.getByTestId("node-adjust-contrast");
+    const was = Number(await contrast.inputValue());
+    await contrast.focus();
+    await contrast.press("ArrowRight");
+    await expect.poll(async () => (await reelNode(page, "reel-background")).adjust?.contrast).toBe(was + 1);
+    // Hand-tuned: no longer the named filter.
+    expect((await reelNode(page, "reel-background")).adjust?.look).toBeUndefined();
+  });
+
+  test("Effects animate the selected layers; Text looks restyle selected text", async ({ page }) => {
+    await page.getByTestId("rail-effects").click();
+    await expect(page.getByTestId("lib-target")).toHaveClass(/none/);
+    await page.getByTestId("layer-reel-cta-bg").click();
+    await expect(page.getByTestId("lib-target")).toContainText("Applies to");
+    await page.getByTestId("lib-out").click();
+    await page.getByTestId("motion-out-fade").click();
+    await expect.poll(async () => (await reelNode(page, "reel-cta-bg")).motion?.out?.preset).toBe("fade");
+    await expect(page.getByTestId("motion-out-fade")).toHaveClass(/on/);
+  });
+
+  test("Sound effects are added at the playhead as their own clip", async ({ page }) => {
+    await page.getByTestId("rail-audio").click();
+    await page.getByTestId("lib-sfx").click();
+    await expect(page.getByTestId("sound-whoosh")).toBeVisible();
+    const before = (await reel(page)).nodes.length;
+    await page.getByTestId("sound-add-whoosh").click();
+    await expect.poll(async () => (await reel(page)).nodes.length).toBe(before + 1);
+    const added = (await reel(page)).nodes.at(-1)!;
+    expect([added.type, added.asset_id, added.role]).toEqual(["audio", "sound-whoosh", "sfx"]);
+    expect((await project(page)).assets["sound-whoosh"]?.kind).toBe("audio");
+    await expect(page.getByTestId(`clip-${added.node_id}`)).toBeVisible();
+  });
+
+  test("Auto cut makes a cinematic edit on the beat, with every shot editable", async ({ page }) => {
+    await page.getByTestId("rail-autocut").click();
+    await expect(page.getByTestId("cinematic-panel")).toBeVisible();
+    const before = (await project(page)).compositions.length;
+    await page.getByTestId("cine-run").click();
+    await expect.poll(async () => (await project(page)).compositions.length, { timeout: 15_000 }).toBe(before + 1);
+    const p = await project(page);
+    const made = p.compositions.at(-1)! as Record<string, any>;
+    expect(made.grade?.look).toBe("cinematic");
+    const types = (made.nodes as { type: string; role?: string }[]).map((n) => n.type);
+    expect(types).toContain("audio");
+    expect(types.filter((t) => t === "video" || t === "image").length).toBeGreaterThan(1);
+    await expect(page.getByTestId("timeline")).toBeVisible();
+  });
+
+  test("◇ adds a keyframe; later changes of that property set keys at the playhead; < > jump between keys", async ({ page }) => {
+    // Outside the clip there is nothing to key.
+    await page.getByTestId("layer-reel-cta-bg").click();
+    await expect(page.getByTestId("key-x")).toBeDisabled();
+    // Clicking the clip brings the playhead into it.
+    await page.getByTestId("clip-reel-cta-bg").click();
+    await expect(page.getByTestId("key-x")).toBeEnabled();
+    const n0 = await reelNode(page, "reel-cta-bg");
+    expect((n0.animations ?? []).some((a: { property: string }) => a.property === "x")).toBe(false);
+    await page.getByTestId("key-x").click();
+    await expect.poll(async () => ((await reelNode(page, "reel-cta-bg")).animations ?? []).find((a: { property: string }) => a.property === "x")?.keys.length).toBe(1);
+    await expect(page.getByTestId("key-x")).toHaveClass(/here/);
+
+    // Ten frames later, a new X sets a second key.
+    await page.getByTestId("clip-reel-cta-bg").focus();
+    for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("key-x")).not.toHaveClass(/here/);
+    await page.getByTestId("field-x").fill("10");
+    await page.getByTestId("field-x").press("Enter");
+    await expect.poll(async () => ((await reelNode(page, "reel-cta-bg")).animations ?? []).find((a: { property: string }) => a.property === "x")?.keys.length).toBe(2);
+    const keys = ((await reelNode(page, "reel-cta-bg")).animations as { property: string; keys: { at: number; value: number }[] }[]).find((a) => a.property === "x")!.keys;
+    expect(keys[1]!.value).toBe(10);
+    expect(keys[0]!.value).toBe(n0.transform.x);
+
+    // < goes back to the first key.
+    await page.getByTestId("key-prev-x").click();
+    await expect(page.getByTestId("key-x")).toHaveClass(/here/);
+    await expect(page.getByTestId("field-x")).toHaveValue(String(Math.round(n0.transform.x)));
+  });
+});
+
+test.describe("agents running programs", () => {
+  test("the setting has Never, Ask each time and Always; an approval card in the chat answers the agent", async ({ page }) => {
+    await page.goto("/?project=example");
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("settings-tab-mcp").click();
+    await expect(page.getByTestId("run-programs-never")).toHaveAttribute("aria-checked", "true");
+    await page.getByTestId("run-programs-always").click();
+    await expect(page.getByTestId("run-programs")).toContainText("including deleting files");
+    await page.getByTestId("run-programs-ask").click();
+    await expect(page.getByTestId("run-programs-ask")).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("settings")).toHaveCount(0);
+
+    // The agent asks to run HyperFrames: the chat shows the command and waits.
+    await page.evaluate(() => (window.__layerstageWeb!.holdAgent = true));
+    await page.getByTestId("composer").fill("Make a 3D title intro");
+    await page.getByTestId("send").click();
+    await page.evaluate(() =>
+      window.__layerstageWeb!.agentEvent({
+        type: "permission",
+        agent: "demo",
+        request_id: "perm-1",
+        title: "npx hyperframes render intro.html",
+        detail: "npx hyperframes render intro.html -o renders/intro.mp4",
+        options: [
+          { id: "ok", name: "Allow", kind: "allow_once" },
+          { id: "no", name: "Reject", kind: "reject_once" },
+        ],
+      }),
+    );
+    const card = page.getByTestId("permission-card");
+    await expect(card).toContainText("renders/intro.mp4");
+    await card.getByTestId("permission-allow_once").click();
+    await expect(card).toHaveCount(0);
+    expect(await page.evaluate(() => window.__layerstageWeb!.permissionAnswers)).toEqual([{ request_id: "perm-1", option_id: "ok" }]);
+    await page.evaluate(() => window.__layerstageWeb!.agentEvent({ type: "done", agent: "demo", stop_reason: "end_turn", elapsed_ms: 10 }));
+  });
+});

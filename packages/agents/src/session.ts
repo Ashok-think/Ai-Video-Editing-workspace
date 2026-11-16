@@ -4,14 +4,16 @@
  * The agent process is started in the project folder with LayerStage's MCP
  * server, scoped to that folder, plus any MCP servers the person added in
  * LayerStage (voice, video or image generators). File writes the agent asks
- * the client to perform are refused, and shell commands and file edits are
- * rejected, so every change to the project goes through the validated,
- * revision-checked patch tools, never through raw file edits.
+ * the client to perform are refused. The agent's own shell commands and file
+ * edits are rejected unless the person turned on "Let agents run programs"
+ * (ask each time, or always), and project.json is never edited directly, so
+ * every change to the project goes through the validated, revision-checked
+ * patch tools, never through raw file edits.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import type { AgentEvent, ToolStatus } from "./types.ts";
+import type { AgentEvent, ProgramMode, ToolStatus } from "./types.ts";
 import type { LaunchSpec } from "./registry.ts";
 
 export interface McpServerSpec {
@@ -49,9 +51,15 @@ export interface SessionOptions {
   onEvent(event: AgentEvent): void;
   /**
    * Decides a permission request. Default: allow LayerStage MCP tools once,
-   * reject everything else (shell commands, other file edits).
+   * and the agent's own tools (shell commands, file edits) as `programs` says.
    */
   decidePermission?(request: acp.RequestPermissionRequest): Promise<string | undefined>;
+  /**
+   * The person's "Let agents run programs" setting, read at each request so a
+   * change applies at once. Default "never". With "ask", a permission event
+   * goes to the chat and the request waits for answerPermission().
+   */
+  programs?(): Promise<ProgramMode> | ProgramMode;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -92,27 +100,62 @@ export function mcpServerOf(request: acp.RequestPermissionRequest): string | und
   return undefined;
 }
 
-/** Tool kinds that are never allowed: they act on the computer, not through MCP. */
+/** Tool kinds that act on the computer, not through MCP. */
 const NEVER = new Set(["execute", "delete", "move", "fetch"]);
 
 /**
- * Allows LayerStage's tools and the tools of servers the person added,
- * optionally the agent's own MCP servers, and rejects everything else.
+ * What a permission request is:
+ * - "allow": a LayerStage tool or a tool of a server the person added;
+ * - "reject": an MCP server that is not allowed;
+ * - "protected": a file change to the project file itself, which only the
+ *   validated patch tools may write, whatever the settings say;
+ * - "program": the agent's own tools: a shell command (HyperFrames, FFmpeg,
+ *   Remotion...), a file edit, a web fetch. Allowed only by the person's
+ *   "Let agents run programs" setting.
  * Only structured fields and the start of the title are trusted: a shell
  * command or a file path that merely contains "layerstage" (projects live
  * in Documents/LayerStage) is not a LayerStage tool.
  */
-export function permissionDecision(request: acp.RequestPermissionRequest, allowedServers: string[] = ["layerstage"], allowAgentMcp = false): string | undefined {
+export function classifyPermission(request: acp.RequestPermissionRequest, allowedServers: string[] = ["layerstage"], allowAgentMcp = false): "allow" | "reject" | "program" | "protected" {
   const allowed = new Set(allowedServers.map((s) => s.toLowerCase()));
   const server = mcpServerOf(request)?.toLowerCase();
+  if (server) return allowed.has(server) || allowAgentMcp ? "allow" : "reject";
   const title = (request.toolCall.title ?? "").trim().toLowerCase();
   const kind = request.toolCall.kind ?? "other";
-  const ok = server
-    ? allowed.has(server) || allowAgentMcp
-    : !NEVER.has(kind) ? [...allowed].some((s) => title.startsWith(`${s} `) || title.startsWith(`${s}:`) || title.startsWith(`${s}.`) || title.startsWith(`${s}/`)) : false;
-  const allowOnce = request.options.find((o) => o.kind === "allow_once") ?? request.options.find((o) => o.kind === "allow_always");
-  const reject = request.options.find((o) => o.kind === "reject_once") ?? request.options.find((o) => o.kind === "reject_always");
-  return (ok ? allowOnce : reject)?.optionId;
+  if (!NEVER.has(kind) && [...allowed].some((s) => title.startsWith(`${s} `) || title.startsWith(`${s}:`) || title.startsWith(`${s}.`) || title.startsWith(`${s}/`))) return "allow";
+  if (touchesProjectFile(request)) return "protected";
+  return "program";
+}
+
+/** True when a file change names project.json (the canonical project) or its lock file. */
+function touchesProjectFile(request: acp.RequestPermissionRequest): boolean {
+  const kind = request.toolCall.kind ?? "other";
+  if (kind === "read" || kind === "search" || kind === "think" || kind === "fetch") return false;
+  const paths = [...(request.toolCall.locations ?? []).map((l) => l.path), request.toolCall.title ?? "", JSON.stringify(request.toolCall.rawInput ?? "")];
+  return paths.some((p) => /(^|[\\/"'\s])project\.json(\.lock)?($|["'\s])/i.test(p));
+}
+
+const optionOf = (request: acp.RequestPermissionRequest, allow: boolean) =>
+  (allow ? (request.options.find((o) => o.kind === "allow_once") ?? request.options.find((o) => o.kind === "allow_always")) : (request.options.find((o) => o.kind === "reject_once") ?? request.options.find((o) => o.kind === "reject_always")))?.optionId;
+
+/**
+ * Allows LayerStage's tools and the tools of servers the person added,
+ * optionally the agent's own MCP servers, and (with `programs: "always"`)
+ * the agent's own tools. Rejects everything else.
+ */
+export function permissionDecision(request: acp.RequestPermissionRequest, allowedServers: string[] = ["layerstage"], allowAgentMcp = false, programs: ProgramMode = "never"): string | undefined {
+  const c = classifyPermission(request, allowedServers, allowAgentMcp);
+  return optionOf(request, c === "allow" || (c === "program" && programs === "always"));
+}
+
+/** What the person sees when asked: the command or the files, if the agent sent them. */
+export function permissionDetail(request: acp.RequestPermissionRequest): string | undefined {
+  const raw = request.toolCall.rawInput as Record<string, unknown> | undefined;
+  const command = raw && typeof raw === "object" ? (raw.command ?? raw.cmd) : undefined;
+  const text = Array.isArray(command) ? command.join(" ") : typeof command === "string" ? command : undefined;
+  const files = (request.toolCall.locations ?? []).map((l) => l.path);
+  const out = [text, ...files].filter(Boolean).join("\n");
+  return out ? out.slice(0, 2000) : undefined;
 }
 
 export class AgentSession {
@@ -127,10 +170,58 @@ export class AgentSession {
   private stopResolvers: ((reason: string) => void)[] = [];
   private session: acp.SessionBuilder | undefined;
 
+  private permissions = new Map<string, (optionId: string | undefined) => void>();
+  private nextPermission = 1;
+  private toldAboutPrograms = false;
+
   constructor(private readonly options: SessionOptions) {}
 
   private emit(event: AgentEvent) {
     this.options.onEvent(event);
+  }
+
+  /** The default permission policy: see classifyPermission and the "Let agents run programs" setting. */
+  private async decide(request: acp.RequestPermissionRequest): Promise<string | undefined> {
+    const allowedServers = ["layerstage", ...(this.options.extraMcp ?? []).map((m) => m.name)];
+    const kind = classifyPermission(request, allowedServers, this.options.allowAgentMcp);
+    if (kind !== "program") {
+      if (kind === "protected") this.emit({ type: "message", text: "\n\n(LayerStage refused a direct change to project.json: edits go through LayerStage's tools so they stay valid and can be undone.)\n\n" });
+      return optionOf(request, kind === "allow");
+    }
+    const mode = (await this.options.programs?.()) ?? "never";
+    if (mode === "always") return optionOf(request, true);
+    if (mode === "never") {
+      if (!this.toldAboutPrograms) {
+        this.toldAboutPrograms = true;
+        this.emit({ type: "message", text: "\n\n(LayerStage did not let the agent run a program or change files on this computer. To allow tools such as HyperFrames, FFmpeg or Remotion, turn on Settings → MCP servers → \"Let agents run programs\".)\n\n" });
+      }
+      return optionOf(request, false);
+    }
+    // Ask the person in the chat; the turn waits for the answer.
+    const id = `perm-${this.nextPermission++}`;
+    const answer = new Promise<string | undefined>((resolve) => this.permissions.set(id, resolve));
+    this.emit({
+      type: "permission",
+      request_id: id,
+      title: request.toolCall.title ?? "Run a program",
+      ...(permissionDetail(request) ? { detail: permissionDetail(request)! } : {}),
+      options: request.options.map((o) => ({ id: o.optionId, name: o.name, kind: o.kind })),
+    });
+    const chosen = await answer;
+    // Only options the agent offered.
+    return request.options.some((o) => o.optionId === chosen) ? chosen : optionOf(request, false);
+  }
+
+  /** The person's answer to a permission event. Undefined rejects. */
+  answerPermission(requestId: string, optionId: string | undefined) {
+    const resolve = this.permissions.get(requestId);
+    this.permissions.delete(requestId);
+    resolve?.(optionId);
+  }
+
+  private rejectPendingPermissions() {
+    for (const resolve of this.permissions.values()) resolve(undefined);
+    this.permissions.clear();
   }
 
   /** Starts the agent process, initialises ACP and opens a session. */
@@ -169,8 +260,7 @@ export class AgentSession {
         .client({ name: "layerstage" })
         .onRequest(acp.methods.client.session.requestPermission, async (c) => {
           const request = c.params;
-          const allowedServers = ["layerstage", ...(this.options.extraMcp ?? []).map((m) => m.name)];
-          const decided = await (this.options.decidePermission ?? (async (r) => permissionDecision(r, allowedServers, this.options.allowAgentMcp)))(request);
+          const decided = await (this.options.decidePermission ?? ((r) => this.decide(r)))(request);
           const name = request.options.find((o) => o.optionId === decided)?.name ?? "rejected";
           this.emit({ type: "tool", id: request.toolCall.toolCallId, title: `${request.toolCall.title ?? "Tool"} (${name})`, status: decided && name.toLowerCase().includes("allow") ? "in_progress" : "failed" });
           return decided ? { outcome: { outcome: "selected", optionId: decided } } : { outcome: { outcome: "cancelled" } };
@@ -273,6 +363,7 @@ export class AgentSession {
 
   /** Asks the agent to stop the current turn. */
   async cancel(): Promise<void> {
+    this.rejectPendingPermissions();
     if (this.ctx && this.sessionId) {
       await this.ctx.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => undefined);
     }
@@ -280,6 +371,7 @@ export class AgentSession {
 
   close() {
     this.closed = true;
+    this.rejectPendingPermissions();
     this.pendingPrompt?.("");
     this.child?.kill();
   }

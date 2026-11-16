@@ -1,0 +1,66 @@
+[
+  {
+    "id": "whoosh",
+    "label": "Whoosh",
+    "category": "transition",
+    "file": "files/whoosh.wav",
+    "seconds": 0.9,
+    "bytes": 79424
+  },
+  {
+    "id": "whoosh-fast",
+    "label": "Fast whoosh",
+    "category": "transition",
+    "file": "files/whoosh-fast.wav",
+    "seconds": 0.45,
+    "bytes": 39734
+  },
+  {
+    "id": "impact",
+    "label": "Impact",
+    "category": "hit",
+    "file": "files/impact.wav",
+    "seconds": 1.6,
+    "bytes": 141164
+  },
+  {
+    "id": "riser",
+    "label": "Riser",
+    "category": "build-up",
+    "file": "files/riser.wav",
+    "seconds": 2.4,
+    "bytes": 211724
+  },
+  {
+    "id": "pop",
+    "label": "Pop",
+    "category": "ui",
+    "file": "files/pop.wav",
+    "seconds": 0.18,
+    "bytes": 15920
+  },
+  {
+    "id": "click",
+    "label": "Click",
+    "category": "ui",
+    "file": "files/click.wav",
+    "seconds": 0.06,
+    "bytes": 5336
+  },
+  {
+    "id": "glitch",
+    "label": "Glitch",
+    "category": "transition",
+    "file": "files/glitch.wav",
+    "seconds": 0.42,
+    "bytes": 37088
+  },
+  {
+    "id": "swoosh-down",
+    "label": "Swoosh down",
+    "category": "transition",
+    "file": "files/swoosh-down.wav",
+    "seconds": 0.7,
+    "bytes": 61784
+  }
+]

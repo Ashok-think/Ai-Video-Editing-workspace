@@ -4,6 +4,7 @@ import { findComposition, findNode, isVisualNode, secondsToTicks, ticksPerFrame,
 import { deleteKeyframe, deleteNode, deleteNodes, duplicateNode, duplicateNodes, pasteNode, splitNode, trimToPlayhead } from "@layerstage/edits";
 import type { MenuCommand } from "../../shared/api.ts";
 import { prepareAssets } from "./assets.ts";
+import { onMediaError } from "./media.ts";
 import { AgentPanel } from "./components/AgentPanel.tsx";
 import { Splitter } from "./components/common.tsx";
 import { FullscreenHint } from "./components/FullscreenHint.tsx";
@@ -239,6 +240,9 @@ export function App() {
       cancelled = true;
     };
   }, [project?.assets, backend, setNotice]);
+
+  // A video the preview cannot show: say why instead of leaving an empty layer.
+  useEffect(() => onMediaError((text) => setNotice({ kind: "error", text })), [setNotice]);
 
   // Keep the home screen thumbnail current, a moment after edits settle.
   useEffect(() => {
