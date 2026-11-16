@@ -9,7 +9,30 @@ import { STYLES, buildStoryboard, type StyleId } from "@layerstage/edits";
 import { exitFullscreen } from "./fullscreen.ts";
 import { useEditor } from "./store.ts";
 
-/** A small PNG of what the editor shows, for the home screen's project card. */
+/**
+ * The moment of a video with the most layers on screen, fully shown. A
+ * thumbnail of the first frame is often empty, because layers animate in.
+ */
+function busiestFrame(project: Project, compositionId: string, duration: number): number {
+  let best = Math.min(duration - 1, secondsToTicks(1));
+  let bestScore = -1;
+  for (let i = 1; i <= 16; i++) {
+    const t = Math.min(duration - 1, Math.round((duration * i) / 17));
+    try {
+      const items = evaluateComposition(project, compositionId, t).items;
+      const score = items.reduce((n, it) => n + it.opacity * (it.type === "text" ? 2 : 1), 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = t;
+      }
+    } catch {
+      // A frame that cannot be evaluated (missing media) is skipped.
+    }
+  }
+  return best;
+}
+
+/** A small PNG of the composition open in the editor, for the home screen's project card. */
 function thumbnailOf(project: Project, compositionId: string, tick: number): string | undefined {
   const comp = findComposition(project, compositionId);
   if (!comp) return undefined;
@@ -20,7 +43,8 @@ function thumbnailOf(project: Project, compositionId: string, tick: number): str
   const ctx = canvas.getContext("2d");
   if (!ctx) return undefined;
   ctx.setTransform(k, 0, 0, k, 0, 0);
-  const at = comp.kind === "video" ? (tick > 0 ? tick : Math.min(comp.duration - 1, secondsToTicks(1))) : 0;
+  const at = comp.kind === "video" ? busiestFrame(project, compositionId, comp.duration) : 0;
+  void tick;
   try {
     paintDisplayList(ctx as unknown as Ctx2D, evaluateComposition(project, compositionId, at), paintResources(project));
     return canvas.toDataURL("image/png");

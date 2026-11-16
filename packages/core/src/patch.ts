@@ -22,6 +22,7 @@ import {
   DottedName,
   HexColor,
   Id,
+  Motion,
   Node,
   Paint,
   Stage,
@@ -63,9 +64,11 @@ const NodeSet = z.strictObject({
   role: AudioRole.optional(),
   fade_in: z.number().int().nonnegative().max(MAX_DURATION_TICKS).optional(),
   fade_out: z.number().int().nonnegative().max(MAX_DURATION_TICKS).optional(),
+  // visual layers in videos: which In, Out and Loop presets made the keyframes
+  motion: Motion.optional(),
 });
 
-const UnsettableNodeKey = z.enum(["timing", "stroke", "component_id", "hidden", "locked", "style.outline", "style.shadow", "style.box", "style.text_case"]);
+const UnsettableNodeKey = z.enum(["timing", "stroke", "component_id", "hidden", "locked", "style.outline", "style.shadow", "style.box", "style.text_case", "motion"]);
 
 export const PatchOp = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("set_project_name"), name: z.string().trim().min(1).max(200) }),

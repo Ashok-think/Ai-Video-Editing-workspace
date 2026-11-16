@@ -52,6 +52,12 @@ interface EditorState {
   selectedNodeId: string | undefined;
   /** Every selected layer, with selectedNodeId (the one the inspector and handles show) among them. */
   selectedNodeIds: string[];
+  /** A keyframe diamond picked on the timeline: Delete removes it. `at` is relative to the layer start. */
+  selectedKeyframe?: { nodeId: string; at: number };
+  setSelectedKeyframe(k: { nodeId: string; at: number } | undefined): void;
+  /** Preview zoom: "fit" to the window, or a scale (1 = 100%). */
+  previewZoom: "fit" | number;
+  setPreviewZoom(zoom: "fit" | number): void;
   tick: number;
   playing: boolean;
   /** Playback speed and direction: 1, 2 or 4 forward; -1, -2 or -4 backwards (J, K, L). */
@@ -122,17 +128,33 @@ const MAX_HISTORY = 200;
 
 /** While an agent in the chat is replying, its edits are reported in the chat, not as an "updated from outside" note. */
 let agentTurn = false;
+/** Edits from this editor are saved one after another, each on the revision the one before produced. */
+let queue: Promise<unknown> = Promise.resolve();
 export function setAgentTurn(active: boolean) {
   agentTurn = active;
 }
 
 export const useEditor = create<EditorState>((set, get) => {
   /** Applies ops at the current revision. On a revision conflict, reloads and reports it instead of overwriting. */
-  async function run(label: string, ops: PatchOp[], push: "undo" | "redo" | "fresh"): Promise<boolean> {
+  function run(label: string, ops: PatchOp[], push: "undo" | "redo" | "fresh"): Promise<boolean> {
+    const next = queue.then(() => runNow(label, ops, push));
+    queue = next.catch(() => undefined);
+    return next;
+  }
+
+  async function runNow(label: string, ops: PatchOp[], push: "undo" | "redo" | "fresh"): Promise<boolean> {
     const { backend, project } = get();
     if (!backend || !project || ops.length === 0) return false;
     set({ busy: true });
-    const result = await backend.apply({ base_revision: project.revision, ops, message: label });
+    let result = await backend.apply({ base_revision: project.revision, ops, message: label });
+    // Someone else (usually an agent) saved a moment earlier. Edits address layers by id, so
+    // the same edit is applied again on top of the newer revision; only if that fails too is
+    // the person asked to try again.
+    if (!result.ok && result.reason === "conflict") {
+      const latest = await backend.reload();
+      set({ project: latest });
+      result = await backend.apply({ base_revision: latest.revision, ops, message: label });
+    }
     if (!result.ok) {
       if (result.reason === "conflict") {
         const latest = await backend.reload();
@@ -170,6 +192,10 @@ export const useEditor = create<EditorState>((set, get) => {
     compositionId: "",
     selectedNodeId: undefined,
     selectedNodeIds: [],
+    selectedKeyframe: undefined,
+    setSelectedKeyframe: (selectedKeyframe) => set({ selectedKeyframe }),
+    previewZoom: "fit",
+    setPreviewZoom: (previewZoom) => set({ previewZoom: previewZoom === "fit" ? "fit" : Math.max(0.05, Math.min(4, previewZoom)) }),
     tick: 0,
     playing: false,
     rate: 1,
@@ -229,12 +255,12 @@ export const useEditor = create<EditorState>((set, get) => {
     },
 
     selectComposition(id) {
-      set({ compositionId: id, selectedNodeId: undefined, selectedNodeIds: [], editingTextId: undefined, tick: 0, playing: false });
+      set({ compositionId: id, selectedNodeId: undefined, selectedNodeIds: [], selectedKeyframe: undefined, previewZoom: "fit", editingTextId: undefined, tick: 0, playing: false });
     },
 
     select(nodeId, additive = false) {
       set((s) => {
-        if (!additive || !nodeId) return { selectedNodeId: nodeId, selectedNodeIds: nodeId ? [nodeId] : [], editingTextId: s.editingTextId === nodeId ? s.editingTextId : undefined };
+        if (!additive || !nodeId) return { selectedNodeId: nodeId, selectedNodeIds: nodeId ? [nodeId] : [], selectedKeyframe: s.selectedKeyframe?.nodeId === nodeId ? s.selectedKeyframe : undefined, editingTextId: s.editingTextId === nodeId ? s.editingTextId : undefined };
         const ids = s.selectedNodeIds.includes(nodeId) ? s.selectedNodeIds.filter((id) => id !== nodeId) : [...s.selectedNodeIds, nodeId];
         return { selectedNodeIds: ids, selectedNodeId: ids.includes(nodeId) ? nodeId : ids.at(-1), editingTextId: undefined };
       });

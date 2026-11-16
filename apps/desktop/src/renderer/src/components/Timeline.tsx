@@ -32,13 +32,14 @@ import {
   resolveText,
   snapToFrame,
   ticksPerFrame,
+  secondsToTicks,
   ticksToSeconds,
   type AudioNode,
   type Composition,
   type Node,
   type Project,
 } from "@layerstage/core";
-import { deleteNode, duplicateNode, splitNode } from "@layerstage/edits";
+import { deleteNode, duplicateNode, keyTimes, moveKeyframe, refreshMotion, splitNode } from "@layerstage/edits";
 import { onMediaUpdate, waveformOf } from "../media.ts";
 import { useComposition, useEditor } from "../store.ts";
 import { LevelBadge } from "../ui.tsx";
@@ -293,6 +294,9 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
   const setTool = useEditor((s) => s.setTool);
   const actions = useLayerActions();
   const [drag, setDrag] = useState<ClipDrag>();
+  const selectedKeyframe = useEditor((s) => s.selectedKeyframe);
+  const setSelectedKeyframe = useEditor((s) => s.setSelectedKeyframe);
+  const [kfDrag, setKfDrag] = useState<{ nodeId: string; from: number; to: number; startX: number; duration: number; start: number }>();
   const [snapLine, setSnapLine] = useState<number>();
   const [scrubbing, setScrubbing] = useState(false);
   const [from, setFrom] = useState<number>();
@@ -340,6 +344,38 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
     let best: number | undefined;
     for (const t of snapTargets(exclude)) if (Math.abs(x(t) - x(value)) <= SNAP_PX && (best === undefined || Math.abs(t - value) < Math.abs(best - value))) best = t;
     return best === undefined ? { value } : { value: best, line: best };
+  };
+
+  /** A keyframe diamond: click selects it and moves the playhead there; drag moves it in time. */
+  const beginKeyframe = (e: RPointerEvent, node: Node, at: number) => {
+    e.stopPropagation();
+    if (e.button !== 0) return;
+    select(node.node_id);
+    setSelectedKeyframe({ nodeId: node.node_id, at });
+    const start = node.timing?.start ?? 0;
+    setTick(start + at);
+    if (node.locked) return;
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    setKfDrag({ nodeId: node.node_id, from: at, to: at, startX: e.clientX, duration: node.timing?.duration ?? comp.duration, start });
+  };
+  const moveKeyframeDrag = (e: RPointerEvent) => {
+    if (!kfDrag) return;
+    const tpf = ticksPerFrame(comp.fps);
+    const raw = kfDrag.from + (e.clientX - kfDrag.startX) / pxPerTick;
+    const to = Math.max(0, Math.min(kfDrag.duration, Math.round(raw / tpf) * tpf));
+    if (to !== kfDrag.to) {
+      setKfDrag({ ...kfDrag, to });
+      setTick(kfDrag.start + to);
+    }
+  };
+  const endKeyframe = (e: RPointerEvent, node: Node) => {
+    e.stopPropagation();
+    const d = kfDrag;
+    setKfDrag(undefined);
+    if (!d || d.to === d.from) return;
+    const ops = moveKeyframe(project, node.node_id, d.from, d.to);
+    if (!ops.length) return useEditor.getState().setNotice({ kind: "info", text: "There is already a keyframe of the same property there." });
+    void edit("Move keyframe", ops).then((ok) => ok && setSelectedKeyframe({ nodeId: node.node_id, at: d.to }));
   };
 
   const beginClip = (e: RPointerEvent, node: Node, mode: ClipDrag["mode"]) => {
@@ -392,8 +428,12 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
     }
   };
 
+  // The trim handle and the clip both see the button go up; the drag ends once.
+  const endedDrag = useRef<ClipDrag | undefined>(undefined);
   const endClip = (e?: RPointerEvent) => {
     const d = drag;
+    if (d && endedDrag.current === d) return;
+    endedDrag.current = d;
     setDrag(undefined);
     setSnapLine(undefined);
     if (!d) return;
@@ -405,7 +445,9 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
     }
     const node = comp.nodes.find((n) => n.node_id === d.nodeId);
     const sourceStart = d.mode === "trim-start" && d.origSourceStart !== undefined ? { source_start: d.origSourceStart + (d.start - d.origStart) } : {};
-    void edit(`${d.mode === "move" ? "Move in time" : "Trim"} (${node?.name ?? d.nodeId})`, [{ op: "update_node", node_id: d.nodeId, set: { timing: { start: d.start, duration: d.duration }, ...sourceStart } }]);
+    // A trimmed clip keeps its Out animation at its new end.
+    const motion = node && isVisualNode(node) && d.duration !== d.origDuration ? refreshMotion(comp, node, d.duration) : [];
+    void edit(`${d.mode === "move" ? "Move in time" : "Trim"} (${node?.name ?? d.nodeId})`, [{ op: "update_node", node_id: d.nodeId, set: { timing: { start: d.start, duration: d.duration }, ...sourceStart } }, ...motion]);
   };
 
   const split = () => {
@@ -520,7 +562,26 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
                     </span>
                     {node.type === "audio" && node.fade_in > 0 && <span className="fade fade-in" style={{ width: x(Math.min(node.fade_in, duration)) }} />}
                     {node.type === "audio" && node.fade_out > 0 && <span className="fade fade-out" style={{ width: x(Math.min(node.fade_out, duration)) }} />}
-                    {isVisualNode(node) && node.animations?.flatMap((a) => a.keys.map((k, ki) => <span key={`${a.property}-${ki}`} className="keyframe" style={{ left: x(k.at) }} title={`${a.property} = ${Math.round(k.value * 100) / 100}`} />))}
+                    {isVisualNode(node) && node.motion?.in && <span className="motion-band in" style={{ width: Math.min(x(duration) / 2, x(secondsToTicks(node.motion.in.seconds))) }} title={`In: ${node.motion.in.preset}`} />}
+                    {isVisualNode(node) && node.motion?.out && <span className="motion-band out" style={{ width: Math.min(x(duration) / 2, x(secondsToTicks(node.motion.out.seconds))) }} title={`Out: ${node.motion.out.preset}`} />}
+                    {isVisualNode(node) &&
+                      keyTimes(node.animations).map((at) => {
+                        const shownAt = kfDrag?.nodeId === node.node_id && kfDrag.from === at ? kfDrag.to : at;
+                        const props = (node.animations ?? []).filter((a) => a.keys.some((k) => k.at === at)).map((a) => a.property);
+                        const on = selectedKeyframe?.nodeId === node.node_id && selectedKeyframe.at === at;
+                        return (
+                          <button
+                            key={at}
+                            className={`keyframe${on ? " on" : ""}`}
+                            data-testid={`kf-${node.node_id}-${at}`}
+                            style={{ left: x(shownAt) }}
+                            title={`Keyframe at ${ticksToSeconds(at).toFixed(2)}s: ${props.join(", ")}. Drag to move, Delete to remove.`}
+                            onPointerDown={(e) => beginKeyframe(e, node, at)}
+                            onPointerMove={moveKeyframeDrag}
+                            onPointerUp={(e) => endKeyframe(e, node)}
+                          />
+                        );
+                      })}
                     <span className="trim trim-start" data-testid={`trim-start-${node.node_id}`} onPointerDown={(e) => beginClip(e, node, "trim-start")} onPointerMove={moveClip} onPointerUp={() => endClip()} />
                     <span className="trim trim-end" data-testid={`trim-end-${node.node_id}`} onPointerDown={(e) => beginClip(e, node, "trim-end")} onPointerMove={moveClip} onPointerUp={() => endClip()} />
                   </div>

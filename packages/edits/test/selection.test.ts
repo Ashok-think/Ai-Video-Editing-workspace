@@ -57,3 +57,19 @@ describe("editing several layers", () => {
     expect(alignNodes(locked, ["poster-logo"], "center")).toEqual([]);
   });
 });
+
+describe("timeline keyframes", () => {
+  it("moves and deletes all keys at one time", async () => {
+    const { keyTimes, moveKeyframe, deleteKeyframe } = await import("../src/index.ts");
+    const p = example();
+    const n = findNode(p, "reel-headline")!.node;
+    const times = keyTimes("animations" in n ? n.animations : undefined);
+    expect(times.length).toBeGreaterThanOrEqual(2);
+    const moved = run(p, moveKeyframe(p, "reel-headline", times[0]!, times[0]! + 1_000_000)).project;
+    expect(keyTimes((findNode(moved, "reel-headline")!.node as unknown as { animations: never }).animations)).toContain(times[0]! + 1_000_000);
+    const gone = run(p, deleteKeyframe(p, "reel-headline", times[0]!)).project;
+    expect(keyTimes((findNode(gone, "reel-headline")!.node as unknown as { animations: never }).animations)).not.toContain(times[0]!);
+    // Onto another key of the same property: refused.
+    expect(moveKeyframe(p, "reel-headline", times[0]!, times[1]!)).toEqual([]);
+  });
+});

@@ -56,11 +56,12 @@ import {
 } from "@layerstage/core";
 import { layoutText, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "../assets.ts";
-import { alignNodes, animateComposition, animationPreset, deleteNodes, duplicateNodes, mediaMaxDuration, textStyleOps, type Alignment, type AnimationPreset } from "@layerstage/edits";
+import { alignNodes, animateComposition, deleteNodes, refreshMotion, duplicateNodes, mediaMaxDuration, textStyleOps, type Alignment } from "@layerstage/edits";
 import { useComposition, useEditor } from "../store.ts";
 import { CommitTextArea, LevelBadge, NumberField, PaintField, Section, Segmented, TextField, paintHex } from "../ui.tsx";
 import { IconButton } from "./common.tsx";
 import { FontPicker } from "./FontPicker.tsx";
+import { EditTabs, MotionPanel } from "./EditTabs.tsx";
 
 type NodeSet = Extract<PatchOp, { op: "update_node" }>["set"];
 
@@ -212,42 +213,60 @@ function NodeInspector({ project, comp, node }: { project: Project; comp: Compos
         )}
       </div>
 
-      {node.type === "text" && <TextSections project={project} comp={comp} node={node} />}
-      {node.type === "text" && <TextEffectsSection project={project} node={node} />}
-      {(node.type === "video" || node.type === "audio") && <MediaSection project={project} comp={comp} node={node} update={update} />}
-      {isVisualNode(node) && <TransformSection comp={comp} node={node} update={update} />}
-      {node.type === "rect" && (
-        <Section title="Fill and shape">
-          <PaintField project={project} label="Fill" value={node.fill} onCommit={(fill) => void update("Fill", { fill })} testId="rect-fill" />
-          <div className="grid2">
-            <NumberField label="R" title="Corner radius" value={node.radius} min={0} onCommit={(v) => void update("Corner radius", { radius: Math.max(0, v) })} suffix="px" />
-            <NumberField label="S" title="Stroke width (0 = none)" value={node.stroke?.width ?? 0} min={0} onCommit={(v) => void (v > 0 ? update("Stroke", { stroke: { paint: node.stroke?.paint ?? "#000000", width: v } }) : edit(`Remove stroke (${node.name})`, [{ op: "update_node", node_id: node.node_id, unset: ["stroke"] }]))} suffix="px" />
-          </div>
-          {node.stroke && <PaintField project={project} label="Stroke" value={node.stroke.paint} onCommit={(paint) => void update("Stroke colour", { stroke: { ...node.stroke!, paint } })} />}
-        </Section>
-      )}
-      {node.type === "image" && (
-        <Section title="Image">
-          <label className="field">
-            <span className="field-label">Source</span>
-            <select value={node.asset_id} onChange={(ev) => void update("Replace image", { asset_id: ev.target.value })}>
-              {Object.entries(project.assets)
-                .filter(([, a]) => a.kind === "image")
-                .map(([id, a]) => (
-                  <option key={id} value={id}>
-                    {id} · {a.width}×{a.height}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <div className="field">
-            <span className="field-label">Fit</span>
-            <Segmented value={node.fit} onChange={(fit) => void update("Fit", { fit })} options={[{ value: "contain", label: "Contain" }, { value: "cover", label: "Cover" }, { value: "fill", label: "Stretch" }]} />
-          </div>
-        </Section>
-      )}
-      {comp.kind === "video" && <TimingSection project={project} comp={comp} node={node} />}
-      {comp.kind === "video" && isVisualNode(node) && <AnimationSection comp={comp} node={node} />}
+      <EditTabs node={node} comp={comp}>
+        {(tab) => (
+          <>
+            {tab === "text" && node.type === "text" && (
+              <>
+                <TextSections project={project} comp={comp} node={node} />
+                <TextEffectsSection project={project} node={node} />
+              </>
+            )}
+            {tab === "video" && node.type === "video" && <MediaSection project={project} comp={comp} node={node} update={update} part="video" />}
+            {tab === "audio" && node.type === "video" && <MediaSection project={project} comp={comp} node={node} update={update} part="volume" />}
+            {tab === "audio" && node.type === "audio" && <MediaSection project={project} comp={comp} node={node} update={update} />}
+            {tab === "image" && node.type === "image" && (
+              <Section title="Image">
+                <label className="field">
+                  <span className="field-label">Source</span>
+                  <select value={node.asset_id} onChange={(ev) => void update("Replace image", { asset_id: ev.target.value })}>
+                    {Object.entries(project.assets)
+                      .filter(([, a]) => a.kind === "image")
+                      .map(([id, a]) => (
+                        <option key={id} value={id}>
+                          {id} · {a.width}×{a.height}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <div className="field">
+                  <span className="field-label">Fit</span>
+                  <Segmented value={node.fit} onChange={(fit) => void update("Fit", { fit })} options={[{ value: "contain", label: "Contain" }, { value: "cover", label: "Cover" }, { value: "fill", label: "Stretch" }]} />
+                </div>
+              </Section>
+            )}
+            {tab === "shape" && node.type === "rect" && (
+              <Section title="Fill and shape">
+                <PaintField project={project} label="Fill" value={node.fill} onCommit={(fill) => void update("Fill", { fill })} testId="rect-fill" />
+                <div className="grid2">
+                  <NumberField label="R" title="Corner radius" value={node.radius} min={0} onCommit={(v) => void update("Corner radius", { radius: Math.max(0, v) })} suffix="px" />
+                  <NumberField label="S" title="Stroke width (0 = none)" value={node.stroke?.width ?? 0} min={0} onCommit={(v) => void (v > 0 ? update("Stroke", { stroke: { paint: node.stroke?.paint ?? "#000000", width: v } }) : edit(`Remove stroke (${node.name})`, [{ op: "update_node", node_id: node.node_id, unset: ["stroke"] }]))} suffix="px" />
+                </div>
+                {node.stroke && <PaintField project={project} label="Stroke" value={node.stroke.paint} onCommit={(paint) => void update("Stroke colour", { stroke: { ...node.stroke!, paint } })} />}
+              </Section>
+            )}
+            {/* Position, size and timing sit in the layer's first tab, like CapCut's "Basic" settings. */}
+            {isVisualNode(node) && ["text", "video", "image", "shape"].includes(tab) && <TransformSection comp={comp} node={node} update={update} />}
+            {comp.kind === "video" && (["text", "video", "image", "shape"].includes(tab) || (node.type === "audio" && tab === "audio")) && <TimingSection project={project} comp={comp} node={node} />}
+            {tab === "animation" && comp.kind === "video" && isVisualNode(node) && (
+              <>
+                <MotionPanel comp={comp} node={node} />
+                <AnimationSection comp={comp} node={node} />
+              </>
+            )}
+          </>
+        )}
+      </EditTabs>
     </>
   );
 }
@@ -279,7 +298,8 @@ function CommitSlider({ value, min, max, label, testId, onCommit }: { value: num
 }
 
 /** Source, trim, volume and (for audio) role and fades of a video or audio clip. */
-function MediaSection({ project, comp, node, update }: { project: Project; comp: Composition; node: VideoNode | AudioNode; update(label: string, set: NodeSet): unknown }) {
+/** `part`: "video" leaves out the volume (it has its own Audio tab), "volume" shows only the sound. */
+function MediaSection({ project, comp, node, update, part = "all" }: { project: Project; comp: Composition; node: VideoNode | AudioNode; update(label: string, set: NodeSet): unknown; part?: "all" | "video" | "volume" }) {
   const asset = project.assets[node.asset_id];
   const sourceLength = asset?.duration;
   const frame = comp.kind === "video" ? ticksPerFrame(comp.fps) : 1;
@@ -287,6 +307,25 @@ function MediaSection({ project, comp, node, update }: { project: Project; comp:
   const toFrame = (t: number) => (comp.kind === "video" ? snapToFrame(t, comp.fps) : Math.round(t));
   const volumePct = Math.round(node.volume * 100);
   const setVolume = (pct: number) => void update("Volume", { volume: Math.min(2, Math.max(0, Math.round(pct) / 100)) });
+  const volume = (
+    <div className="field volume-field">
+      <span className="field-label">Volume</span>
+      <CommitSlider value={volumePct} min={0} max={200} label="Volume" testId="media-volume-slider" onCommit={setVolume} />
+      <NumberField testId="media-volume" label="" value={volumePct} min={0} max={200} suffix="%" onCommit={setVolume} />
+    </div>
+  );
+  if (part === "volume")
+    return (
+      <Section title="Sound" testId="media-sound">
+        {asset?.has_audio === false ? <p className="panel-note">This video file has no sound track.</p> : volume}
+        <div className="row-actions">
+          <button className="btn small" data-testid="media-mute" onClick={() => setVolume(node.volume > 0 ? 0 : 100)}>
+            {node.volume > 0 ? "Mute" : "Unmute"}
+          </button>
+        </div>
+        <p className="panel-note">For music and voice-overs, add them in the Audio tab of the library; they get their own fades.</p>
+      </Section>
+    );
   return (
     <Section title={node.type === "video" ? "Video" : "Audio"} testId="media-section">
       <label className="field">
@@ -323,18 +362,14 @@ function MediaSection({ project, comp, node, update }: { project: Project; comp:
         />
         <span className="muted small media-length">{sourceLength !== undefined ? `File ${secs(sourceLength).toFixed(2)}s` : "Length unknown"}</span>
       </div>
-      <div className="field volume-field">
-        <span className="field-label">Volume</span>
-        <CommitSlider value={volumePct} min={0} max={200} label="Volume" testId="media-volume-slider" onCommit={setVolume} />
-        <NumberField testId="media-volume" label="" value={volumePct} min={0} max={200} suffix="%" onCommit={setVolume} />
-      </div>
+      {part === "all" && volume}
       {node.type === "video" && (
         <div className="field">
           <span className="field-label">Fit</span>
           <Segmented value={node.fit} onChange={(fit) => void update("Fit", { fit })} options={[{ value: "contain", label: "Contain" }, { value: "cover", label: "Cover" }, { value: "fill", label: "Stretch" }]} />
         </div>
       )}
-      {node.type === "video" && asset?.has_audio === false && <p className="panel-note">This file has no sound track.</p>}
+      {node.type === "video" && part === "all" && asset?.has_audio === false && <p className="panel-note">This file has no sound track.</p>}
       {node.type === "audio" && (
         <>
           <div className="field">
@@ -573,7 +608,9 @@ function TimingSection({ project, comp, node }: { project: Project; comp: Extrac
     // Media clips also stop at the end of their file.
     const max = Math.floor(mediaMaxDuration(project, comp, node, s) / frame) * frame;
     const d = Math.max(frame, Math.min(snapToFrame(nextDuration, comp.fps), max));
-    void edit(`${label} (${node.name})`, [{ op: "update_node", node_id: node.node_id, set: { timing: { start: s, duration: d } } }]);
+    // An Out animation moves with the new end of the clip.
+    const motion = isVisualNode(node) && d !== duration ? refreshMotion(comp, node, d) : [];
+    void edit(`${label} (${node.name})`, [{ op: "update_node", node_id: node.node_id, set: { timing: { start: s, duration: d } } }, ...motion]);
   };
   const sec = (t: number) => Math.round(ticksToSeconds(t) * 100) / 100;
   return (
@@ -587,13 +624,6 @@ function TimingSection({ project, comp, node }: { project: Project; comp: Extrac
   );
 }
 
-const PRESETS: { id: AnimationPreset; label: string }[] = [
-  { id: "fade-in", label: "Fade in" },
-  { id: "fade-out", label: "Fade out" },
-  { id: "slide-up", label: "Slide up" },
-  { id: "pop", label: "Pop" },
-  { id: "none", label: "None" },
-];
 
 const PROPERTY_LABEL: Record<AnimatedProperty, string> = { opacity: "Opacity", x: "X", y: "Y", rotation: "Rotation", scale: "Scale", reveal: "Typewriter" };
 
@@ -630,14 +660,7 @@ function AnimationSection({ comp, node }: { comp: Extract<Composition, { kind: "
     void edit(`Remove ${PROPERTY_LABEL[property]} animation (${node.name})`, [{ op: "set_animations", node_id: node.node_id, animations: (node.animations ?? []).filter((a) => a.property !== property) }]);
 
   return (
-    <Section title="Animation" testId="animation-section">
-      <div className="preset-chips">
-        {PRESETS.map((p) => (
-          <button key={p.id} className="chip" data-testid={`anim-${p.id}`} onClick={() => void edit(`${p.label} (${node.name})`, animationPreset(comp, node, p.id))}>
-            {p.label}
-          </button>
-        ))}
-      </div>
+    <Section title="Keyframes" testId="animation-section" defaultOpen={Boolean(node.animations?.length && !node.motion)}>
       <div className="anim-list">
         {(["opacity", "x", "y", "scale", "rotation", ...(node.type === "text" ? ["reveal"] : [])] as AnimatedProperty[]).map((property) => {
           const anim = node.animations?.find((a) => a.property === property);
@@ -651,7 +674,7 @@ function AnimationSection({ comp, node }: { comp: Extract<Composition, { kind: "
                     className={`kf${k.at === local ? " here" : ""}`}
                     style={{ left: `${(k.at / duration) * 100}%` }}
                     title={`${ticksToSeconds(k.at).toFixed(2)}s = ${Math.round(k.value * 100) / 100} (${k.easing})`}
-                    onClick={() => setTick(start + k.at)}
+                    onClick={() => (setTick(start + k.at), useEditor.getState().setSelectedKeyframe({ nodeId: node.node_id, at: k.at }))}
                   />
                 ))}
                 <span className="anim-head" style={{ left: `${(local / duration) * 100}%` }} />

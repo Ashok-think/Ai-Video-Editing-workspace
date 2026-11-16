@@ -89,6 +89,7 @@ args = ["/abs/path/packages/mcp-server/dist/server.js", "--project", "/abs/path/
 | `captions_add` | Word-by-word captions as timed text clips, in a style, at the top, middle or bottom. Pass `words` (each with start and end seconds) or a text-to-speech `alignment` (character timing, as ElevenLabs returns it) for exact timing; with only `text` the timing is estimated |
 | `text_style_set` | Change colour (`#rrggbb` or a colour token), font, size or `size_scale`, alignment, capitals, spacing of one, several (`node_ids`), every text layer of compositions (`composition_ids`) or every text layer (`all: true`). A library font name such as "Bebas Neue" is added to the project for you. One undo step |
 | `fonts_list` | The project's fonts and the bundled library: 47 open-licence fonts in bold, fun, clean, elegant, handwritten, retro and Hindi (Devanagari) groups |
+| `motion_set` | CapCut-style In, Out and Loop animations for layers in a video, each with a length in seconds; `none` removes one. The editor's Animation tab shows the same choices |
 | `composition_animate` | Animate every layer at once. On a still poster it makes a new video in which the layers enter one after another, still linked to the shared copy and brand |
 | `media_frames` | Shows the agent an image asset or up to 8 frames of a video asset, for example a reference the person attached in the chat, so it can rebuild it as editable layers |
 | `style_apply` | Give text layers a look: bold captions, highlight box, neon, explainer, minimal, retro or news |

@@ -154,11 +154,28 @@ const commonBase = {
 };
 
 /** Fields of nodes that are drawn on the stage. */
+/**
+ * The In, Out and Loop animations chosen in the editor (CapCut style). The
+ * keyframes in `animations` are what plays; this records which presets made
+ * them, so the editor can show and change the choice.
+ */
+export const MotionChoice = z.strictObject({
+  preset: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+  /** Length of an In or Out animation, or one cycle of a Loop. */
+  seconds: z.number().positive().max(30),
+});
+export const Motion = z.strictObject({
+  in: MotionChoice.optional(),
+  out: MotionChoice.optional(),
+  loop: MotionChoice.optional(),
+});
+
 const nodeBase = {
   ...commonBase,
   transform: Transform,
   /** Video compositions only. */
   animations: z.array(Animation).max(5).optional(),
+  motion: Motion.optional(),
 };
 
 /** Fields of nodes that play a media file (video and audio). */
@@ -316,6 +333,8 @@ export type Easing = z.infer<typeof Easing>;
 export type AnimatedProperty = z.infer<typeof AnimatedProperty>;
 export type Keyframe = z.infer<typeof Keyframe>;
 export type Animation = z.infer<typeof Animation>;
+export type Motion = z.infer<typeof Motion>;
+export type MotionChoice = z.infer<typeof MotionChoice>;
 export type TextStyle = z.infer<typeof TextStyle>;
 export type TextOutline = z.infer<typeof TextOutline>;
 export type TextShadow = z.infer<typeof TextShadow>;

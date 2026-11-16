@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { findComposition, findNode, isVisualNode, secondsToTicks, ticksPerFrame, type Project } from "@layerstage/core";
-import { deleteNode, deleteNodes, duplicateNode, duplicateNodes, pasteNode, splitNode, trimToPlayhead } from "@layerstage/edits";
+import { deleteKeyframe, deleteNode, deleteNodes, duplicateNode, duplicateNodes, pasteNode, splitNode, trimToPlayhead } from "@layerstage/edits";
 import type { MenuCommand } from "../../shared/api.ts";
 import { prepareAssets } from "./assets.ts";
 import { AgentPanel } from "./components/AgentPanel.tsx";
@@ -51,11 +51,10 @@ function runMenuCommand(command: MenuCommand) {
       return void createAndOpen("image");
     case "open":
       return void (async () => {
+        // The thumbnail is of the project open now, so save it before another one opens.
+        await saveThumbnail();
         const opened = await s.backend?.openOther?.();
-        if (opened) {
-          await saveThumbnail();
-          s.openProject(opened);
-        }
+        if (opened) s.openProject(opened);
       })();
     case "export":
       if (s.screen === "editor") document.querySelector<HTMLButtonElement>("[data-testid='export-menu']")?.click();
@@ -114,6 +113,13 @@ function handleEditorKey(e: KeyboardEvent): boolean {
   if (mod && e.key === "-") return s.setZoom(s.pxPerSecond / 1.25), true;
   if (mod) return false;
 
+  if ((e.key === "Delete" || e.key === "Backspace") && s.selectedKeyframe && project) {
+    const k = s.selectedKeyframe;
+    const ops = deleteKeyframe(project, k.nodeId, k.at);
+    s.setSelectedKeyframe(undefined);
+    if (ops.length) void s.edit("Delete keyframe", ops);
+    return true;
+  }
   if (e.key === "Delete" || e.key === "Backspace") {
     if (many && project) void s.edit(`Delete ${many.length} layers`, deleteNodes(project, many));
     else if (selected && project) void s.edit("Delete layer", deleteNode(project, selected.node_id));
@@ -141,7 +147,8 @@ function handleEditorKey(e: KeyboardEvent): boolean {
   if (e.key === "Home") return s.setTick(0), true;
   if (e.key === "End" && isVideo) return s.setTick(current.duration - 1), true;
   if (e.key === "Escape") {
-    if (s.tool === "blade") s.setTool("select");
+    if (s.selectedKeyframe) s.setSelectedKeyframe(undefined);
+    else if (s.tool === "blade") s.setTool("select");
     else s.select(undefined);
     return true;
   }

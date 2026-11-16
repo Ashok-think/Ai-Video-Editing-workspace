@@ -47,7 +47,11 @@ import {
   buildCaptions,
   buildStoryboard,
   mediaMaxDuration,
+  IN_PRESETS,
+  LOOP_PRESETS,
+  OUT_PRESETS,
   animateComposition,
+  setMotion,
   textStyleOps,
   textTargets,
   wordsFromAlignment,
@@ -79,7 +83,7 @@ How to edit safely:
 4. A successful patch returns the new revision, a diff (including affected_compositions) and an inverse_patch you can apply to undo.
 5. To make a new video, write the copy (title, up to 5 short points, call to action) and call storyboard_create. It builds a native, editable composition: real text layers, brand colours and fonts, frame-aligned timing and keyframes the person can change on the timeline, plus the project's music bed if there is one. Then refine it with project_apply_patch.
 6. To change how text looks (colour, font, size, capitals, alignment), use text_style_set: one call can change every text layer of a composition (composition_ids) or of the whole project (all: true). For fonts, fonts_list shows the bundled library (CapCut-style bold caption fonts, fun, clean, elegant, handwritten, retro and Hindi fonts); pass a library font name or id and it is added to the project for you. For a brand-wide font, change the font token instead (token_set with a font asset_id).
-7. To animate, use motion_apply (pop, zoom-punch, slide, drop, spin-in, bounce, shake, typewriter, pulse, float, fades) on layers, or composition_animate to animate every layer at once; on a still poster composition_animate makes a new animated video from it.
+7. To animate the way CapCut does, use motion_set: an In animation at the start of a layer, an Out at the end and a Loop in between, each with a length in seconds. Or use motion_apply (pop, zoom-punch, slide, drop, spin-in, bounce, shake, typewriter, pulse, float, fades) on layers, or composition_animate to animate every layer at once; on a still poster composition_animate makes a new animated video from it.
 8. For short-form looks use style_apply (bold captions, highlight box, neon, explainer, minimal, retro, news), motion_apply (pop, zoom-punch, slide, drop, spin-in, bounce, shake, fades) and captions_add (word-by-word captions from a script). storyboard_create also takes a style.
 9. Video and audio files in the project can be placed with media_add. Video layers have source_start (trim into the file), volume and fit; audio layers have source_start, volume, role (music, sfx, voice), fade_in and fade_out in ticks. Audio layers have no transform or animations.
 10. Media made by other tools (a voice-over from a text-to-speech MCP server such as ElevenLabs, a clip from a video model such as Higgsfield, Kling or Veo, a stock photo) comes in with media_import: pass the https link or the full path of the saved file, and the generator's name. Then place it with media_add. For a voice-over with word timing, pass the timing to captions_add (words, or the alignment object from the text-to-speech response) so captions match the speech exactly. Generated clips are flattened pixels: keep titles and captions as LayerStage text layers on top, so they stay editable.
@@ -507,6 +511,45 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
         );
         if (!result.ok) return patchResponse(result);
         return json({ ok: true, revision: result.revision, changed: nodes.map((n) => n.node_id), ...(font?.added ? { font_added: font.added } : {}), ...(problems.length ? { skipped: problems } : {}), inverse_patch: result.inverse });
+      }),
+  );
+
+  const slot = (list: { id: string }[]) => z.enum(["none", ...list.map((p) => p.id)] as [string, ...string[]]).optional();
+  server.registerTool(
+    "motion_set",
+    {
+      title: "Set In, Out and Loop animations",
+      description: `CapCut-style animation for layers in a video composition: in (${IN_PRESETS.map((p) => p.id).join(", ")}), out (${OUT_PRESETS.map((p) => p.id).join(", ")}) and loop (${LOOP_PRESETS.map((p) => p.id).join(", ")}), each with seconds. "none" removes that slot; slots you leave out stay as they are. Typewriter and delete-letters work on text; other layers fade instead.`,
+      inputSchema: z.object({
+        node_ids: z.array(Id).min(1).max(100),
+        in: slot(IN_PRESETS),
+        in_seconds: z.number().min(0.1).max(10).optional(),
+        out: slot(OUT_PRESETS),
+        out_seconds: z.number().min(0.1).max(10).optional(),
+        loop: slot(LOOP_PRESETS),
+        loop_seconds: z.number().min(0.2).max(10).optional(),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        const store = await current();
+        const change: Parameters<typeof setMotion>[2] = {};
+        if (input.in) change.in = input.in === "none" ? null : { preset: input.in, seconds: input.in_seconds ?? 0.5 };
+        if (input.out) change.out = input.out === "none" ? null : { preset: input.out, seconds: input.out_seconds ?? 0.5 };
+        if (input.loop) change.loop = input.loop === "none" ? null : { preset: input.loop, seconds: input.loop_seconds ?? 1 };
+        if (!Object.keys(change).length) return json({ ok: false, error: "Give in, out or loop" }, true);
+        const result = await store.update(
+          (p) =>
+            input.node_ids.flatMap((id) => {
+              const loc = findNode(p, id);
+              if (!loc) throw new Error(`Unknown node "${id}"`);
+              if (loc.node.type === "audio") throw new Error(`"${id}" is audio; use fade_in and fade_out instead`);
+              if (loc.composition.kind !== "video") throw new Error(`"${id}" is in a still image; animations need a video composition (composition_animate makes one)`);
+              return setMotion(loc.composition, loc.node, change);
+            }),
+          { actor: actor(), message: "Animation" },
+        );
+        return result.ok ? json({ ok: true, revision: result.revision, inverse_patch: result.inverse }) : patchResponse(result);
       }),
   );
 

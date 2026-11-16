@@ -55,6 +55,7 @@ describe("Video Director MCP over stdio", () => {
       "media_frames",
       "media_import",
       "motion_apply",
+      "motion_set",
       "node_get",
       "project_apply_patch",
       "project_summary",
@@ -295,6 +296,12 @@ describe("Video Director MCP over stdio", () => {
     expect(bad.isError).toBe(true);
     expect(JSON.stringify(bad.content)).toContain("colour token");
 
+    const motion = data(await client.callTool({ name: "motion_set", arguments: { node_ids: ["reel-cta", "reel-cta-bg"], in: "pop", in_seconds: 0.4, loop: "pulse", out: "fade" } }));
+    expect(motion.ok).toBe(true);
+    const cta = (await readProject(dir)).compositions.find((c: { composition_id: string }) => c.composition_id === "reel").nodes.find((n: { node_id: string }) => n.node_id === "reel-cta");
+    expect(cta.motion).toEqual({ in: { preset: "pop", seconds: 0.4 }, out: { preset: "fade", seconds: 0.5 }, loop: { preset: "pulse", seconds: 1 } });
+    expect((await client.callTool({ name: "motion_set", arguments: { node_ids: ["poster-cta"], in: "pop" } })).isError).toBe(true);
+
     const animated = data(await client.callTool({ name: "composition_animate", arguments: { composition_id: "poster", seconds: 5 } }));
     expect(animated).toMatchObject({ ok: true, created: true });
     const video = (await readProject(dir)).compositions.find((c: { composition_id: string }) => c.composition_id === animated.composition_id);
@@ -327,6 +334,7 @@ describe("Video Director MCP over stdio", () => {
     // schema confines to assets/.)
     const { tools } = await client.listTools();
     const argNames = tools.flatMap((t) => Object.keys((t.inputSchema as { properties?: object }).properties ?? {}).map((n) => `${t.name}.${n}`));
-    expect(argNames.filter((n) => /path|file|dir|output|out/i.test(n.split(".")[1]!))).toEqual(["media_import.path"]);
+    // (motion_set's "out" is the Out animation, not an output path.)
+    expect(argNames.filter((n) => !n.startsWith("motion_set.") && /path|file|dir|output|out/i.test(n.split(".")[1]!))).toEqual(["media_import.path"]);
   }, 30000);
 });

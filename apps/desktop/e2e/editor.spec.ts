@@ -233,7 +233,7 @@ test("an agent-generated video opens as editable layers on the timeline", async 
 
 test("@ mentions point the agent at a layer", async ({ page }) => {
   await page.getByTestId("composer").fill("Make @poster-sub");
-  await page.getByRole("option").first().click();
+  await page.locator(".mention-menu").getByRole("option").first().click();
   await page.getByTestId("composer").fill("Make the brand colour #22aa66");
   await page.getByTestId("send").click();
   await expect(page.getByTestId("turn").first()).toContainText("@poster-subhead");

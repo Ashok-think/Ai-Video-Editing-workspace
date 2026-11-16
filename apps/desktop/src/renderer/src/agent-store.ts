@@ -82,11 +82,31 @@ export interface ChatTurn {
   changes?: TurnChanges;
 }
 
+/** One conversation. Each project has its own list, so a poster's chat never shows up in a video project. */
+export interface Chat {
+  id: string;
+  title: string;
+  created_at: number;
+  updated_at: number;
+  turns: ChatTurn[];
+}
+
 interface AgentState {
   agents: AgentInfo[];
   agent: AgentChoice;
   status: AgentStatus;
+  /** Turns of the open chat. */
   turns: ChatTurn[];
+  /** Project folder the chats belong to. */
+  dir?: string;
+  chatId: string;
+  /** Chats of this project, newest first (the open one included). */
+  chats: Chat[];
+  /** Shows this project's chats; called when a project opens. */
+  openProjectChats(dir: string): void;
+  newChat(): Promise<void>;
+  openChat(id: string): Promise<void>;
+  deleteChat(id: string): void;
   load(): Promise<void>;
   choose(agent: AgentChoice): void;
   send(prompt: string, mentions: string[]): Promise<void>;
@@ -95,13 +115,105 @@ interface AgentState {
   handle(event: AgentEventEnvelope): void;
 }
 
-let nextId = 1;
+let nextId = Date.now();
+
+const STORAGE_KEY = "layerstage.chats.v1";
+const MAX_CHATS = 30;
+const MAX_TURNS = 100;
+
+interface StoredProjectChats {
+  active: string;
+  chats: Chat[];
+}
+
+function readAll(): Record<string, StoredProjectChats> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, StoredProjectChats>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Saved without project snapshots, and with unfinished turns marked as stopped. */
+function storable(chat: Chat): Chat {
+  return {
+    ...chat,
+    turns: chat.turns.slice(-MAX_TURNS).map(({ before: _before, ...t }) => ({ ...t, ...(t.state === "working" ? { state: "cancelled" as const } : {}) })),
+  };
+}
+
+function writeProject(dir: string, active: string, chats: Chat[]) {
+  try {
+    const all = readAll();
+    const kept = chats.filter((c) => c.turns.length > 0 || c.id === active).slice(0, MAX_CHATS).map(storable);
+    all[dir] = { active, chats: kept };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Storage full or unavailable: chats then last until the app closes.
+  }
+}
+
+const freshChat = (): Chat => ({ id: `chat-${nextId++}`, title: "New chat", created_at: Date.now(), updated_at: Date.now(), turns: [] });
+
+/** The open chat with the current turns folded in. */
+function withTurns(s: Pick<AgentState, "chats" | "chatId" | "turns">): Chat[] {
+  return s.chats.map((c) => (c.id === s.chatId ? { ...c, turns: s.turns, updated_at: s.turns.at(-1)?.started_at ?? c.updated_at, title: s.turns[0] ? s.turns[0].prompt.slice(0, 60) : c.title } : c));
+}
 
 export const useAgent = create<AgentState>((set, get) => ({
   agents: [],
   agent: "demo",
   status: "idle",
   turns: [],
+  chatId: "",
+  chats: [],
+
+  openProjectChats(dir) {
+    const s = get();
+    if (s.dir === dir) return;
+    if (s.status === "working") void s.cancel();
+    if (s.dir) writeProject(s.dir, s.chatId, withTurns(s));
+    const stored = readAll()[dir];
+    const chats = stored?.chats?.length ? stored.chats : [freshChat()];
+    const active = chats.find((c) => c.id === stored?.active) ?? chats[0]!;
+    set({ dir, chats, chatId: active.id, turns: active.turns, status: "idle" });
+  },
+
+  async newChat() {
+    const s = get();
+    if (s.status === "working") await s.cancel();
+    await useEditor.getState().backend?.agentReset(s.agent);
+    const chat = freshChat();
+    // An empty chat is reused instead of piling up.
+    const chats = withTurns(get()).filter((c) => c.turns.length > 0);
+    set({ chats: [chat, ...chats], chatId: chat.id, turns: [], status: "idle" });
+    if (get().dir) writeProject(get().dir!, chat.id, get().chats);
+  },
+
+  async openChat(id) {
+    const s = get();
+    if (id === s.chatId) return;
+    if (s.status === "working") await s.cancel();
+    const chats = withTurns(get());
+    const chat = chats.find((c) => c.id === id);
+    if (!chat) return;
+    // The agent starts a fresh session; the earlier messages stay on screen for reference.
+    await useEditor.getState().backend?.agentReset(s.agent);
+    set({ chats, chatId: id, turns: chat.turns, status: "idle" });
+    if (get().dir) writeProject(get().dir!, id, chats);
+  },
+
+  deleteChat(id) {
+    const s = get();
+    const chats = withTurns(s).filter((c) => c.id !== id);
+    if (id === s.chatId) {
+      const next = chats[0] ?? freshChat();
+      set({ chats: chats.length ? chats : [next], chatId: next.id, turns: next.turns });
+      void useEditor.getState().backend?.agentReset(s.agent);
+    } else set({ chats });
+    if (get().dir) writeProject(get().dir!, get().chatId, get().chats);
+  },
 
   async load() {
     const backend = useEditor.getState().backend;
@@ -140,8 +252,7 @@ export const useAgent = create<AgentState>((set, get) => ({
   },
 
   async clear() {
-    await useEditor.getState().backend?.agentReset(get().agent);
-    set({ turns: [], status: "idle" });
+    await get().newChat();
   },
 
   handle(event) {
@@ -184,3 +295,17 @@ export const useAgent = create<AgentState>((set, get) => ({
     });
   },
 }));
+
+// Save the open chat a moment after it changes.
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+useAgent.subscribe((s, prev) => {
+  if (s.turns === prev.turns || !s.dir) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const now = useAgent.getState();
+    if (!now.dir) return;
+    const chats = withTurns(now);
+    useAgent.setState({ chats });
+    writeProject(now.dir, now.chatId, chats);
+  }, 400);
+});

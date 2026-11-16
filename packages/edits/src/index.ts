@@ -5,3 +5,5 @@ export * from "./creator.ts";
 export * from "./selection.ts";
 export * from "./text.ts";
 export * from "./animate.ts";
+export * from "./keyframes.ts";
+export * from "./motion.ts";

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleAlert, KeyRound, Loader2, Paperclip, RotateCcw, Settings2, Square, X, Sparkles, Wrench } from "lucide-react";
+import { ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleAlert, History, KeyRound, Loader2, Paperclip, Settings2, Square, SquarePen, Trash2, X, Sparkles, Wrench } from "lucide-react";
 import { WEB_IMPORT_ACCEPT } from "../backend.ts";
 import { Markdown, splitError } from "./Markdown.tsx";
 import { useSettings } from "../settings.ts";
@@ -27,9 +27,16 @@ export function AgentPanel() {
   const choose = useAgent((s) => s.choose);
   const send = useAgent((s) => s.send);
   const cancel = useAgent((s) => s.cancel);
-  const clear = useAgent((s) => s.clear);
+  const newChat = useAgent((s) => s.newChat);
   const handle = useAgent((s) => s.handle);
   const backend = useEditor((s) => s.backend);
+  const dir = useEditor((s) => s.dir);
+  const project = useEditor((s) => s.project);
+
+  // Each project has its own chats.
+  useEffect(() => {
+    if (dir && project) useAgent.getState().openProjectChats(dir);
+  }, [dir, project?.project_id]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -108,8 +115,9 @@ export function AgentPanel() {
           )}
         </MenuButton>
         <div className="panel-head-actions">
-          <button className="icon-button" aria-label="New conversation" title="New conversation" onClick={() => void clear()} disabled={working}>
-            <RotateCcw size={14} />
+          <ChatHistory />
+          <button className="chat-new" data-testid="new-chat" title="Start a new chat for this project (the agent starts fresh)" onClick={() => void newChat()}>
+            <SquarePen size={13} /> <span className="chat-new-label">New chat</span>
           </button>
         </div>
       </div>
@@ -204,6 +212,73 @@ function Turn({ turn, name }: { turn: ChatTurn; name: string }) {
         {turn.state !== "working" && turn.changes && <Changes turn={turn} />}
       </div>
     </div>
+  );
+}
+
+/** Earlier chats of this project, in a list that opens inside the chat panel (so it is never cut off). */
+function ChatHistory() {
+  const chats = useAgent((s) => s.chats);
+  const chatId = useAgent((s) => s.chatId);
+  const turns = useAgent((s) => s.turns);
+  const openChat = useAgent((s) => s.openChat);
+  const deleteChat = useAgent((s) => s.deleteChat);
+  const project = useEditor((s) => s.project);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+    };
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as Element).closest?.(".chat-list, [data-testid='chat-history']")) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("mousedown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("mousedown", onDown);
+    };
+  }, [open]);
+  const list = chats.map((c) => (c.id === chatId ? { ...c, turns, title: turns[0]?.prompt.slice(0, 60) ?? c.title } : c)).filter((c) => c.turns.length > 0 || c.id === chatId);
+  return (
+    <>
+      <button className={`icon-button${open ? " on" : ""}`} title="Chats of this project" aria-expanded={open} data-testid="chat-history" onClick={() => setOpen((o) => !o)}>
+        <History size={14} />
+      </button>
+      {open && (
+        <div className="chat-list" data-testid="chat-list">
+          <div className="menu-title">Chats in “{project?.name ?? "this project"}”</div>
+          {list.map((c) => (
+            <div key={c.id} className={`chat-item${c.id === chatId ? " on" : ""}`}>
+              <button
+                className="menu-item"
+                data-testid="chat-item"
+                onClick={() => {
+                  setOpen(false);
+                  void openChat(c.id);
+                }}
+              >
+                <span className="chat-item-text">
+                  <span className="chat-title">{c.turns.length ? c.title : "New chat"}</span>
+                  <span className="menu-hint">
+                    {c.turns.length} message{c.turns.length === 1 ? "" : "s"} · {new Date(c.updated_at).toLocaleDateString()}
+                  </span>
+                </span>
+                {c.id === chatId && <Check size={13} />}
+              </button>
+              {c.turns.length > 0 && (
+                <button className="icon-button" aria-label={`Delete chat ${c.title}`} title="Delete this chat" onClick={() => deleteChat(c.id)}>
+                  <Trash2 size={12} />
+                </button>
+              )}
+            </div>
+          ))}
+          <div className="menu-foot">Each project keeps its own chats on this computer. Opening an earlier chat starts the agent fresh; its messages stay here for reference.</div>
+        </div>
+      )}
+    </>
   );
 }
 

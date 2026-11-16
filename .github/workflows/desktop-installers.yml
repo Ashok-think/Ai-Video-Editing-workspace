@@ -71,4 +71,4 @@ jobs:
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 5

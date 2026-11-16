@@ -135,9 +135,14 @@ export function FontPicker({ value, onPick, testId = "font-picker", mixed }: { v
   useEditor((s) => s.assetsVersion);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Esc closes the list only; it must not also unselect the layer.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [open]);
   if (!project) return null;
   const label = mixed || !value ? "Mixed fonts" : fontLabel(project, value);

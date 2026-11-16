@@ -133,7 +133,26 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
   const [hoverId, setHoverId] = useState<string>();
   const [dropping, setDropping] = useState(false);
 
-  const scale = Math.max(0.05, Math.min((wrap.width - 64) / comp.stage.width, (wrap.height - 64) / comp.stage.height));
+  // Fit to the window, or the zoom the person chose (then the area scrolls).
+  const fit = Math.max(0.05, Math.min((wrap.width - 66) / comp.stage.width, (wrap.height - 66) / comp.stage.height));
+  const previewZoom = useEditor((s) => s.previewZoom);
+  const scale = previewZoom === "fit" ? fit : previewZoom;
+
+  // Ctrl or Cmd + scroll zooms the preview (CapCut and most editors do this).
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const s = useEditor.getState();
+      const now = s.previewZoom === "fit" ? fit : s.previewZoom;
+      const next = now * (e.deltaY < 0 ? 1.15 : 1 / 1.15);
+      s.setPreviewZoom(Math.abs(next - fit) < 0.01 ? "fit" : next);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [wrapRef, fit]);
   const shown = useMemo(() => withTransform(project, gesture?.nodeId, live), [project, gesture?.nodeId, live]);
   const list: DisplayList | undefined = useMemo(() => {
     try {
@@ -311,9 +330,13 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
     }
   };
 
+  // A handle and the area around it both see the button go up; the gesture ends once.
+  const ended = useRef<Gesture | undefined>(undefined);
   const onUp = () => {
     const g = gesture;
     const t = live;
+    if (g && ended.current === g) return;
+    ended.current = g;
     setGesture(undefined);
     setLive(undefined);
     setGuides([]);
@@ -356,8 +379,9 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
   const handleSize = 9 / scale;
 
   return (
+    <div className="stage-area">
     <div
-      className={`stage-wrap${dropping ? " dropping" : ""}`}
+      className={`stage-wrap${dropping ? " dropping" : ""}${previewZoom === "fit" ? "" : " zoomed"}`}
       ref={wrapRef}
       data-testid="stage"
       // Pointer handling covers the area around the stage too, so a layer that hangs over the edge can still be grabbed there.
@@ -448,9 +472,48 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
           </div>
         )}
       </div>
-      <div className="stage-meta">
-        {comp.stage.width} × {comp.stage.height} · {Math.round(scale * 100)}%
-      </div>
+    </div>
+      <ZoomControl comp={comp} fit={fit} scale={scale} />
+    </div>
+  );
+}
+
+const ZOOM_STEPS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2];
+
+/** Preview zoom: Fit, fixed sizes, and smaller or bigger steps. */
+function ZoomControl({ comp, fit, scale }: { comp: Composition; fit: number; scale: number }) {
+  const zoom = useEditor((s) => s.previewZoom);
+  const setZoom = useEditor((s) => s.setPreviewZoom);
+  const step = (dir: 1 | -1) => {
+    const next = dir > 0 ? ZOOM_STEPS.find((z) => z > scale + 0.001) : [...ZOOM_STEPS].reverse().find((z) => z < scale - 0.001);
+    if (next !== undefined) setZoom(next);
+  };
+  return (
+    <div className="stage-meta zoom-control" data-testid="zoom-control">
+      <span className="zoom-size">
+        {comp.stage.width} × {comp.stage.height}
+      </span>
+      <button className="zoom-btn" aria-label="Zoom out" title="Zoom out (Ctrl + scroll)" data-testid="zoom-out" onClick={() => step(-1)}>
+        −
+      </button>
+      <select
+        className="zoom-select"
+        data-testid="zoom-select"
+        aria-label="Preview zoom"
+        value={zoom === "fit" ? "fit" : String(zoom)}
+        onChange={(e) => setZoom(e.target.value === "fit" ? "fit" : Number(e.target.value))}
+      >
+        <option value="fit">Fit · {Math.round(fit * 100)}%</option>
+        {zoom !== "fit" && !ZOOM_STEPS.includes(zoom) && <option value={String(zoom)}>{Math.round(zoom * 100)}%</option>}
+        {ZOOM_STEPS.map((z) => (
+          <option key={z} value={String(z)}>
+            {Math.round(z * 100)}%
+          </option>
+        ))}
+      </select>
+      <button className="zoom-btn" aria-label="Zoom in" title="Zoom in (Ctrl + scroll)" data-testid="zoom-in" onClick={() => step(1)}>
+        +
+      </button>
     </div>
   );
 }

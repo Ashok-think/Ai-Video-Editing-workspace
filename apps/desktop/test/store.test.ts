@@ -133,16 +133,24 @@ describe("editor store", () => {
     expect(useEditor.getState().redoStack).toHaveLength(0);
   });
 
-  it("does not overwrite an agent's edit: a stale edit is a conflict and the editor reloads", async () => {
+  it("an edit made while an agent saved is applied on top of the agent's change; neither is lost", async () => {
     env.external({ ops: headline("Agent wrote this") });
     // The editor has not heard about the agent's write yet and still believes it is at revision 0.
-    const ok = await useEditor.getState().edit("Move", [{ op: "update_node", node_id: "poster-band", set: { radius: 20 } }]);
-    expect(ok).toBe(false);
+    const ok = await useEditor.getState().edit("Round corners", [{ op: "update_node", node_id: "poster-band", set: { radius: 20 } }]);
+    expect(ok).toBe(true);
     const s = useEditor.getState();
-    expect(s.notice?.kind).toBe("external");
-    expect(s.project?.revision).toBe(1);
-    expect(s.project?.variables.headline?.value).toBe("Agent wrote this");
-    expect(env.current().compositions[0]!.nodes[0]!.type === "rect" && env.current().compositions[0]!.nodes[0]).toMatchObject({ radius: 0 });
+    expect(s.notice).toBeUndefined();
+    expect(s.project?.revision).toBe(2);
+    expect(env.current().variables.headline?.value).toBe("Agent wrote this");
+    expect(env.current().compositions[0]!.nodes[0]!.type === "rect" && env.current().compositions[0]!.nodes[0]).toMatchObject({ radius: 20 });
+  });
+
+  it("an edit that no longer fits the agent's change is not applied, and the editor reloads", async () => {
+    env.external({ ops: [{ op: "remove_node", node_id: "poster-band" }] });
+    const ok = await useEditor.getState().edit("Round corners", [{ op: "update_node", node_id: "poster-band", set: { radius: 20 } }]);
+    expect(ok).toBe(false);
+    expect(useEditor.getState().project?.revision).toBe(1);
+    expect(useEditor.getState().notice?.kind).toBe("error");
   });
 
   it("rejected edits keep the project and explain the reason", async () => {

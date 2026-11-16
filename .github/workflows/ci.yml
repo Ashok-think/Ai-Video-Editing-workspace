@@ -73,8 +73,11 @@ jobs:
       - name: Benchmark
         run: pnpm bench
 
-      - name: Upload benchmark and reports
-        if: always()
+      # Only when something failed, and only for 3 days: private repositories have a
+      # small artifact storage quota, and a full quota makes this step fail the run.
+      - name: Upload test reports (failures only)
+        if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: results-${{ matrix.os }}
@@ -83,3 +86,4 @@ jobs:
             examples/launch-kit/exports/*.report.json
             apps/desktop/test-results/
           if-no-files-found: ignore
+          retention-days: 3
