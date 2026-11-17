@@ -1,8 +1,8 @@
 /** Chat state for the agent panel. Events come from the backend (ACP in the desktop app, demo assistant in the browser). */
 import { create } from "zustand";
 import type { AgentId, AgentInfo, AgentStatus, ToolStatus } from "@layerstage/agents/types";
-import type { Project } from "@layerstage/core";
-import type { AgentEventEnvelope } from "../../shared/api.ts";
+import { TICKS_PER_SECOND, aspectOf, type ProAspect, type ProCategory, type Project } from "@layerstage/core";
+import type { AgentEventEnvelope, ProStartRequest } from "../../shared/api.ts";
 import { setAgentTurn, useEditor } from "./store.ts";
 
 /** What one turn changed in the project, so the person can see and click it. */
@@ -82,6 +82,25 @@ export interface ChatTurn {
   changes?: TurnChanges;
   /** The agent waits for the person to allow or refuse a program ("Ask each time" in Settings). */
   permission?: { request_id: string; title: string; detail?: string; options: { id: string; name: string; kind: string }[] };
+  /** A Pro production turn: the job and its target, as LayerStage sent them. */
+  pro?: { job_id?: string; target: string };
+}
+
+/** Chat mode: Native edits with LayerStage's tools, or a Pro production with the agent's own techniques. */
+export type ChatMode = "native" | "pro";
+export interface ProSettings {
+  aspect: ProAspect;
+  duration_seconds: number;
+  category: ProCategory;
+}
+
+/** What the agent is told about the composition the person is looking at, so it keeps its format. */
+export function compositionContext(project: Project | undefined, compositionId: string | undefined): string | undefined {
+  const c = project?.compositions.find((x) => x.composition_id === compositionId);
+  if (!c) return undefined;
+  const aspect = aspectOf(c.stage.width, c.stage.height);
+  const length = c.kind === "video" ? `, ${Math.round((c.duration / TICKS_PER_SECOND) * 10) / 10} s at ${c.fps.num / c.fps.den} fps` : "";
+  return `The person has composition "${c.composition_id}" selected: ${c.kind}, ${c.stage.width}×${c.stage.height}${aspect ? ` (${aspect})` : ""}${length}${c.nodes.length ? "" : ", empty"}. Keep this format for a new video unless the person asks for another.`;
 }
 
 /** One conversation. Each project has its own list, so a poster's chat never shows up in a video project. */
@@ -112,6 +131,12 @@ interface AgentState {
   load(): Promise<void>;
   choose(agent: AgentChoice): void;
   send(prompt: string, mentions: string[]): Promise<void>;
+  mode: ChatMode;
+  setMode(mode: ChatMode): void;
+  pro: ProSettings;
+  setPro(patch: Partial<ProSettings>): void;
+  /** Starts a Pro production with the chosen agent and shows it as a chat turn. */
+  sendPro(prompt: string, request: Omit<ProStartRequest, "agent" | "prompt">): Promise<{ ok: boolean; error?: string }>;
   cancel(): Promise<void>;
   clear(): Promise<void>;
   handle(event: AgentEventEnvelope): void;
@@ -234,6 +259,35 @@ export const useAgent = create<AgentState>((set, get) => ({
     set({ agent });
   },
 
+  mode: "native",
+  setMode(mode) {
+    set({ mode });
+  },
+  pro: { aspect: "9:16", duration_seconds: 20, category: "reel_short" },
+  setPro(patch) {
+    set((s) => ({ pro: { ...s.pro, ...patch } }));
+  },
+
+  async sendPro(prompt, request) {
+    const backend = useEditor.getState().backend;
+    if (!backend || !prompt.trim() || get().status === "working") return { ok: false, error: "The agent is busy" };
+    const agent = get().agent;
+    const target = `${request.aspect} · ${request.duration_seconds} s · ${request.category.replace(/_/g, " ")}`;
+    if (agent === "demo") return { ok: false, error: "Pro production needs Codex, Claude Code or another connected agent. The demo assistant cannot produce videos." };
+    const before = snapshot(useEditor.getState().project);
+    setAgentTurn(true);
+    const turn: ChatTurn = { id: nextId++, agent, prompt, mentions: [], reply: "", thought: "", steps: [], plan: [], state: "working", started_at: Date.now(), pro: { target }, ...(before ? { before } : {}) };
+    set((s) => ({ turns: [...s.turns, turn], status: "working" }));
+    const result = await backend.proStart({ ...request, agent: agent as AgentId, prompt });
+    if (!result.ok) {
+      setAgentTurn(false);
+      set((s) => ({ status: "idle", turns: s.turns.map((t) => (t.id === turn.id ? { ...t, state: "error", error: result.error } : t)) }));
+      return { ok: false, error: result.error };
+    }
+    set((s) => ({ turns: s.turns.map((t) => (t.id === turn.id ? { ...t, pro: { target, job_id: result.job.job_id } } : t)) }));
+    return { ok: true };
+  },
+
   async send(prompt, mentions) {
     const backend = useEditor.getState().backend;
     if (!backend || !prompt.trim() || get().status === "working") return;
@@ -241,7 +295,9 @@ export const useAgent = create<AgentState>((set, get) => ({
     setAgentTurn(true);
     const turn: ChatTurn = { id: nextId++, agent: get().agent, prompt, mentions, reply: "", thought: "", steps: [], plan: [], state: "working", started_at: Date.now(), ...(before ? { before } : {}) };
     set((s) => ({ turns: [...s.turns, turn], status: "working" }));
-    const result = await backend.agentPrompt({ agent: get().agent as AgentId, prompt, mentions });
+    const editor = useEditor.getState();
+    const context = compositionContext(editor.project, editor.compositionId);
+    const result = await backend.agentPrompt({ agent: get().agent as AgentId, prompt, mentions, ...(context ? { context } : {}) });
     if (!result.ok) {
       setAgentTurn(false);
       set((s) => ({ status: "idle", turns: s.turns.map((t) => (t.id === turn.id ? { ...t, state: "error", error: result.error } : t)) }));
@@ -283,7 +339,9 @@ export const useAgent = create<AgentState>((set, get) => ({
     set((s) => {
       const last = s.turns.at(-1);
       if (event.type === "status") return { status: event.status };
-      if (!last || last.state !== "working") return {};
+      // A Pro job can continue after the turn ended (LayerStage asks the agent to fix an unfinished import).
+      const continuing = last?.pro && last.state === "done" && (event.type === "message" || event.type === "tool" || event.type === "done");
+      if (!last || (last.state !== "working" && !continuing)) return {};
       const update = (patch: Partial<ChatTurn>) => ({ turns: [...s.turns.slice(0, -1), { ...last, ...patch }] });
       switch (event.type) {
         case "message":

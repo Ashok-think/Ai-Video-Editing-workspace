@@ -10,6 +10,7 @@ import { Splitter } from "./components/common.tsx";
 import { FullscreenHint } from "./components/FullscreenHint.tsx";
 import { Home } from "./components/Home.tsx";
 import { DirectorPanel } from "./components/DirectorPanel.tsx";
+import { ProPanel } from "./components/ProPanel.tsx";
 import { Inspector } from "./components/Inspector.tsx";
 import { LeftPanel, Rail } from "./components/LeftPanel.tsx";
 import { SettingsDialog } from "./components/Settings.tsx";
@@ -411,6 +412,7 @@ export function App() {
       </section>
       <SettingsDialog />
       <DirectorPanel />
+      <ProPanel />
       <FullscreenHint />
     </div>
   );

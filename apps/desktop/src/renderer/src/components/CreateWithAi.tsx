@@ -6,7 +6,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Clapperboard, Film, Mic, MonitorPlay, Package, Repeat, Sparkles, Type, User, Tv, FilePlus2, Music, X } from "lucide-react";
 import { FORMAT_SPECS, completeBrief, type BriefInput, type FormatSpec } from "@layerstage/edits";
-import type { CreativeFormat } from "@layerstage/core";
+import { ASPECT_SIZES, type CreativeFormat, type ProCategory } from "@layerstage/core";
+import type { AgentId } from "@layerstage/agents/types";
+import { useAgent } from "../agent-store.ts";
+import { usePro } from "./ProPanel.tsx";
 import type { DirectorProgress, PickedMedia } from "../../../shared/api.ts";
 import { CREATE_WITH_AI_DESKTOP_ONLY } from "../backend.ts";
 import { useSettings } from "../settings.ts";
@@ -80,13 +83,25 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
   const [music, setMusic] = useState<PickedMedia>();
   const [reference, setReference] = useState<PickedMedia>();
   const [running, setRunning] = useState(false);
+  const agents = useAgent((s) => s.agents);
+  // Who makes the video: the built-in director (Native, offline) or a connected coding agent (Pro production).
+  const [maker, setMaker] = useState<"director" | AgentId>("director");
+  const [referenceUrl, setReferenceUrl] = useState("");
+  useEffect(() => {
+    if (!agents.length) void useAgent.getState().load();
+  }, [agents.length]);
+  const coding = agents.filter((a) => a.id !== "demo");
   const [log, setLog] = useState<DirectorProgress[]>([]);
   const [error, setError] = useState<string>();
   const set = <K extends keyof BriefInput>(k: K, v: BriefInput[K]) => setInput((x) => ({ ...x, [k]: v }));
   const problems = useMemo(() => completeBrief(input, [], new Date().toISOString()).problems, [input]);
   const problem = (field: string) => problems.find((p) => p.field === field)?.message;
   const needsReference = spec.id === "edit_from_reference" && !reference;
-  const canStart = !problems.length && !needsReference && !running && backend.kind === "desktop";
+  const isPro = maker !== "director";
+  const makerInfo = isPro ? coding.find((a) => a.id === maker) : undefined;
+  const proReason = isPro && !makerInfo?.available ? `${makerInfo?.name ?? "This agent"} is not set up on this computer: ${makerInfo?.detail ?? "open Settings → Connections"}.` : undefined;
+  const canStart = (isPro ? Boolean((input.prompt ?? "").trim() || (input.topic ?? "").trim()) && !proReason : !problems.length && !needsReference) && !running && backend.kind === "desktop";
+  const size = ASPECT_SIZES[input.aspect ?? spec.aspect];
 
   useEffect(() => backend.onDirectorProgress((p) => setLog((l) => [...l.slice(-60), p])), [backend]);
 
@@ -102,7 +117,56 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
     }
   };
 
+  /** Pro: a new project with an empty composition of the target size, the picked files, then the agent's production. */
+  const startPro = async () => {
+    setRunning(true);
+    setError(undefined);
+    try {
+      const aspect = input.aspect ?? spec.aspect;
+      const seconds = input.duration_seconds ?? spec.duration.default;
+      const r = await backend.proCreate({
+        name: (input.topic ?? "").trim() || spec.name,
+        aspect,
+        duration_seconds: seconds,
+        footage: footage.map((f) => f.token),
+        ...(music ? { music: music.token } : {}),
+        ...(reference ? { reference: reference.token } : {}),
+      });
+      openProject(r);
+      useEditor.getState().selectComposition(r.composition_id);
+      const chat = useAgent.getState();
+      chat.openProjectChats(r.dir);
+      chat.choose(maker as AgentId);
+      chat.setMode("pro");
+      chat.setPro({ aspect, duration_seconds: seconds, category: spec.id as ProCategory });
+      const prompt = [(input.topic ?? "").trim() && `Topic: ${input.topic!.trim()}`, (input.prompt ?? "").trim()].filter(Boolean).join("\n") || spec.name;
+      const sent = await chat.sendPro(prompt, {
+        aspect,
+        duration_seconds: seconds,
+        category: spec.id as ProCategory,
+        composition_id: r.composition_id,
+        assets: r.assets,
+        reference_assets: r.reference_assets,
+        ...(input.topic ? { topic: input.topic } : {}),
+        ...(input.mood ? { mood: input.mood } : {}),
+        ...(input.audience ? { audience: input.audience } : {}),
+        ...(input.goal ? { goal: input.goal } : {}),
+        ...(referenceUrl.trim() ? { reference_urls: [referenceUrl.trim()] } : {}),
+      });
+      if (r.errors.length) setError(`Some files were not imported: ${r.errors.join("; ")}`);
+      useEditor.getState().setLayout({ showAgent: true });
+      usePro.getState().show();
+      if (!sent.ok) setError(sent.error);
+      else onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const start = async () => {
+    if (isPro) return startPro();
     setRunning(true);
     setError(undefined);
     setLog([]);
@@ -256,15 +320,6 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
         </div>
         <div className="ai-row">
           <label className="field">
-            <span className="field-label">Director</span>
-            <select data-testid="ai-agent" value={input.agent ?? "director"} onChange={(e) => set("agent", e.target.value)}>
-              <option value="director">Built-in director (offline, no AI model)</option>
-            </select>
-            <span className="muted small">
-              To let Claude, Codex or another agent write the copy, finish here and ask it in the chat to re-plan (it uses the director_* tools). <button className="link" onClick={() => openSettings("connections")}>Connect agents</button>
-            </span>
-          </label>
-          <label className="field">
             <span className="field-label">Compute and API budget</span>
             <select value={input.budget ?? "local"} onChange={(e) => set("budget", e.target.value as never)}>
               <option value="local">Local only</option>
@@ -299,9 +354,41 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
           ))}
         </ol>
       )}
+      <div className="ai-row" data-testid="ai-maker-row">
+        <label className="field">
+          <span className="field-label">Who makes it</span>
+          <select data-testid="ai-maker" value={maker} onChange={(e) => setMaker(e.target.value as "director" | AgentId)}>
+            <option value="director">Built-in director: Native Editor Mode, offline, no AI model</option>
+            {coding.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}: Pro production{a.available ? "" : " (not set up)"}
+              </option>
+            ))}
+          </select>
+          <span className="muted small" data-testid="ai-maker-note">
+            {isPro
+              ? `${makerInfo?.name ?? "The agent"} writes original scenes (HTML, Canvas, WebGL, SVG, your footage), LayerStage renders them in its sandbox and imports an editable timeline. You review and edit afterwards.`
+              : "Plans and builds the video from LayerStage layers on this computer. Without footage it is typography on colour."}
+          </span>
+          {proReason && (
+            <span className="warning small" data-testid="ai-maker-unavailable">
+              {proReason} <button className="link" onClick={() => openSettings("connections")}>Connections</button>
+            </span>
+          )}
+        </label>
+        {isPro && (
+          <label className="field">
+            <span className="field-label">Reference link (optional)</span>
+            <input data-testid="ai-reference-url" maxLength={1000} value={referenceUrl} placeholder="https://… (analysed only if it can really be opened)" onChange={(e) => setReferenceUrl(e.target.value)} />
+          </label>
+        )}
+      </div>
+      <p className="muted small" data-testid="ai-destination">
+        {size.width}×{size.height} ({input.aspect ?? spec.aspect}) · 30 fps · {input.duration_seconds ?? spec.duration.default} s · {spec.name} → a new project “{(input.topic ?? "").trim() || spec.name}”, composition “video”
+      </p>
       <div className="row-actions">
         <button className="btn" data-testid="ai-start" disabled={!canStart} onClick={() => void start()}>
-          <Sparkles size={14} /> {running ? "Directing…" : "Create"}
+          <Sparkles size={14} /> {running ? (isPro ? "Starting…" : "Directing…") : isPro ? "Generate with Pro production" : "Create"}
         </button>
         <button className="btn ghost" disabled={running} onClick={onClose}>
           Cancel

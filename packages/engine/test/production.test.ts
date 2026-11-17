@@ -150,7 +150,7 @@ describe("production import and scene rerender", () => {
     const before = await readFile(path.join(store.dir, "project.json"), "utf8");
     const r = await importProduction(store, broken, { actor: "mcp:test-agent", render: fakeRender });
     expect(r.ok).toBe(false);
-    expect(r.issues).toEqual(expect.arrayContaining(["missing file in the package: media/clip.mp4"]));
+    expect(r.issues).toEqual(expect.arrayContaining([expect.stringContaining("missing file in the package: media/clip.mp4")]));
     expect(await readFile(path.join(store.dir, "project.json"), "utf8")).toBe(before);
   });
 });

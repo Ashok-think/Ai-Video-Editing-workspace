@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { Patch, Project } from "@layerstage/core";
 import type { AgentId, ProgramMode, TurnRequest } from "@layerstage/agents/types";
-import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type ExternalApp, type McpServerInput, type MenuCommand, type NewProjectRequest, type ProviderCheck, type ProviderInput, type UpdateState, type WorkspaceBridge, type PickKind, type CreateWithAiRequest, type DirectorAction, type DirectorProgress } from "../shared/api.ts";
+import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type ExternalApp, type McpServerInput, type MenuCommand, type NewProjectRequest, type ProviderCheck, type ProviderInput, type UpdateState, type WorkspaceBridge, type PickKind, type CreateWithAiRequest, type DirectorAction, type DirectorProgress, type ProStartRequest, type ProCreateRequest } from "../shared/api.ts";
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const wrapped = (_event: IpcRendererEvent, value: T) => listener(value);
@@ -67,6 +67,12 @@ const bridge: WorkspaceBridge = {
   onDirectorProgress: (listener: (progress: DirectorProgress) => void) => subscribe(IPC.directorProgress, listener),
   sceneInfo: (nodeId: string) => ipcRenderer.invoke(IPC.sceneInfo, nodeId),
   sceneRerender: (nodeId: string, values: Record<string, string | number | boolean>) => ipcRenderer.invoke(IPC.sceneRerender, nodeId, values),
+  proStart: (request: ProStartRequest) => ipcRenderer.invoke(IPC.proStart, request),
+  proCreate: (request: ProCreateRequest) => ipcRenderer.invoke(IPC.proCreate, request),
+  proState: () => ipcRenderer.invoke(IPC.proState),
+  proCancel: () => ipcRenderer.invoke(IPC.proCancel),
+  onProChanged: (listener: (dir: string) => void) => subscribe(IPC.proChanged, listener),
+  exportCancel: () => ipcRenderer.invoke(IPC.exportCancel),
 };
 
 contextBridge.exposeInMainWorld("layerstage", bridge);

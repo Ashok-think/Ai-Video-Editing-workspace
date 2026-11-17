@@ -27,7 +27,7 @@ Motion rules:
 - One ambient move per scene at most (push-in on footage, breathe or float on a hero element, pulse on a call-to-action). Stillness after motion is strong.
 - Transitions carry meaning: cut for rapid beats, fade for "this continues", whip or zoom for energy, flash on a drop or reveal, dip to black for a change of chapter. Use flash at most twice.
 
-Sound: a music bed if the project has one; a whoosh into whip/zoom cuts, an impact on a big reveal, a pop on a call-to-action (video_build adds these when auto_sfx is on). Keep music at 0.6 to 0.8 under no voice, 0.3 to 0.5 under a voice-over.
+Sound: a music bed if the project has one; a sound effect only where the picture makes an event (an impact on the big reveal, a pop on the call-to-action), placed with scene sfx cues; never one on every transition (auto_sfx is off unless asked). Keep music at 0.6 to 0.8 under no voice, 0.3 to 0.5 under a voice-over.
 
 Cinematic: dark backgrounds or graded footage, look "cinematic", "moody" or "dramatic", letterbox: true, slower entrances (0.8 to 1.2 s), push-in on every shot, elegant or condensed fonts (Playfair Display ExtraBold, DM Serif Display, Cinzel Bold, Bebas Neue, Oswald Bold), wide letter spacing on kickers, fewer words. For music-cut footage use cinematic_edit, then add titles.
 

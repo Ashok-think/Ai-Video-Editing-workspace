@@ -47,6 +47,7 @@ describe("Video Director MCP over stdio", () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       "adjust_set",
+      "audio_review",
       "captions_add",
       "cinematic_edit",
       "composition_animate",
@@ -65,12 +66,16 @@ describe("Video Director MCP over stdio", () => {
       "motion_set",
       "node_get",
       "preview_sheet",
+      "production_add_media",
       "production_import",
       "production_render_scene",
+      "production_techniques",
       "production_workspace",
+      "production_write_file",
       "project_apply_patch",
       "project_summary",
       "project_validate",
+      "reference_analyze",
       "render_preview",
       "sfx_add",
       "storyboard_create",
@@ -370,14 +375,18 @@ describe("Video Director MCP over stdio", () => {
     const exported = data(await client.callTool({ name: "export_composition", arguments: { composition_id: "poster" } }));
     expect(exported.ok).toBe(true);
     expect(path.dirname(exported.output)).toBe(path.join(await import("node:fs/promises").then((fs) => fs.realpath(dir)), "exports"));
-    // Only media_import and director_create take filesystem paths, and only to
-    // read media from a few output folders (the same check, tested above and
-    // below). No tool takes a path to write to. (Asset records inside a patch
+    // Only media_import, director_create, production_add_media and reference_analyze take
+    // filesystem paths, and only to read media from a few folders (the same check, tested
+    // above and below). The one path written to is production_write_file's, which is
+    // relative and confined to a production workspace inside the project. (Asset records inside a patch
     // carry an assets/<name> path, which the schema confines to assets/.)
     const { tools } = await client.listTools();
     const argNames = tools.flatMap((t) => Object.keys((t.inputSchema as { properties?: object }).properties ?? {}).map((n) => `${t.name}.${n}`));
     // (motion_set's "out" is the Out animation, not an output path.)
-    expect(argNames.filter((n) => !n.startsWith("motion_set.") && /path|file|dir|output|out/i.test(n.split(".")[1]!)).sort()).toEqual(["director_create.music_path", "director_create.reference_path", "media_import.path", "production_render_scene.source_dir"]);
+    expect(argNames.filter((n) => !n.startsWith("motion_set.") && /path|file|dir|output|out/i.test(n.split(".")[1]!)).sort()).toEqual(["director_create.music_path", "director_create.reference_path", "media_import.path", "production_add_media.file", "production_render_scene.source_dir", "production_write_file.path", "reference_analyze.file"]);
+    const write = await client.callTool({ name: "production_write_file", arguments: { workspace: os.tmpdir(), path: "x.html", content: "<p>" } });
+    expect(write.isError).toBe(true);
+    expect(JSON.stringify(write.content)).toContain("production_workspace");
     // production_import and production_render_scene take a workspace folder, which must be inside this project's creative/workspace.
     const outside = await client.callTool({ name: "production_import", arguments: { workspace: os.tmpdir() } });
     expect(outside.isError).toBe(true);

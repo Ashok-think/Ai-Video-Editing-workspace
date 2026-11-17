@@ -64,4 +64,6 @@ export interface TurnRequest {
   prompt: string;
   /** Layer, asset or composition ids the person pointed at with @. */
   mentions?: string[];
+  /** What the editor shows (the selected composition and its format), added under the message. */
+  context?: string;
 }

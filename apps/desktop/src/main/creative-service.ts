@@ -59,6 +59,11 @@ export class CreativeService {
     return out;
   }
 
+  /** The paths behind picked-file tokens (for Pro projects, which import them as assets). */
+  pathsOf(tokens: unknown[]): string[] {
+    return tokens.map((t) => this.file(t));
+  }
+
   private file(token: unknown): string {
     const p = typeof token === "string" ? this.picks.get(token) : undefined;
     if (!p) throw new Error("A chosen file is no longer available. Choose it again.");

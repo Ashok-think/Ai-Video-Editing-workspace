@@ -28,6 +28,8 @@ export interface AutoCutOptions {
   letterbox?: boolean;
   /** Sound effect asset ids already in the project. */
   sfx?: { whoosh?: string; impact?: string; riser?: string };
+  /** A whoosh into every 4th cut. Default false: only the drop gets a riser and an impact. */
+  whooshes?: boolean;
   stage?: { width: number; height: number };
   name?: string;
   /** "fast" cuts on every other beat, "calm" every 4 beats. Default: chosen from the tempo. */
@@ -143,7 +145,7 @@ export function planAutoCut(project: Project, o: AutoCutOptions): AutoCutResult 
     sfx(o.sfx?.impact, "Impact", drop.at - 0.02, 1.5, 0.7);
   }
   cuts.forEach((c, i) => {
-    if (i > 0 && i % 4 === 0 && c !== drop) sfx(o.sfx?.whoosh, `Whoosh ${i / 4}`, c.at - 0.18, 0.6, 0.45);
+    if (o.whooshes && i > 0 && i % 4 === 0 && c !== drop) sfx(o.sfx?.whoosh, `Whoosh ${i / 4}`, c.at - 0.18, 0.6, 0.45);
   });
 
   const look = o.look === "none" ? undefined : lookById(o.look ?? "cinematic");

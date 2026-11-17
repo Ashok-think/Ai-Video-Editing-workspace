@@ -104,7 +104,10 @@ export class AgentService {
     const extraMcp = await this.servers.enabled();
     const programs = await this.servers.runPrograms();
     const instructions = agentInstructions(open.name, [], await this.skills.enabled(), extraMcp.map((m) => m.name), isApiAgent(agent) ? "never" : programs);
-    const mcp = { name: "layerstage", ...this.mcpLaunch()! };
+    const mcpBase = this.mcpLaunch()!;
+    // Agents pass only some environment variables on to MCP servers, so the ones Pro production needs are given explicitly.
+    const passOn = Object.fromEntries(["LAYERSTAGE_SCENE_RENDERER", "LAYERSTAGE_FFMPEG", "LAYERSTAGE_IMPORT_DIRS"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])));
+    const mcp = { name: "layerstage", ...mcpBase, env: { ...mcpBase.env, ...passOn, LAYERSTAGE_PROGRAMS: isApiAgent(agent) ? "never" : programs } };
     if (isApiAgent(agent)) {
       const provider = await this.providers.get(agent.slice(4));
       if (!provider) throw new Error("This API connection was removed. Choose another agent.");
@@ -152,7 +155,8 @@ export class AgentService {
     try {
       const session = await this.sessionFor(request.agent);
       const mentions = (request.mentions ?? []).filter((m) => typeof m === "string").slice(0, 20);
-      const text = mentions.length ? `${request.prompt}\n\n(Pointed at: ${mentions.join(", ")})` : request.prompt;
+      const context = typeof request.context === "string" && request.context.trim() ? `\n\n(${request.context.trim().slice(0, 600)})` : "";
+      const text = `${mentions.length ? `${request.prompt}\n\n(Pointed at: ${mentions.join(", ")})` : request.prompt}${context}`;
       // Runs in the background; progress arrives as events.
       void session.prompt(text).catch((error: unknown) => this.emit({ type: "error", message: error instanceof Error ? error.message : String(error), agent: request.agent }));
       return { ok: true };

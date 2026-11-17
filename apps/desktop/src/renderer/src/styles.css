@@ -4865,3 +4865,15 @@ code {
   border-radius: 8px;
   margin-top: 8px;
 }
+
+/* Pro production: chat mode bar, target strip, panel trace */
+.pro-bar { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border, #2a2a33); }
+.pro-bar .seg { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.pro-target { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pro-target select, .pro-target input { font-size: 12px; }
+.pro-len input { width: 56px; }
+.pro-trace { max-height: 260px; overflow: auto; padding-left: 18px; font-size: 12px; }
+.pro-trace li { margin: 2px 0; }
+.pro-trace li.warn code { color: var(--warn, #ffb454); }
+.pro-techniques { max-height: 220px; overflow: auto; padding-left: 18px; font-size: 12px; }
+.pro-techniques li { margin: 3px 0; }

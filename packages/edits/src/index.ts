@@ -15,3 +15,5 @@ export * from "./director-notes.ts";
 export * from "./creative/formats.ts";
 export * from "./creative/plan.ts";
 export * from "./creative/compile.ts";
+export * from "./pro-techniques.ts";
+export * from "./pro-strategies.ts";

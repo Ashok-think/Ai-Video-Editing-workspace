@@ -24,17 +24,21 @@ import {
   resolveSceneParams,
   secondsToTicks,
   ticksPerFrame,
+  targetMismatches,
   validateManifest,
   type Motion,
+  type ProTarget,
   type Node,
   type PatchOp,
   type ProductionManifest,
   type SceneParam,
   type TextNode,
 } from "@layerstage/core";
-import { motionAnimations, styleById } from "@layerstage/edits";
+import { motionAnimations, strategyWarnings, styleById } from "@layerstage/edits";
 import { resolveProjectFont } from "./build-directed.ts";
 import { importMediaFile } from "./import.ts";
+import { sampleFrames } from "./analyze.ts";
+import { resolveInside } from "./paths.ts";
 import type { ProjectStore } from "./store.ts";
 
 export const PRODUCTIONS_DIR = "creative/productions";
@@ -127,15 +131,34 @@ export interface ProductionBindings {
   title: string;
   producer: ProductionManifest["producer"];
   composition_id: string;
+  /** Project revision the import made. */
+  revision?: number;
   scenes: SceneBinding[];
+  techniques?: string[];
+  category?: string;
+  /** Where every source file came from and what it may be used for, as the agent declared it. */
+  sources?: { id: string; asset_id: string; role: string; origin?: string; license?: string; source_url?: string; author?: string; usage?: string }[];
   /** Node ids per manifest element, so later tools can find them. */
   nodes: Record<string, string>;
 }
 
 /** Cache file of one scene render: keyed by the scene source, its values and the output size, shared by import and rerender. */
 async function sceneCacheFile(projectDir: string, sceneId: string, root: string, params: Record<string, unknown>, width: number, height: number, fps: number, duration: number): Promise<{ file: string; key: string }> {
-  const key = createHash("sha256").update(await hashTree(root)).update(JSON.stringify(params)).update(`${width}x${height}@${fps}:${duration}`).digest("hex").slice(0, 16);
+  const sorted = Object.fromEntries(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)));
+  const key = createHash("sha256").update(await hashTree(root)).update(JSON.stringify(sorted)).update(`${width}x${height}@${fps}:${duration}`).digest("hex").slice(0, 16);
   return { file: path.join(projectDir, SCENE_CACHE_DIR, `${sceneId}-${key}.mp4`), key };
+}
+
+/**
+ * Keeps an agent's check render (production_render_scene) as the cached render of that scene, so
+ * production_import does not render it again when the scene is imported with the same source,
+ * parameter values, size, frame rate and length.
+ */
+export async function cacheSceneRender(projectDir: string, sceneId: string, root: string, params: Record<string, unknown>, width: number, height: number, fps: number, duration: number, file: string): Promise<string> {
+  const { file: out } = await sceneCacheFile(projectDir, sceneId, root, params, width, height, fps, duration);
+  await mkdir(path.dirname(out), { recursive: true });
+  await copyFile(file, out);
+  return out;
 }
 
 async function hashTree(dir: string): Promise<string> {
@@ -163,6 +186,12 @@ export interface ImportProductionOptions {
   fontsDir?: string;
   sfxDir?: string;
   onProgress?: (detail: string) => void;
+  /**
+   * The Pro job's target. The package must match its size, frame rate and length, and the
+   * timeline goes into target.composition_id: an empty composition there is replaced, a
+   * missing one is created. Without a target, a new composition is added.
+   */
+  target?: ProTarget;
 }
 
 export interface ImportProductionResult {
@@ -172,6 +201,10 @@ export interface ImportProductionResult {
   revision?: number;
   notes: string[];
   issues: string[];
+  /** Where the production does not follow its creative strategy (it is still imported). */
+  warnings?: string[];
+  techniques?: string[];
+  creative_scenes?: number;
   scenes: { id: string; node_id: string; renderer: string; rendered_by: "layerstage" | "agent"; ms?: number }[];
 }
 
@@ -192,14 +225,30 @@ export async function importProduction(store: ProjectStore, packageDir: string, 
   const v = validateManifest(manifestRaw);
   if (!v.ok) return { ok: false, notes, issues: v.issues, scenes: [] };
   const m = v.manifest;
+  const target = options.target;
+  if (target) {
+    const wrong = targetMismatches(target, { width: m.stage.width, height: m.stage.height, fps: m.stage.fps, duration_seconds: m.duration });
+    if (wrong.length) return { ok: false, notes, issues: wrong.map((w) => `The package does not match the requested video: ${w}. Rebuild it for ${target.width}×${target.height} at ${target.fps} fps, ${target.duration_seconds} s.`), scenes: [] };
+    const into = findComposition(await store.reload(), target.composition_id);
+    // An agent may re-import an improved package over its own earlier import; anything else is the person's work.
+    const earlier = into ? (await sceneBindings(store.dir)).filter((b) => b.production.composition_id === target.composition_id && typeof b.production.revision === "number").sort((a, b) => b.production.revision! - a.production.revision!)[0] : undefined;
+    const touchedByPerson = earlier ? (await store.history()).some((h) => h.revision > earlier.production.revision! && !h.actor.startsWith("mcp:") && h.compositions.includes(target.composition_id)) : true;
+    const ownEarlier = Boolean(into && earlier && !touchedByPerson && into.nodes.every((n) => n.provenance?.source === "agent"));
+    if (into && into.nodes.length && !ownEarlier) return { ok: false, notes, issues: [`The target composition "${target.composition_id}" is not empty; LayerStage will not overwrite the person's work.`], scenes: [] };
+    if (ownEarlier) notes.push(`Replaced the earlier production in "${target.composition_id}" (undo restores it).`);
+    if (into && into.kind !== "video") return { ok: false, notes, issues: [`The target composition "${target.composition_id}" is an image, not a video.`], scenes: [] };
+    if (into && into.kind === "video" && into.fps.num / into.fps.den !== target.fps) return { ok: false, notes, issues: [`The target composition "${target.composition_id}" runs at ${into.fps.num / into.fps.den} fps, not ${target.fps} fps.`], scenes: [] };
+  }
   // Every file the manifest names must exist inside the package.
   const missing: string[] = [];
-  const named = [...m.sources.map((s) => s.path), ...m.scenes.flatMap((s) => (s.type === "creative" ? [s.source_dir, ...(s.entry ? [path.posix.join(s.source_dir, s.entry)] : []), ...(s.render ? [s.render] : [])] : [])), ...(m.preview ? [m.preview] : [])];
+  const named = [...m.sources.map((s) => s.path), ...m.scenes.flatMap((s) => (s.type === "creative" ? [s.source_dir, ...(s.entry ? [path.posix.join(s.source_dir, s.entry)] : []), ...(s.render ? [s.render] : [])] : []))];
+  // The preview is only for comparison: a missing one is noted, not fatal.
+  if (m.preview && !(await stat(path.resolve(src, m.preview)).then(() => true, () => false))) notes.push(`The preview ${m.preview} is not in the package; imported without it.`);
   for (const rel of named) {
     const p = path.resolve(src, rel);
     if (!inside(src, p) || !(await stat(p).then(() => true, () => false))) missing.push(rel);
   }
-  if (missing.length) return { ok: false, notes, issues: missing.map((x) => `missing file in the package: ${x}`), scenes: [] };
+  if (missing.length) return { ok: false, notes, issues: missing.map((x) => `missing file in the package: ${x} (write it with production_write_file, copy it with production_add_media, or remove it from manifest.json, then call production_import again)`), scenes: [] };
 
   const pid = `${m.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 32) || "production"}-${Date.now().toString(36)}`;
   const kept = path.join(store.dir, PRODUCTIONS_DIR, pid);
@@ -269,7 +318,9 @@ export async function importProduction(store: ProjectStore, packageDir: string, 
     taken.add(id);
     return id;
   };
-  const compId = fresh(`pro-${pid.split("-").slice(0, 3).join("-")}`);
+  const existingIndex = target ? project.compositions.findIndex((c) => c.composition_id === target.composition_id) : -1;
+  const compId = target ? target.composition_id : fresh(`pro-${pid.split("-").slice(0, 3).join("-")}`);
+  taken.add(compId);
   const provenance = (tool: string) => ({ source: "agent" as const, actor: options.actor.slice(0, 100), tool });
   const stage = { width: W, height: H };
   const withMotion = (node: Exclude<Node, { type: "audio" }>, motion: Motion) => {
@@ -350,15 +401,47 @@ export async function importProduction(store: ProjectStore, packageDir: string, 
     const fo = Math.min(T(a.fade_out ?? 0), Math.floor(len / 2 / tpf) * tpf);
     const id = fresh(`${compId}-${a.id}`);
     nodeOf[a.id] = id;
-    nodes.push({ node_id: id, name: `${a.role[0]!.toUpperCase()}${a.role.slice(1)}: ${a.id}`, type: "audio", asset_id: assetId, source_start: sourceStart, volume: a.volume ?? (a.role === "music" ? 0.8 : 1), role: a.role === "narration" ? "voice" : a.role, fade_in: fi, fade_out: fo, timing: { start, duration: len }, provenance: provenance("production_import") });
+    nodes.push({ node_id: id, name: `${a.role[0]!.toUpperCase()}${a.role.slice(1)}: ${a.id}`, type: "audio", asset_id: assetId, source_start: sourceStart, volume: a.volume ?? (a.role === "music" ? 0.8 : 1), role: a.role === "narration" ? "voice" : a.role === "ambient" ? "music" : a.role, fade_in: fi, fade_out: fo, timing: { start, duration: len }, provenance: provenance("production_import") });
   }
   // Draw order: scenes at the back, text on top; audio has no order.
-  const ops: PatchOp[] = [{ op: "add_composition", index: 0, composition: { composition_id: compId, name: m.title.slice(0, 120), kind: "video", fps, duration, stage: { width: W, height: H, background: "#000000" }, nodes } }];
+  const composition = { composition_id: compId, name: m.title.slice(0, 120), kind: "video" as const, fps, duration, stage: { width: W, height: H, background: "#000000" }, nodes };
+  // Into an existing composition: resize it to the target and replace its (empty or the agent's own) layers,
+  // so it keeps its place and id even when it is the project's only composition.
+  const existing = existingIndex >= 0 ? project.compositions[existingIndex]! : undefined;
+  const ops: PatchOp[] = existing
+    ? [
+        { op: "update_composition", composition_id: compId, set: { name: m.title.slice(0, 120), stage: { width: W, height: H, background: "#000000" }, duration } },
+        ...existing.nodes.map((n): PatchOp => ({ op: "remove_node", node_id: n.node_id })),
+        ...nodes.map((node): PatchOp => ({ op: "add_node", composition_id: compId, node })),
+      ]
+    : [{ op: "add_composition", index: 0, composition }];
+  const sfxNoCue = m.audio.filter((a) => a.role === "sfx" && !a.cue).map((a) => a.id);
+  const warnings = [
+    ...(target ? strategyWarnings(target, m, Object.values(project.assets).some((a) => a.kind === "video" && !a.path.includes(PRODUCTIONS_DIR))) : []),
+    ...(sfxNoCue.length ? [`Sound effects without a stated reason (cue): ${sfxNoCue.join(", ")}.`] : []),
+  ];
   const result = await store.update(() => ops, { actor: options.actor, message: `Production "${m.title}"` });
   if (!result.ok) return { ok: false, notes, issues: result.issues.map((i) => `${i.path}: ${i.message}`), scenes };
-  const binding: ProductionBindings = { production_id: pid, title: m.title, producer: m.producer, composition_id: compId, scenes: bindings, nodes: nodeOf };
+  // Look at the pixels each scene really shows: mostly black scenes are reported (dust or light-leak textures are overlays, not shots).
+  for (const n of nodes) {
+    if (n.type !== "video") continue;
+    const asset = result.project.assets[n.asset_id];
+    if (!asset) continue;
+    try {
+      const file = await resolveInside(store.dir, asset.path);
+      const { frames } = await sampleFrames(file, (asset.duration ?? 0) / secondsToTicks(1) || 10, W / H, { fps: 2, maxFrames: 120 });
+      const from = n.source_start / secondsToTicks(1);
+      const to = from + n.timing!.duration / secondsToTicks(1);
+      const inRange = frames.filter((f) => f.t >= from - 0.01 && f.t <= to + 0.01);
+      const dark = inRange.filter((f) => f.brightness < 0.06).length;
+      if (inRange.length >= 2 && dark / inRange.length > 0.6) warnings.push(`Scene "${n.name}" is nearly black for ${Math.round((dark / inRange.length) * 100)}% of its length (at ${(n.timing!.start / secondsToTicks(1)).toFixed(1)} s). Give it a subject, or use that texture inside a brighter creative scene.`);
+    } catch {
+      // No FFmpeg or an unreadable file: the check is skipped.
+    }
+  }
+  const binding: ProductionBindings = { production_id: pid, title: m.title, producer: m.producer, composition_id: compId, revision: result.revision, scenes: bindings, nodes: nodeOf, sources: m.sources.map((s) => ({ id: s.id, asset_id: assetOf.get(s.id)!, role: s.role, ...(s.origin ? { origin: s.origin } : {}), ...(s.license ? { license: s.license } : {}), ...(s.source_url ? { source_url: s.source_url } : {}), ...(s.author ? { author: s.author } : {}), usage: s.usage ?? "undeclared" })), ...(m.techniques ? { techniques: m.techniques } : {}), ...(m.category ? { category: m.category } : {}) };
   await writeFile(path.join(kept, "bindings.json"), JSON.stringify(binding, null, 2));
-  return { ok: true, composition_id: compId, production_id: pid, revision: result.revision, notes, issues: [], scenes };
+  return { ok: true, composition_id: compId, production_id: pid, revision: result.revision, notes, issues: [], scenes, warnings, techniques: m.techniques ?? [], creative_scenes: m.scenes.filter((s) => s.type === "creative").length };
 }
 
 /** Every scene binding in the project. */
@@ -500,9 +583,11 @@ HTML scene contract (LayerStage renders these itself, so the person can change t
   whose licence allows it.
 - Deterministic: no Math.random() without a fixed seed, no Date.now() for animation.
 
+WebGL works (software rendering): write shaders directly. Canvas 2D, SVG and CSS 3D transforms work too.
+
 Keep titles, captions and the call to action as manifest texts (native, editable layers) rather than baking them into a scene,
 and keep music, narration and each sound effect as separate audio entries.
 `;
 
 export const PRODUCTION_SPEC_SUMMARY =
-  'manifest.json: { format:"layerstage.production", version:1, title, stage:{width,height,fps}, duration (s), producer:{agent,tools[]}, sources:[{id,kind:video|audio|image,path:"media/...",role:footage|music|narration|sfx|image,origin?,license?}], scenes:[{id,name,start,duration,type:"footage",source,source_start,move?:none|push-in|pull-out|drift,transition_in?:cut|fade|dip|flash|whip|zoom|slide-up} | {id,name,start,duration,type:"creative",renderer:"html"|"external",source_dir:"scenes/<id>",entry?:"index.html",render?:"renders/<id>.mp4",technique,params:[{key,label,type:color|number|text|boolean|select,default,min?,max?,step?,options?}],transition_in?}], texts:[{id,role:title|kicker|subtitle|caption|cta|label|stat|quote|body,text,start,duration,box?:[x%,y%,w%,h%],font?,size?,color?,align?,style?,enter?,exit?}], audio:[{id,source,role:music|narration|sfx,start,duration,source_start?,volume?,fade_in?,fade_out?}], preview?:"renders/preview.mp4", build? }';
+  'manifest.json: { format:"layerstage.production", version:1, title, stage:{width,height,fps}, duration (s), producer:{agent,tools[]}, sources:[{id,kind:video|audio|image,path:"media/...",role:footage|music|narration|sfx|ambient|image,origin?,license?,source_url?,author?,usage?:user-supplied|original|generated|licensed|public-domain|reference-only}], scenes:[{id,name,start,duration,type:"footage",source,source_start,move?:none|push-in|pull-out|drift,transition_in?:cut|fade|dip|flash|whip|zoom|slide-up} | {id,name,start,duration,type:"creative",renderer:"html"|"external",source_dir:"scenes/<id>",entry?:"index.html",render?:"renders/<id>.mp4",technique,params:[{key,label,type:color|number|text|boolean|select,default,min?,max?,step?,options?}],transition_in?}], texts:[{id,role:title|kicker|subtitle|caption|cta|label|stat|quote|body,text,start,duration,box?:[x%,y%,w%,h%],font?,size?,color?,align?,style?,enter?,exit?}], audio:[{id,source,role:music|narration|sfx|ambient,cue? (required reason for each sfx),start,duration,source_start?,volume?,fade_in?,fade_out?}], soundtrack?:{narration?,music?,ambient?,sfx?,silences?:[{start,duration,reason}]}, techniques?:[registry ids you really used], category?, preview?:"renders/preview.mp4" (only if you rendered one), build? }';

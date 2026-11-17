@@ -82,7 +82,7 @@ export interface DirectedVideoInput {
   letterbox?: boolean;
   /** Fade from black at the start and to black at the end. Default true. */
   fade?: boolean;
-  /** Add whooshes and hits for transitions and big entrances. Default true. */
+  /** Add whooshes and hits for every whip/zoom transition and big entrance. Default false: sound effects go only where a scene asks for one (scene.sfx), each for a reason. */
   auto_sfx?: boolean;
 }
 
@@ -265,7 +265,7 @@ export function buildDirectedVideo(project: Project, input: DirectedVideoInput, 
   const audio: Node[] = [];
   const sceneInfo: DirectedVideoResult["scenes"] = [];
   const sfxCues: { sound: string; at: number; volume: number }[] = [];
-  const autoSfx = input.auto_sfx !== false;
+  const autoSfx = input.auto_sfx === true;
 
   const motionFor = (node: Exclude<Node, { type: "audio" }>, motion: Motion, length: number) => {
     const anim = motionAnimations(node, motion, length, fps, { width: W, height: H });

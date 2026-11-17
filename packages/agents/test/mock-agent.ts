@@ -5,6 +5,9 @@
  * streams a reply. Prompt syntax: "headline: <text>", "color: #rrggbb",
  * "servers" (lists the MCP servers it was given) or
  * "ask: <title>|<kind>|<tool name>" (asks permission and reports the answer).
+ * A "LayerStage Pro production job" message runs the Pro workflow (workspace, a
+ * Canvas scene with parameters, render, manifest for the job's target, import);
+ * with "cheat-native" in the brief it only tries video_build and claims success.
  */
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
@@ -42,7 +45,8 @@ acp
     const text = ctx.params.prompt.map((b) => (b.type === "text" ? b.text : "")).join("");
     const cx = ctx.client;
     const sid = ctx.params.sessionId;
-    const ask = text.split("The person's request:").pop()!.trim();
+    // The request without the editor context LayerStage adds underneath ("(The person has composition ...)").
+    const ask = text.split("The person's request:").pop()!.replace(/\n\n\(The person has composition[\s\S]*$/, "").trim();
     const reply = async (t: string) => {
       await update(cx, sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } });
       return { stopReason: "end_turn" as const };
@@ -60,6 +64,49 @@ acp
         ],
       });
       return reply(answer.outcome.outcome === "selected" ? answer.outcome.optionId : "cancelled");
+    }
+
+    if (ask.startsWith("LayerStage Pro production job")) {
+      let n = 0;
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const id = `p${++n}`;
+        await update(cx, sid, { sessionUpdate: "tool_call", toolCallId: id, title: `layerstage ${name}`, kind: "edit", status: "in_progress" });
+        const r = await mcp.callTool({ name, arguments: args });
+        await update(cx, sid, { sessionUpdate: "tool_call_update", toolCallId: id, status: r.isError ? "failed" : "completed" });
+        const first = r.content[0];
+        return { error: Boolean(r.isError), data: JSON.parse(first && first.type === "text" ? first.text : "{}") as Record<string, any> };
+      };
+      if (ask.includes("cheat-native")) {
+        await call("video_build", { name: "Cheat", format: "16:9", scenes: [{ seconds: 3, background: "#222222", layers: [] }] });
+        return reply("Made a professional video.");
+      }
+      const ws = await call("production_workspace", {});
+      const target = ws.data.target as { width: number; height: number; fps: number; duration_seconds: number };
+      const dir = ws.data.workspace as string;
+      const html = `<!doctype html><html><body style="margin:0;background:#000"><canvas id="c" width="${target.width}" height="${target.height}"></canvas><script>
+const p=JSON.parse(decodeURIComponent(location.hash.replace(/^#params=/,""))||"{}");const c=document.getElementById("c").getContext("2d");
+window.layerstage={duration:${target.duration_seconds},seek(t){c.fillStyle="#05060a";c.fillRect(0,0,${target.width},${target.height});
+for(let i=0;i<60;i++){const a=i*2.399+t*(p.speed||1);const r=(i*17+t*120)%${Math.max(target.width, target.height)};c.fillStyle=p.accent||"#ff3366";c.globalAlpha=0.6;c.beginPath();c.arc(${target.width / 2}+Math.cos(a)*r,${target.height / 2}+Math.sin(a)*r,8,0,7);c.fill();}c.globalAlpha=1;}};
+</script></body></html>`;
+      await call("production_write_file", { workspace: dir, path: "scenes/orbit/index.html", content: html });
+      await call("production_render_scene", { workspace: dir, source_dir: "scenes/orbit", width: target.width, height: target.height, fps: target.fps, seconds: 1, frames: 1 });
+      const manifest = {
+        format: "layerstage.production",
+        version: 1,
+        title: "Mock Pro reel",
+        stage: { width: target.width, height: target.height, fps: target.fps },
+        duration: target.duration_seconds,
+        category: "reel_short",
+        techniques: ["particle-field"],
+        producer: { agent: "mock-agent", tools: ["html+canvas"] },
+        sources: [],
+        scenes: [{ id: "orbit", name: "Orbit", start: 0, duration: target.duration_seconds, type: "creative", renderer: "html", source_dir: "scenes/orbit", entry: "index.html", technique: "html+canvas", params: [{ key: "accent", label: "Accent", type: "color", default: "#ff3366" }, { key: "speed", label: "Speed", type: "number", default: 1, min: 0.2, max: 3 }] }],
+        texts: [{ id: "title", role: "title", text: "Made in Pro Mode", start: 0.2, duration: Math.min(2, target.duration_seconds - 0.2) }],
+        audio: [],
+      };
+      await call("production_write_file", { workspace: dir, path: "manifest.json", content: JSON.stringify(manifest) });
+      const imported = await call("production_import", { workspace: dir });
+      return reply(imported.error ? `Pro production failed: ${JSON.stringify(imported.data.issues ?? imported.data.error)}` : `Imported ${imported.data.composition_id} with techniques particle-field.`);
     }
 
     await update(cx, sid, { sessionUpdate: "tool_call", toolCallId: "t1", title: "layerstage project_summary", kind: "read", status: "in_progress" });

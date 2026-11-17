@@ -48,6 +48,14 @@ function fakeBackend() {
     onDirectorProgress: () => () => undefined,
     sceneInfo: async () => null,
     sceneRerender: async () => ({ ok: false }),
+  proStart: async () => ({ ok: false as const, error: "web" }),
+  proCreate: async () => {
+    throw new Error("web");
+  },
+  proState: async () => null,
+  proCancel: async () => undefined,
+  onProChanged: () => () => undefined,
+  exportCancel: async () => undefined,
     listRecent: async () => [],
     openRecent: async () => ({ project, dir: "mem" }),
     createProject: async () => ({ project, dir: "mem" }),

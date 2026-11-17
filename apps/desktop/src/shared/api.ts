@@ -3,7 +3,7 @@
  * The renderer never gets filesystem or Node access; it can only call these
  * methods, and the main process validates every argument.
  */
-import type { CreativeBrief, CreativeJob, CreativePlan, SceneParam, Patch, PatchResult, Project, QaReport, ReferenceFingerprint, ShotCandidate } from "@layerstage/core";
+import type { CreativeBrief, CreativeJob, CreativePlan, SceneParam, Patch, PatchResult, ProAspect, ProCategory, ProJob, ProOutput, ProTraceEntry, Project, QaReport, ReferenceFingerprint, ShotCandidate, summarizeTrace } from "@layerstage/core";
 import type { BriefInput } from "@layerstage/edits";
 import type { AgentEvent, AgentId, AgentInfo, ApiProviderInfo, ProgramMode, TurnRequest } from "@layerstage/agents/types";
 
@@ -56,6 +56,53 @@ export interface NewProjectRequest {
   kind: "video" | "image";
   format: NewProjectFormat;
   name?: string;
+  /** Video length in seconds (default 10). */
+  seconds?: number;
+}
+
+/** A Pro production request: the person's brief and the target the agent must produce. */
+export interface ProStartRequest {
+  agent: AgentId;
+  prompt: string;
+  topic?: string;
+  mood?: string;
+  audience?: string;
+  goal?: string;
+  reference_urls?: string[];
+  category: ProCategory;
+  aspect: ProAspect;
+  duration_seconds: number;
+  fps?: number;
+  output?: ProOutput;
+  /** The composition the person has selected; used when it is an empty video of the requested size. */
+  composition_id?: string;
+  /** Project assets offered to the agent (default: all media). */
+  assets?: string[];
+  /** Project assets that are references: analysed, never placed. */
+  reference_assets?: string[];
+}
+
+/** Home → Create with AI with a coding agent: a new project with an empty composition of the target size and the picked files. The renderer then starts the Pro job. */
+export interface ProCreateRequest {
+  name: string;
+  aspect: ProAspect;
+  duration_seconds: number;
+  /** Tokens from pickCreativeMedia. */
+  footage?: string[];
+  music?: string;
+  reference?: string;
+}
+
+export interface ProState {
+  job?: ProJob;
+  trace?: ProTraceEntry[];
+  summary?: ReturnType<typeof summarizeTrace>;
+  strategy?: string;
+  capabilities: { have: string[]; details: Record<string, string>; missing: Record<string, string> };
+  techniques: { id: string; name: string; summary: string; available: boolean; missing: string[]; inspired_by: string }[];
+  /** The imported production's source files with their declared origin, licence and usage. */
+  sources?: { id: string; role: string; origin?: string; license?: string; source_url?: string; author?: string; usage?: string }[];
+  running: boolean;
 }
 
 /** A file the person picked for Create with AI. The renderer only ever holds the token. */
@@ -293,6 +340,16 @@ export interface WorkspaceBridge {
   sceneInfo(nodeId: string): Promise<SceneInfoView | null>;
   /** Rerenders that scene with new parameter values and points the clip at it (one undoable revision). */
   sceneRerender(nodeId: string, values: Record<string, string | number | boolean>): Promise<{ ok: boolean; project?: Project; cached?: boolean; ms?: number; error?: string }>;
+  /** Starts a Pro production on the open project with the chosen coding agent. */
+  proStart(request: ProStartRequest): Promise<{ ok: true; job: ProJob } | { ok: false; error: string }>;
+  /** Creates a project for Create with AI with an empty composition of the target size, and imports the picked files. */
+  proCreate(request: ProCreateRequest): Promise<OpenedProject & { composition_id: string; assets: string[]; reference_assets: string[]; errors: string[] }>;
+  proState(): Promise<ProState | null>;
+  proCancel(): Promise<void>;
+  /** A Pro job of the open project changed (tool call, finish). */
+  onProChanged(listener: (dir: string) => void): () => void;
+  /** Stops the running export. */
+  exportCancel(): Promise<void>;
   /** Stores a small PNG of the open project for the home screen. */
   saveThumbnail(dataUrl: string): Promise<void>;
   connectionInfo(): Promise<ConnectionInfo>;
@@ -459,4 +516,10 @@ export const IPC = {
   directorProgress: "layerstage:director-progress",
   sceneInfo: "layerstage:scene-info",
   sceneRerender: "layerstage:scene-rerender",
+  proStart: "layerstage:pro-start",
+  proCreate: "layerstage:pro-create",
+  proState: "layerstage:pro-state",
+  proCancel: "layerstage:pro-cancel",
+  proChanged: "layerstage:pro-changed",
+  exportCancel: "layerstage:export-cancel",
 } as const;

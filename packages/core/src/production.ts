@@ -44,10 +44,18 @@ export const ProductionSource = z.strictObject({
   kind: z.enum(["video", "audio", "image"]),
   /** File in the package (media/...). */
   path: PackagePath,
-  role: z.enum(["footage", "music", "narration", "sfx", "image"]),
+  role: z.enum(["footage", "music", "narration", "sfx", "ambient", "image", "reference"]),
   /** Where the file came from (the person's original file, a generator), for the record. */
   origin: z.string().max(400).optional(),
   license: z.string().max(200).optional(),
+  /** Where it was downloaded from, and who made it. */
+  source_url: z.string().max(1000).optional(),
+  author: z.string().max(200).optional(),
+  /**
+   * What the video may do with it. "reference-only" files (a reel used for its style, a search
+   * result without a reuse licence) can be studied but never placed in the video.
+   */
+  usage: z.enum(["user-supplied", "original", "generated", "licensed", "public-domain", "reference-only"]).optional(),
 });
 
 const SceneBase = { id: Id, name: z.string().min(1).max(80), start: Seconds, duration: z.number().positive().max(600) };
@@ -104,7 +112,9 @@ export const ProductionText = z.strictObject({
 export const ProductionAudio = z.strictObject({
   id: Id,
   source: Id,
-  role: z.enum(["music", "narration", "sfx"]),
+  role: z.enum(["music", "narration", "sfx", "ambient"]),
+  /** Why this sound is here, at this moment (required for sound effects): "impact on the price reveal". */
+  cue: z.string().max(200).optional(),
   start: Seconds,
   duration: z.number().positive().max(3600),
   source_start: Seconds.optional(),
@@ -128,6 +138,20 @@ export const ProductionManifest = z.strictObject({
   producer: z.strictObject({ agent: z.string().max(80), tools: z.array(z.string().max(80)).max(30) }),
   /** How to rebuild the external scenes and the preview, in words and commands. */
   build: z.string().max(4000).optional(),
+  /** Technique registry ids the agent really used (production_workspace lists them). */
+  techniques: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,59}$/)).max(40).optional(),
+  /** The creative strategy (Create with AI format) the production followed. */
+  category: z.string().max(40).optional(),
+  /** The soundtrack plan: what each layer of sound is for, and where silence is intended. */
+  soundtrack: z
+    .strictObject({
+      narration: z.string().max(300).optional(),
+      music: z.string().max(300).optional(),
+      ambient: z.string().max(300).optional(),
+      sfx: z.string().max(300).optional(),
+      silences: z.array(z.strictObject({ start: Seconds, duration: z.number().positive().max(60), reason: z.string().min(1).max(200) })).max(40).optional(),
+    })
+    .optional(),
 });
 
 export type SceneParam = z.infer<typeof SceneParam>;
@@ -139,9 +163,42 @@ export type ProductionText = z.infer<typeof ProductionText>;
 export type ProductionAudio = z.infer<typeof ProductionAudio>;
 export type ProductionManifest = z.infer<typeof ProductionManifest>;
 
+/**
+ * Fixes slips agents often make that have one obvious meaning, so a good package is not refused
+ * for its spelling: numbers written as strings ("12%"), short or alpha hex colours ("#fff",
+ * "#ffffffcc"), and an HTML scene without an entry (index.html). Anything else is left for
+ * validation to report.
+ */
+export function normalizeManifest(input: unknown): unknown {
+  if (!input || typeof input !== "object") return input;
+  const m = JSON.parse(JSON.stringify(input)) as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "string" && /^\s*-?\d+(\.\d+)?\s*%?\s*$/.test(v) ? Number(v.replace(/[%\s]/g, "")) : v);
+  const hex = (v: unknown) => {
+    if (typeof v !== "string") return v;
+    const s = v.trim();
+    if (/^#[0-9a-fA-F]{3}$/.test(s)) return `#${s.slice(1).split("").map((c) => c + c).join("")}`;
+    if (/^#[0-9a-fA-F]{8}$/.test(s)) return s.slice(0, 7);
+    return s;
+  };
+  const list = (k: string) => (Array.isArray(m[k]) ? (m[k] as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
+  for (const t of list("texts")) {
+    if (Array.isArray(t.box)) t.box = t.box.map(num);
+    for (const k of ["start", "duration", "size"]) if (k in t) t[k] = num(t[k]);
+    if ("color" in t) t.color = hex(t.color);
+  }
+  for (const s of list("scenes")) {
+    for (const k of ["start", "duration", "source_start"]) if (k in s) s[k] = num(s[k]);
+    if (s.type === "creative" && s.renderer === "html" && !s.entry) s.entry = "index.html";
+    if (Array.isArray(s.params)) for (const p of s.params as Record<string, unknown>[]) if (p && p.type === "color") p.default = hex(p.default);
+  }
+  for (const a of list("audio")) for (const k of ["start", "duration", "source_start", "volume", "fade_in", "fade_out"]) if (k in a) a[k] = num(a[k]);
+  if ("duration" in m) m.duration = num(m.duration);
+  return m;
+}
+
 /** Validates a manifest and its cross references (sources named by scenes and audio exist, scenes fit the duration). */
 export function validateManifest(input: unknown): { ok: true; manifest: ProductionManifest } | { ok: false; issues: string[] } {
-  const r = ProductionManifest.safeParse(input);
+  const r = ProductionManifest.safeParse(normalizeManifest(input));
   if (!r.success) return { ok: false, issues: r.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`) };
   const m = r.data;
   const issues: string[] = [];
@@ -157,6 +214,7 @@ export function validateManifest(input: unknown): { ok: true; manifest: Producti
       const f = src.get(s.source);
       if (!f) issues.push(`scene ${s.id} uses unknown source "${s.source}"`);
       else if (f.kind === "audio") issues.push(`scene ${s.id} uses audio source "${s.source}" as footage`);
+      else if (f.usage === "reference-only" || f.role === "reference") issues.push(`scene ${s.id} places "${s.source}", which is reference-only: study it, do not put it in the video`);
     } else {
       if (s.renderer === "html" && !s.entry) issues.push(`html scene ${s.id} needs an entry page`);
       if (s.renderer === "external" && !s.render) issues.push(`external scene ${s.id} needs its render`);
@@ -173,6 +231,7 @@ export function validateManifest(input: unknown): { ok: true; manifest: Producti
     const f = src.get(a.source);
     if (!f) issues.push(`audio ${a.id} uses unknown source "${a.source}"`);
     else if (f.kind !== "audio") issues.push(`audio ${a.id} uses ${f.kind} source "${a.source}"`);
+    else if (f.usage === "reference-only" || f.role === "reference") issues.push(`audio ${a.id} places "${a.source}", which is reference-only`);
   }
   for (const t of m.texts) if (t.start + t.duration > m.duration + 0.05) issues.push(`text ${t.id} ends after the video`);
   return issues.length ? { ok: false, issues } : { ok: true, manifest: m };

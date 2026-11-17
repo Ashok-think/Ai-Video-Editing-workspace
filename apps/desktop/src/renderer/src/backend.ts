@@ -5,7 +5,7 @@
  * project with an offline demo assistant, used for UI development and
  * end-to-end tests. Both apply edits with the same @layerstage/core patch engine.
  */
-import { TICKS_PER_SECOND, applyPatch, creditsFor, parseProject, ticksToSeconds, type Asset, type HistoryEntry, type Patch, type PatchOp, type PatchResult, type Project } from "@layerstage/core";
+import { TICKS_PER_SECOND, applyPatch, creditsFor, parseProject, ticksToSeconds, type Asset, type HistoryEntry, type Patch, type PatchOp, type PatchResult, type ProJob, type Project } from "@layerstage/core";
 import { newProject, slugify } from "@layerstage/edits";
 import type { AgentId, AgentInfo, ApiProviderInfo, ProgramMode, TurnRequest } from "@layerstage/agents/types";
 import { parseSkill } from "@layerstage/agents/skills";
@@ -34,6 +34,9 @@ import {
   type UpdateState,
   type CreateWithAiRequest,
   type CreativeState,
+  type ProCreateRequest,
+  type ProStartRequest,
+  type ProState,
   type DirectorAction,
   type DirectorProgress,
   type PickKind,
@@ -106,7 +109,16 @@ export interface Backend {
   onDirectorProgress(listener: (progress: DirectorProgress) => void): () => void;
   sceneInfo(nodeId: string): Promise<SceneInfoView | null>;
   sceneRerender(nodeId: string, values: Record<string, string | number | boolean>): Promise<{ ok: boolean; project?: Project; cached?: boolean; ms?: number; error?: string }>;
+  proStart(request: ProStartRequest): Promise<{ ok: true; job: ProJob } | { ok: false; error: string }>;
+  proCreate(request: ProCreateRequest): Promise<{ project: Project; dir: string; composition_id: string; assets: string[]; reference_assets: string[]; errors: string[] }>;
+  proState(): Promise<ProState | null>;
+  proCancel(): Promise<void>;
+  onProChanged(listener: (dir: string) => void): () => void;
+  exportCancel(): Promise<void>;
 }
+
+/** Said wherever Pro production is asked for outside the desktop app. */
+export const PRO_DESKTOP_ONLY = "Pro production runs your coding agent on this computer, so it needs the desktop app.";
 
 /** Said wherever the browser build cannot do what the desktop app does. */
 export const CREATE_WITH_AI_DESKTOP_ONLY = "Create with AI analyses your files with FFmpeg and saves the project to disk, so it runs in the desktop app. This browser preview keeps projects in memory only.";
@@ -146,6 +158,12 @@ export function desktopBackend(): Backend | undefined {
     onDirectorProgress: (listener) => bridge.onDirectorProgress(listener),
     sceneInfo: (nodeId) => bridge.sceneInfo(nodeId),
     sceneRerender: (nodeId, values) => bridge.sceneRerender(nodeId, values),
+    proStart: (request) => bridge.proStart(request),
+    proCreate: (request) => bridge.proCreate(request),
+    proState: () => bridge.proState(),
+    proCancel: () => bridge.proCancel(),
+    onProChanged: (listener) => bridge.onProChanged(listener),
+    exportCancel: () => bridge.exportCancel(),
     removeRecent: (dir) => bridge.removeRecent(dir),
     renameProject: (dir, name) => bridge.renameProject(dir, name),
     duplicateProject: (dir) => bridge.duplicateProject(dir),
@@ -407,6 +425,20 @@ export function webBackend(): Backend {
     async sceneRerender() {
       return { ok: false, error: "Rerendering a creative scene needs the desktop app." };
     },
+    async proStart() {
+      return { ok: false as const, error: PRO_DESKTOP_ONLY };
+    },
+    async proCreate() {
+      throw new Error(PRO_DESKTOP_ONLY);
+    },
+    async proState() {
+      return null;
+    },
+    async proCancel() {},
+    onProChanged() {
+      return () => undefined;
+    },
+    async exportCancel() {},
     async renameProject(dir, name) {
       const entry = memory.get(dir) ?? (dir === WEB_EXAMPLE_DIR ? { project: await loadExample(), history: [], opened_at: "" } : undefined);
       if (!entry) throw new Error("That project is no longer open in this browser tab");

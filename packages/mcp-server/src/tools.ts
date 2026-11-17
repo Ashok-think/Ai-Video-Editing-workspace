@@ -12,6 +12,7 @@
  * - Every edit is an atomic, validated, revision-checked patch, the same one
  *   the desktop editor uses, so agent and human edits cannot corrupt each other.
  */
+import { copyFile, mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Canvas } from "@napi-rs/canvas";
 import { z } from "zod";
@@ -34,8 +35,12 @@ import {
   usageOf,
   TICKS_PER_SECOND,
   CREATIVE_FORMATS,
+  NATIVE_BUILDERS,
+  PRO_CATEGORIES,
   type CreativeFormat,
   type FontRef,
+  type ProJob,
+  type ProTraceEntry,
   type PatchOp,
   type PatchResult,
 } from "@layerstage/core";
@@ -67,6 +72,9 @@ import {
   FORMAT_SPECS,
   DIRECTOR_PLAYBOOK,
   directedFonts,
+  strategyBrief,
+  techniqueStatus,
+  type Capability,
   SHAPES,
   TEXT_ROLES,
   TRANSITIONS,
@@ -74,7 +82,7 @@ import {
   type MotionPreset,
   type StyleId,
 } from "@layerstage/edits";
-import { PRODUCTION_README, PRODUCTION_SPEC_SUMMARY, importProduction, productionWorkspace, renderSceneProcess, sceneRendererCommand, CreativeStore, fixOps, queueDirectorJob, queueRebuild, reviewComposition, runDirectorJob, type DirectorFile, LocalRenderer, ProjectStore, decodeAudioMono, exportPng, exportVideo, extractFramePng, fontsDir, importLibraryFont, importLibrarySound, importMediaFile, resolveInside } from "@layerstage/engine";
+import { ProJobs, cacheSceneRender, analyzeReferenceFile, audioReview, detectCapabilities, referenceUrlStatus, PRODUCTION_README, PRODUCTION_SPEC_SUMMARY, importProduction, productionWorkspace, renderSceneProcess, sceneRendererCommand, CreativeStore, fixOps, queueDirectorJob, queueRebuild, reviewComposition, runDirectorJob, type DirectorFile, LocalRenderer, ProjectStore, decodeAudioMono, exportPng, exportVideo, extractFramePng, fontsDir, importLibraryFont, importLibrarySound, importMediaFile, resolveInside } from "@layerstage/engine";
 import { SFX_LIBRARY } from "@layerstage/sfx";
 import { FONT_CATEGORIES, FONT_LIBRARY, findLibraryFont, libraryAssetId } from "@layerstage/fonts";
 import { loadImage } from "@napi-rs/canvas";
@@ -107,9 +115,10 @@ How to edit safely:
 11. Colour: filter_apply puts a film look (cinematic, moody, warm-film, noir, ...) on chosen picture and video layers, or on the whole composition; adjust_set sets brightness, contrast, saturation, temperature and more by hand. Sound effects: sfx_add places a bundled whoosh, impact, riser, pop, click or glitch at a time. For a music video or a "cinematic" edit, call cinematic_edit: it cuts the project's clips on the beat of a song and adds a grade, letterbox bars, fades and sound effects, all editable.
 12. When the person gives a reference (an image or video asset they imported, often mentioned with @), call media_frames to look at it, then rebuild what you see as editable layers: matching layout, colours, fonts from the library, text and motion. Do not just place the reference itself.
 13. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
-14. For a new video with real direction, design a shot list and call video_build: scenes with backgrounds or footage, layers in percent boxes with roles, In/Out/Loop motion, transitions and sound cues. Then call preview_sheet to check the whole video at once and fix every problem it lists.
+14. Native Editor Mode: for a simple new video built from LayerStage layers, design a shot list and call video_build: scenes with backgrounds or footage, layers in percent boxes with roles, In/Out/Loop motion, transitions and sound cues. Then call preview_sheet to check the whole video at once and fix every problem it lists.
+15. Pro Mode: when the person asks for a Pro production (the message names a Pro production job), produce it as a production package: production_workspace (gives the job's target size, length, frame rate, composition, creative strategy, available techniques and capabilities), production_write_file for HTML/CSS/JS/SVG/Canvas/WebGL scene sources, production_add_media for the person's footage and audio, production_render_scene to render and look at each creative scene, production_import (checked against the target) and preview_sheet / audio_review to check the result. While a Pro job runs, video_build, storyboard_create, director_create, director_replan, cinematic_edit and composition_animate refuse: never pass a native build off as a Pro production.
 
-There is no code execution: do not try to add scripts, HTML or code to the project.
+Code never runs inside the project file: scenes are kept as package sources and rendered by LayerStage's sandboxed renderer.
 
 Disclosure: every change you make is recorded under your client name, and exported files say in their metadata that they were made with LayerStage and AI-assisted by you. By default exports also carry a small visible "Made with AI · LayerStage" label. When you finish, tell the person what you generated or changed, that it was made in LayerStage, and that every layer stays editable. Do not remove or hide the disclosure unless the person asks for export_composition with label "never".
 
@@ -153,6 +162,48 @@ export interface ServerOptions {
 export function createServer(source: ProjectSource, options: ServerOptions = {}): McpServer {
   const current = async () => (typeof source === "function" ? source() : source);
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
+
+  // Pro jobs: every tool call during a running job is recorded in its trace, and the native
+  // whole-video builders refuse, so the Production panel shows what really happened.
+  // Read fresh on every call: jobs start and end between calls, and a stale answer would put a call in the wrong job.
+  const activeJob = async (): Promise<{ job: ProJob; jobs: ProJobs } | undefined> => {
+    const store = await current();
+    const jobs = new ProJobs(store.dir);
+    const job = await jobs.active().catch(() => undefined);
+    return job ? { job, jobs } : undefined;
+  };
+  const originalRegister = server.registerTool.bind(server) as unknown as (name: string, config: unknown, handler: (...args: unknown[]) => Promise<ToolResult> | ToolResult) => unknown;
+  (server as unknown as { registerTool: typeof originalRegister }).registerTool = (name, config, handler) =>
+    originalRegister(name, config, async (...args: unknown[]) => {
+      const started = Date.now();
+      const pro = await activeJob().catch(() => undefined);
+      const record = async (ok: boolean, detail: string, imported?: ProTraceEntry["imported"]) => {
+        if (!pro) return;
+        await pro.jobs.appendTrace(pro.job.job_id, { at: new Date().toISOString(), tool: name, ok, ms: Date.now() - started, detail: detail.slice(0, 300), ...(imported ? { imported } : {}) }).catch(() => undefined);
+      };
+      if (pro && (NATIVE_BUILDERS as readonly string[]).includes(name)) {
+        const message = `Refused: Pro production ${pro.job.job_id} is running, and ${name} is the native builder. Produce the video with production_workspace → production_write_file / production_add_media → production_render_scene → production_import. If Pro production cannot work, say so and stop; do not build a native video instead.`;
+        await record(false, "refused: Pro production is running");
+        return json({ ok: false, refused: true, error: message }, true);
+      }
+      const result = await handler(...args);
+      if (pro) {
+        const text = result.content.find((c) => c.type === "text")?.text ?? "";
+        let parsed: Record<string, unknown> = {};
+        try {
+          parsed = JSON.parse(text) as Record<string, unknown>;
+        } catch {
+          // Not JSON.
+        }
+        const ok = !result.isError;
+        const issues = Array.isArray(parsed.issues) ? (parsed.issues as string[]).join("; ") : "";
+        const errorText = typeof parsed.error === "string" ? parsed.error : parsed.error !== undefined ? JSON.stringify(parsed.error) : typeof parsed.reason === "string" ? `${parsed.reason}: ${JSON.stringify(parsed.issues ?? "")}` : "";
+        const detail = ok ? (name === "production_import" ? `imported ${String(parsed.production_id)} into ${String(parsed.composition_id)}` : name === "production_render_scene" ? `rendered ${String(parsed.frames ?? "?")} frames in ${String(parsed.ms ?? "?")} ms` : name === "production_write_file" ? `wrote ${String(parsed.path ?? "")}` : "ok") : errorText || issues || "failed";
+        const imported = ok && name === "production_import" && typeof parsed.composition_id === "string" ? { composition_id: parsed.composition_id, production_id: String(parsed.production_id), creative_scenes: Number(parsed.creative_scenes ?? 0), techniques: (parsed.techniques as string[] | undefined) ?? [] } : undefined;
+        await record(ok, detail || (ok ? "ok" : "failed"), imported);
+      }
+      return result;
+    });
 
   /**
    * Who is editing, from the MCP client's own name (for example "claude-code").
@@ -998,8 +1049,127 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
         const store = await current();
         const project = await store.reload();
         const dir = await productionWorkspace(store.dir);
-        const media = await Promise.all(Object.entries(project.assets).filter(([, a]) => a.kind !== "font").map(async ([id, a]) => ({ asset_id: id, kind: a.kind, file: await resolveInside(store.dir, a.path), ...(a.duration ? { seconds: Math.round((a.duration / TICKS_PER_SECOND) * 100) / 100 } : {}), ...(a.width ? { size: `${a.width}x${a.height}` } : {}) })));
-        return json({ ok: true, workspace: dir, readme: PRODUCTION_README, manifest_format: PRODUCTION_SPEC_SUMMARY, project_media: media, renderer_available: Boolean(sceneRendererCommand()) });
+        const media = await Promise.all(Object.entries(project.assets).filter(([, a]) => a.kind !== "font").map(async ([id, a]) => ({ asset_id: id, kind: a.kind, file: await resolveInside(store.dir, a.path), ...(a.duration ? { seconds: Math.round((a.duration / TICKS_PER_SECOND) * 100) / 100 } : {}), ...(a.width ? { size: `${a.width}x${a.height}` } : {}), ...(a.license ? { license: a.license } : {}) })));
+        const pro = await activeJob();
+        const caps = await detectCapabilities(store);
+        const have = new Set(caps.have as Capability[]);
+        const category = pro?.job.target.category;
+        const techniques = techniqueStatus(have, category).map((x) => ({ id: x.id, name: x.name, summary: x.summary, how: x.how, available: x.available, ...(x.missing.length ? { missing: x.missing } : {}) }));
+        return json({
+          ok: true,
+          workspace: dir,
+          ...(pro
+            ? {
+                job: { job_id: pro.job.job_id, brief: pro.job.brief, offered_assets: pro.job.assets },
+                target: pro.job.target,
+                target_rules: `manifest.stage must be exactly {width:${pro.job.target.width}, height:${pro.job.target.height}, fps:${pro.job.target.fps}} and manifest.duration ${pro.job.target.duration_seconds}. production_import puts the timeline into composition "${pro.job.target.composition_id}" and refuses a package that does not match. Do not change the aspect ratio or length because an older composition or message mentions another format.`,
+                strategy: strategyBrief(pro.job.target),
+              }
+            : { target: null, note: "No Pro job is running: the package becomes a new composition." }),
+          capabilities: caps,
+          techniques,
+          readme: PRODUCTION_README,
+          manifest_format: PRODUCTION_SPEC_SUMMARY,
+          project_media: media,
+          renderer_available: Boolean(sceneRendererCommand()),
+          how_to_write_files: "Write scene sources with production_write_file (path relative to the workspace, e.g. scenes/<id>/index.html). Copy the person's media in with production_add_media. If the person allowed programs, you may also run your own tools in the workspace (FFmpeg, Python, Node) for external scenes.",
+        });
+      }),
+  );
+
+  const SOURCE_EXT = new Set([".html", ".htm", ".css", ".js", ".mjs", ".json", ".svg", ".txt", ".md", ".glsl", ".vert", ".frag", ".png", ".jpg", ".jpeg", ".webp", ".woff2", ".woff", ".ttf", ".otf", ".wav", ".mp3"]);
+  const MAX_WORKSPACE_BYTES = 1024 * 1024 * 1024;
+  const dirBytes = async (dir: string): Promise<number> => {
+    let total = 0;
+    for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const p = path.join(dir, e.name);
+      total += e.isDirectory() ? await dirBytes(p) : (await stat(p).catch(() => ({ size: 0 }))).size;
+    }
+    return total;
+  };
+
+  server.registerTool(
+    "production_write_file",
+    {
+      title: "Pro Mode: write a scene source file",
+      description:
+        "Writes one source file into a production workspace (HTML, CSS, JS, SVG, JSON, shaders, or a small image/font/sound as base64). Use it to author creative scenes (scenes/<id>/index.html plus its scripts and assets). Files stay inside the workspace; nothing is executed by writing. Up to 4 MB per file.",
+      inputSchema: z.object({
+        workspace: z.string().min(1).max(1000),
+        path: z.string().min(1).max(300).regex(/^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._\-/]+$/, "relative path inside the workspace"),
+        content: z.string().max(6_000_000),
+        encoding: z.enum(["utf8", "base64"]).optional(),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        const store = await current();
+        const ws = await workspaceDir(store, input.workspace);
+        const ext = path.extname(input.path).toLowerCase();
+        if (!SOURCE_EXT.has(ext)) return json({ ok: false, error: `Files of type "${ext || "(none)"}" cannot be written here. Allowed: ${[...SOURCE_EXT].join(" ")}` }, true);
+        const target = path.resolve(ws, input.path);
+        if (path.relative(ws, target).startsWith("..")) return json({ ok: false, error: "The path must stay inside the workspace" }, true);
+        const bytes = input.encoding === "base64" ? Buffer.from(input.content, "base64") : Buffer.from(input.content, "utf8");
+        if (bytes.length > 4 * 1024 * 1024) return json({ ok: false, error: "At most 4 MB per file" }, true);
+        if ((await dirBytes(ws)) + bytes.length > MAX_WORKSPACE_BYTES) return json({ ok: false, error: "The workspace is over 1 GB" }, true);
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, bytes);
+        return json({ ok: true, path: input.path.replace(/\\/g, "/"), bytes: bytes.length });
+      }),
+  );
+
+  server.registerTool(
+    "production_add_media",
+    {
+      title: "Pro Mode: copy media into the workspace",
+      description: "Copies a project asset (asset_id) or a local file the person gave (full path in their Downloads, Desktop, Videos, Music or the project) into the workspace's media/ folder and returns its package path and provenance for the manifest's sources.",
+      inputSchema: z.object({
+        workspace: z.string().min(1).max(1000),
+        asset_id: z.string().max(64).optional(),
+        file: z.string().max(1000).optional(),
+        name: z.string().regex(/^[A-Za-z0-9._-]{1,80}$/).optional(),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        const store = await current();
+        const project = await store.reload();
+        const ws = await workspaceDir(store, input.workspace);
+        let from: string;
+        let provenance: Record<string, string> = {};
+        if (input.asset_id) {
+          const a = project.assets[input.asset_id];
+          if (!a || a.kind === "font") return json({ ok: false, error: `No media asset "${input.asset_id}"` }, true);
+          const pro = await activeJob();
+          if (pro?.job.brief.reference_assets?.includes(input.asset_id)) return json({ ok: false, error: `"${input.asset_id}" is a reference: analyse it with reference_analyze, do not place it in the video.` }, true);
+          from = await resolveInside(store.dir, a.path);
+          provenance = { usage: "user-supplied", origin: `project asset ${input.asset_id}`, ...(a.license?.name ? { license: a.license.name } : {}) };
+        } else if (input.file) {
+          from = await checkLocalFile(input.file, (options.importFolders ?? importFolders)(store.dir));
+          provenance = { usage: "user-supplied", origin: path.basename(input.file) };
+        } else return json({ ok: false, error: "Give asset_id or file" }, true);
+        const name = input.name ?? path.basename(from);
+        const rel = `media/${name}`;
+        await mkdir(path.join(ws, "media"), { recursive: true });
+        await copyFile(from, path.join(ws, "media", name));
+        return json({ ok: true, path: rel, bytes: (await stat(path.join(ws, rel))).size, provenance });
+      }),
+  );
+
+  server.registerTool(
+    "production_techniques",
+    {
+      title: "Pro Mode: list creative techniques",
+      description: "The creative-technique registry: what each technique looks like, how to build it with LayerStage's production tools (with numbers), which categories it fits and whether this computer and project can make it now (missing prerequisites listed). Record the ids you really use in manifest.techniques.",
+      inputSchema: z.object({ category: z.enum(PRO_CATEGORIES).optional() }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ category }) =>
+      guard(async () => {
+        const store = await current();
+        await store.reload();
+        const caps = await detectCapabilities(store);
+        return json({ ok: true, capabilities: caps.have, techniques: techniqueStatus(new Set(caps.have as Capability[]), category) });
       }),
   );
 
@@ -1007,7 +1177,7 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
     "production_render_scene",
     {
       title: "Pro Mode: render an HTML scene and look at it",
-      description: "Renders one HTML creative scene of a production workspace in LayerStage's sandboxed renderer (no network, no files outside the scene folder) to renders/<scene>-check.mp4 and returns frames you can see, so you can judge and improve it before importing. Same renderer the person's edits use later.",
+      description: "Renders one HTML creative scene of a production workspace in LayerStage's sandboxed renderer (no network, no files outside the scene folder) to renders/<scene>-check.mp4 and returns frames you can see, so you can judge and improve it before importing. Same renderer the person's edits use later. Render each final scene once at its full manifest length with its default parameter values (source_dir scenes/<scene id>): production_import then reuses that render instead of rendering again.",
       inputSchema: z.object({
         workspace: z.string().min(1).max(1000),
         source_dir: z.string().min(1).max(300),
@@ -1029,6 +1199,8 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
         const out = path.join(ws, "renders", `${path.basename(root)}-check.mp4`);
         const r = await renderSceneProcess({ root, entry: input.entry ?? "index.html", params: input.params ?? {}, width: input.width, height: input.height, fps: input.fps ?? 30, duration: input.seconds, out });
         if (!r.ok) return json({ ok: false, error: r.error, blocked_requests: r.blocked }, true);
+        // A full-length render is kept, so production_import reuses it for a scene with this source and these values.
+        await cacheSceneRender(store.dir, path.basename(root), root, input.params ?? {}, input.width, input.height, input.fps ?? 30, input.seconds, out).catch(() => undefined);
         const n = input.frames ?? 4;
         const images: string[] = [];
         for (let i = 0; i < n; i++) images.push((await extractFramePng(out, ((i + 0.5) * input.seconds) / n, 360)).toString("base64"));
@@ -1052,8 +1224,58 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
       guard(async () => {
         const store = await current();
         const ws = await workspaceDir(store, workspace);
-        const r = await importProduction(store, ws, { actor: actor(), ...(fontsDir() ? { fontsDir: fontsDir()! } : {}) });
-        return json({ ...r, ...(r.ok ? { next: `Call preview_sheet with composition_id "${r.composition_id}" and fix what looks weak. The person edits texts, clips, scene parameters and audio on the timeline.` } : {}) }, !r.ok);
+        const pro = await activeJob();
+        const r = await importProduction(store, ws, { actor: actor(), ...(fontsDir() ? { fontsDir: fontsDir()! } : {}), ...(pro ? { target: pro.job.target } : {}) });
+        return json({ ...r, ...(r.ok ? { next: `Call preview_sheet and audio_review with composition_id "${r.composition_id}" and fix what they report. The person edits texts, clips, scene parameters and audio on the timeline.` } : {}) }, !r.ok);
+      }),
+  );
+
+  server.registerTool(
+    "reference_analyze",
+    {
+      title: "Analyse a reference video",
+      description:
+        "Measures an authorised local reference video (a project asset or a file the person gave): cut rhythm and shot lengths, colour progression, motion energy and the music's tempo, and returns representative and transition frames so you can judge typography, layouts and effects yourself. Links to Instagram, TikTok, YouTube, Pinterest or search results are not downloaded: the tool says so, and you must tell the person and ask for a local file. Nothing of the reference is placed in the video.",
+      inputSchema: z.object({ asset_id: z.string().max(64).optional(), file: z.string().max(1000).optional(), url: z.string().max(1000).optional(), max_frames: z.number().int().min(4).max(14).optional() }),
+    },
+    (input) =>
+      guard(async () => {
+        const store = await current();
+        const project = await store.reload();
+        if (input.url && !input.asset_id && !input.file) return json({ ok: false, analysed: false, ...referenceUrlStatus(input.url) }, true);
+        let file: string;
+        if (input.asset_id) {
+          const a = project.assets[input.asset_id];
+          if (!a || a.kind !== "video") return json({ ok: false, error: `No video asset "${input.asset_id}"` }, true);
+          file = await resolveInside(store.dir, a.path);
+        } else if (input.file) file = await checkLocalFile(input.file, (options.importFolders ?? importFolders)(store.dir));
+        else return json({ ok: false, error: "Give asset_id, file or url" }, true);
+        const { report, frames } = await analyzeReferenceFile(file, { ...(input.max_frames ? { maxFrames: input.max_frames } : {}) });
+        const out = path.join(store.dir, "creative", "references", `${path.basename(file).replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60)}.json`);
+        await mkdir(path.dirname(out), { recursive: true });
+        await writeFile(out, JSON.stringify(report, null, 2));
+        return {
+          content: [
+            { type: "text" as const, text: JSON.stringify({ ok: true, analysed: true, saved: out, report, frames_shown_at: frames.map((f) => f.at) }) },
+            ...frames.map((f) => ({ type: "image" as const, data: f.png.toString("base64"), mimeType: "image/png" })),
+          ],
+        } as unknown as ToolResult;
+      }),
+  );
+
+  server.registerTool(
+    "audio_review",
+    {
+      title: "Check a video's sound",
+      description: "Mixes a video composition's sound exactly as the export does and measures it: integrated loudness (LUFS), true peak, clipping, abrupt starts and stops, silences the soundtrack plan does not declare, music level under the voice, and sound effects that do not land on a cut or entrance. keep_stems saves one WAV per role (music, voice, sfx, footage). Measured, not listened to: say so when you report it.",
+      inputSchema: z.object({ composition_id: z.string().max(64), keep_stems: z.boolean().optional() }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ composition_id, keep_stems }) =>
+      guard(async () => {
+        const store = await current();
+        await store.reload();
+        return json({ ok: true, ...(await audioReview(store, composition_id, { ...(keep_stems ? { keepStems: true } : {}) })) });
       }),
   );
 

@@ -12,6 +12,7 @@ import type { CreditsSummary, ExportFormat } from "../../../shared/api.ts";
 import { AppMark, IconButton, MenuButton } from "./common.tsx";
 import { UpdateChip } from "./UpdateNotice.tsx";
 import { useDirectorUi } from "./DirectorPanel.tsx";
+import { usePro } from "./ProPanel.tsx";
 
 /** In the export menu: what the file will say about AI involvement, and the visible label choice. */
 function ExportCredits({ compositionId }: { compositionId: string }) {
@@ -136,11 +137,17 @@ export function TitleBar() {
         <IconButton icon={<PanelRight size={15} />} label="Toggle inspector" active={layout.showInspector} onClick={() => setLayout({ showInspector: !layout.showInspector })} />
         <IconButton icon={<MessageSquare size={15} />} label="Toggle agent chat" testId="toggle-agent" active={layout.showAgent} onClick={() => setLayout({ showAgent: !layout.showAgent })} />
         <DirectorButton />
+        <ProButton />
         {isVideo && <IconButton icon={<PanelBottom size={15} />} label="Timeline" active onClick={() => setLayout({ timeline: layout.timeline < 120 ? 260 : 96 })} />}
         <span className="tb-sep" />
         <IconButton icon={fullscreen === "app" ? <Minimize2 size={15} /> : <Maximize2 size={15} />} label={fullscreen === "app" ? "Exit full screen (Esc)" : "Full screen"} shortcut="F11" testId="app-fullscreen" active={fullscreen === "app"} onClick={() => void toggleFullscreen("app")} />
         <IconButton icon={<Settings size={15} />} label="Settings, themes and connections" shortcut={`${MOD}+,`} testId="open-settings" onClick={() => openSettings("appearance")} />
         <span className="tb-sep" />
+        {exporting && backend.kind === "desktop" && (
+          <button className="btn small ghost" data-testid="export-cancel" title="Stop the export" onClick={() => void backend.exportCancel()}>
+            Cancel export
+          </button>
+        )}
         <MenuButton
           align="right"
           className="primary export-btn"
@@ -208,6 +215,15 @@ export function TitleBar() {
   );
 }
 
+
+/** Opens the Pro production panel, shown once the project has a Pro job. */
+function ProButton() {
+  const state = usePro((s) => s.state);
+  const show = usePro((s) => s.show);
+  const job = state?.job;
+  if (!job) return null;
+  return <IconButton icon={<Film size={15} />} label={`Pro production: ${job.status}`} testId="open-pro" active={job.status === "running"} onClick={show} />;
+}
 
 /** Opens the AI Director view, shown only for projects made with Create with AI. */
 function DirectorButton() {

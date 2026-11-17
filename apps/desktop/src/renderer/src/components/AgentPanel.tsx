@@ -6,6 +6,73 @@ import { useSettings } from "../settings.ts";
 import { useAgent, type AgentChoice, type ChatTurn } from "../agent-store.ts";
 import { useComposition, useEditor } from "../store.ts";
 import { MenuButton } from "./common.tsx";
+import { usePro } from "./ProPanel.tsx";
+import { ASPECT_SIZES, PRO_ASPECTS, TICKS_PER_SECOND, aspectOf, type ProCategory } from "@layerstage/core";
+import { PRO_STRATEGIES } from "@layerstage/edits";
+
+/**
+ * Native edit or Pro production for the next message. Pro shows the target the
+ * agent will be held to: ratio, size, length, strategy and the destination.
+ */
+function ProBar({ agent, available }: { agent: AgentChoice; available: boolean }) {
+  const mode = useAgent((s) => s.mode);
+  const setMode = useAgent((s) => s.setMode);
+  const pro = useAgent((s) => s.pro);
+  const setPro = useAgent((s) => s.setPro);
+  const comp = useComposition();
+  const job = usePro((s) => s.state?.job);
+  // Default the target to the selected composition's format.
+  useEffect(() => {
+    if (!comp || comp.kind !== "video") return;
+    const aspect = aspectOf(comp.stage.width, comp.stage.height);
+    if (aspect) setPro({ aspect, duration_seconds: Math.max(1, Math.round(comp.duration / TICKS_PER_SECOND)) });
+  }, [comp?.composition_id]);
+  const size = ASPECT_SIZES[pro.aspect];
+  const into = comp && comp.kind === "video" && comp.nodes.length === 0 && comp.stage.width === size.width && comp.stage.height === size.height ? `“${comp.name}” (selected, empty)` : `a new ${pro.aspect} composition`;
+  const reason = agent === "demo" ? "Pro production needs Codex, Claude Code or another connected agent." : !available ? "This agent is not available on this computer (Settings → Connections)." : undefined;
+  return (
+    <div className="pro-bar" data-testid="pro-bar">
+      <div className="seg" role="radiogroup" aria-label="Mode">
+        <button role="radio" aria-checked={mode === "native"} className={`chip${mode === "native" ? " on" : ""}`} data-testid="mode-native" onClick={() => setMode("native")} title="Edit with LayerStage's own tools">
+          Edit
+        </button>
+        <button role="radio" aria-checked={mode === "pro"} className={`chip${mode === "pro" ? " on" : ""}`} data-testid="mode-pro" onClick={() => setMode("pro")} title="The agent produces an original video with its own techniques, then LayerStage imports it as an editable timeline">
+          Pro production
+        </button>
+        {job && (
+          <button className="link small" data-testid="pro-open-panel" onClick={() => usePro.getState().show()}>
+            Last Pro job: {job.status}
+          </button>
+        )}
+      </div>
+      {mode === "pro" && (
+        <div className="pro-target" data-testid="pro-target-bar">
+          <div className="seg" role="radiogroup" aria-label="Aspect ratio">
+            {PRO_ASPECTS.map((a) => (
+              <button key={a} role="radio" aria-checked={pro.aspect === a} className={`chip${pro.aspect === a ? " on" : ""}`} data-testid={`pro-aspect-${a}`} onClick={() => setPro({ aspect: a })}>
+                {a}
+              </button>
+            ))}
+          </div>
+          <label className="pro-len">
+            <input type="number" min={1} max={600} value={pro.duration_seconds} data-testid="pro-duration" onChange={(e) => setPro({ duration_seconds: Math.max(1, Math.min(600, Number(e.target.value) || 1)) })} /> s
+          </label>
+          <select value={pro.category} data-testid="pro-category" onChange={(e) => setPro({ category: e.target.value as ProCategory })}>
+            {Object.values(PRO_STRATEGIES).map((s) => (
+              <option key={s.category} value={s.category}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          <span className="muted small" data-testid="pro-destination">
+            {size.width}×{size.height} · 30 fps · {pro.duration_seconds} s → {into}
+          </span>
+          {reason && <span className="warning small" data-testid="pro-unavailable">{reason}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const SUGGESTIONS = [
   "Make a video about our summer sale: up to 50% off; free shipping; ends Sunday",
@@ -26,6 +93,7 @@ export function AgentPanel() {
   const load = useAgent((s) => s.load);
   const choose = useAgent((s) => s.choose);
   const send = useAgent((s) => s.send);
+  const mode = useAgent((s) => s.mode);
   const cancel = useAgent((s) => s.cancel);
   const newChat = useAgent((s) => s.newChat);
   const handle = useAgent((s) => s.handle);
@@ -147,7 +215,23 @@ export function AgentPanel() {
         ))}
       </div>
 
-      <Composer disabled={!current?.available} working={working} onSend={(text, mentions) => void send(text, mentions)} onStop={() => void cancel()} agentLabel={current?.name ?? ""} />
+      <ProBar agent={agent} available={Boolean(current?.available)} />
+      <Composer
+        disabled={!current?.available || (mode === "pro" && agent === "demo")}
+        working={working}
+        onSend={(text, mentions) => {
+          if (mode !== "pro") return void send(text, mentions);
+          const pro = useAgent.getState().pro;
+          void useAgent
+            .getState()
+            .sendPro(text, { ...pro, ...(useEditor.getState().compositionId ? { composition_id: useEditor.getState().compositionId! } : {}) })
+            .then((r) => {
+              if (r.ok) void usePro.getState().refresh();
+            });
+        }}
+        onStop={() => void cancel()}
+        agentLabel={current?.name ?? ""}
+      />
     </aside>
   );
 }
@@ -162,6 +246,11 @@ function Turn({ turn, name }: { turn: ChatTurn; name: string }) {
   return (
     <div className="turn" data-testid="turn">
       <div className="bubble user">
+        {turn.pro && (
+          <span className="pill" data-testid="turn-pro">
+            Pro production · {turn.pro.target}
+          </span>
+        )}{" "}
         {turn.prompt}
         {turn.mentions.length > 0 && (
           <div className="mention-row">

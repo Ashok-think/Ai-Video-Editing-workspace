@@ -24,7 +24,9 @@ const gen = (args: string[]) =>
 
 async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   const env = { ...process.env, LAYERSTAGE_USER_DATA: userData, LAYERSTAGE_PROJECTS_DIR: path.join(userData, "Documents"), LAYERSTAGE_NO_UPDATES: "1" } as Record<string, string>;
-  const app = await electron.launch({ args: [path.join(appDir, "out/main/index.js")], env });
+  // LAYERSTAGE_APP_EXECUTABLE tests an installed or unpacked build instead of out/.
+  const executable = process.env.LAYERSTAGE_APP_EXECUTABLE;
+  const app = executable ? await electron.launch({ executablePath: executable, args: [], env }) : await electron.launch({ args: [path.join(appDir, "out/main/index.js")], env });
   const page = await app.firstWindow();
   await expect(page.getByTestId("home")).toBeVisible({ timeout: 20_000 });
   return { app, page };

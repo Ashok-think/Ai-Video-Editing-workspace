@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { isApiAgent, isCliAgent, type AgentId, type ProgramMode, type TurnRequest } from "@layerstage/agents/types";
 import { AUDIO_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_EXTENSIONS, VIDEO_EXTENSIONS } from "@layerstage/engine";
-import { ASSET_SCHEME, IPC, type CreateWithAiRequest, type DirectorAction, type PickKind, type ExportRequest, type ExternalApp, type McpServerInput, type NewProjectRequest, type OpenedProject, type ProviderCheck, type ProviderInput } from "../shared/api.ts";
+import { ASSET_SCHEME, IPC, type CreateWithAiRequest, type DirectorAction, type PickKind, type ProStartRequest, type ProCreateRequest, type ExportRequest, type ExternalApp, type McpServerInput, type NewProjectRequest, type OpenedProject, type ProviderCheck, type ProviderInput } from "../shared/api.ts";
 import { AgentService } from "./agent-service.ts";
 import { connectExternal } from "./connect-external.ts";
 import { McpServerStore } from "./mcp-servers.ts";
@@ -14,6 +14,7 @@ import { buildMenu } from "./menu.ts";
 import { ProjectService } from "./project-service.ts";
 import { RecentProjects } from "./recent.ts";
 import { CreativeService } from "./creative-service.ts";
+import { ProService } from "./pro-service.ts";
 import { runSceneRenderCli, sceneRendererCommand } from "./scene-render.ts";
 import os from "node:os";
 import { UpdateService, type Updater } from "./update-service.ts";
@@ -53,11 +54,19 @@ const pointerFile = path.join(app.getPath("userData"), "current-project.json");
 
 const agents = new AgentService(
   () => (service.dir && service.projectName ? { dir: service.dir, name: service.projectName } : undefined),
-  (event) => mainWindow?.webContents.send(IPC.agentEvent, event),
+  (event) => {
+    mainWindow?.webContents.send(IPC.agentEvent, event);
+    void pro.onAgentEvent(event).catch((error: unknown) => console.error("Pro job update failed", error));
+  },
   providers,
   skills,
   pointerFile,
   mcpServers,
+);
+const pro = new ProService(
+  (agent, text) => agents.prompt({ agent, prompt: text }),
+  (dir) => mainWindow?.webContents.send(IPC.proChanged, dir),
+  () => mcpServers.runPrograms(),
 );
 /**
  * LayerStage's version. Installed builds know it. Started from out/main (development,
@@ -161,6 +170,35 @@ function registerIpc() {
     return service.sceneRerender(nodeId, values);
   });
   handle(IPC.creativeState, async () => (service.dir ? creative.state(service.dir) : null));
+  handle(IPC.proStart, async (request: ProStartRequest) => {
+    if (!service.dir) return { ok: false as const, error: "Open a project first" };
+    if (!request || !validAgent(request.agent)) return { ok: false as const, error: "Choose Codex, Claude Code or another connected agent for Pro production" };
+    return pro.start(service.dir, request);
+  });
+  handle(IPC.proCreate, async (request: ProCreateRequest) => {
+    if (!request || typeof request !== "object" || !["9:16", "16:9", "4:5", "1:1"].includes(request.aspect)) throw new Error("Invalid Create with AI request");
+    const seconds = Number(request.duration_seconds);
+    if (!Number.isFinite(seconds) || seconds < 1 || seconds > 600) throw new Error("The length must be 1 to 600 seconds");
+    const name = typeof request.name === "string" && request.name.trim() ? request.name.trim().slice(0, 80) : "AI production";
+    const footage = creative.pathsOf(Array.isArray(request.footage) ? request.footage.slice(0, 200) : []);
+    const music = request.music ? creative.pathsOf([request.music]) : [];
+    const reference = request.reference ? creative.pathsOf([request.reference]) : [];
+    const dir = await service.scaffold({ kind: "video", format: request.aspect, name, seconds }, exampleSource(), projectsDir());
+    await recent.touch(dir);
+    const open = await opened(service.open(dir));
+    const media = await service.importFiles([...footage, ...music]);
+    const refs = reference.length ? await service.importFiles(reference) : { imported: [] as string[], errors: [] as string[] };
+    const now = await service.reload();
+    return { ...open, project: now, composition_id: now.compositions[0]!.composition_id, assets: media.imported, reference_assets: refs.imported, errors: [...media.errors, ...refs.errors] };
+  });
+  handle(IPC.proState, async () => (service.dir ? pro.state(service.dir) : null));
+  handle(IPC.proCancel, async () => {
+    if (!service.dir) return;
+    const state = await pro.state(service.dir);
+    if (state?.job?.status === "running") await agents.cancel(state.job.agent as AgentId).catch(() => undefined);
+    await pro.cancel(service.dir);
+  });
+  handle(IPC.exportCancel, async () => service.exportCancel());
   handle(IPC.directorAction, async (action: DirectorAction, arg?: unknown) => {
     if (!service.dir) throw new Error("Open a project first");
     if (!["pause", "cancel", "resume", "approve", "rebuild", "reference"].includes(action)) throw new Error("Unknown action");

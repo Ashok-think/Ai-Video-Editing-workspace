@@ -114,7 +114,8 @@ export class ProjectService {
         await copyFile(await resolveInside(exampleSource, rel), await resolveInside(dir, rel));
       }
     }
-    const project = newProject({ kind: request.kind, format: request.format, name, fonts, project_id: slug });
+    const seconds = typeof request.seconds === "number" && Number.isFinite(request.seconds) ? Math.min(600, Math.max(1, request.seconds)) : undefined;
+    const project = newProject({ kind: request.kind, format: request.format, name, fonts, project_id: slug, ...(seconds ? { seconds } : {}) });
     await ProjectStore.create(dir, project);
     return dir;
   }
@@ -229,6 +230,11 @@ export class ProjectService {
     }
   }
 
+  private cancelExport: (() => void) | undefined;
+  /** Stops the running export, if any. */
+  exportCancel(): void {
+    this.cancelExport?.();
+  }
   exportComposition(request: ExportRequest): Promise<ExportOutcome> {
     const store = this.requireStore();
     const label = request.label && ["never", "ai", "always"].includes(request.label) ? request.label : "ai";
@@ -244,9 +250,15 @@ export class ProjectService {
         if (settled) return;
         settled = true;
         this.workers.delete(child);
+        if (this.cancelExport === cancel) this.cancelExport = undefined;
         resolve(outcome);
         child.kill();
       };
+      // Cancel stops the worker; FFmpeg is its child and ends with it.
+      const cancel = () => {
+        finish({ ok: false, error: "Export cancelled" });
+      };
+      this.cancelExport = cancel;
       child.on("message", (message: WorkerMessage) => {
         if (message.type === "progress") this.onExportProgress({ composition_id: request.composition_id, frame: message.frame, total: message.total });
         else if (message.type === "done") {
