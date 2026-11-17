@@ -11,6 +11,7 @@ import { useSettings } from "../settings.ts";
 import { useEditor } from "../store.ts";
 import { AppMark, MenuButton, Modal } from "./common.tsx";
 import { UpdateChip } from "./UpdateNotice.tsx";
+import { CreateWithAiSection } from "./CreateWithAi.tsx";
 
 const VIDEO_FORMATS: { format: NewProjectFormat; label: string; hint: string }[] = [
   { format: "9:16", label: "9:16", hint: "Reels, Shorts, TikTok" },
@@ -174,6 +175,8 @@ export function Home() {
           </p>
         )}
 
+        <CreateWithAiSection busy={Boolean(busy)} onError={setError} />
+
         <section className="home-templates">
           <div className="home-projects-head">
             <h2>Start from a template</h2>
@@ -296,6 +299,11 @@ function ProjectCard({ project, busy, onOpen, onRename, onDuplicate, onRemove, o
         </span>
         {!renaming && <span className="project-name">{project.name}</span>}
         <span className="project-meta">{project.missing ? "Folder not found" : `${meta}${project.opened_at ? ` · ${when(project.opened_at)}` : ""}`}</span>
+        {project.creative && (
+          <span className="project-creative small" data-testid="project-creative">
+            {"unreadable" in project.creative ? "AI Director data could not be read" : `AI Director · ${project.creative.stage} · ${project.creative.status}`}
+          </span>
+        )}
       </button>
       {renaming && (
         <input

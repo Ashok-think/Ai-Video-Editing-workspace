@@ -39,6 +39,15 @@ function fakeBackend() {
       return () => listeners.delete(l);
     },
     onExportProgress: () => () => undefined,
+    pickCreativeMedia: async () => [],
+    createWithAi: async () => {
+      throw new Error("n/a");
+    },
+    creativeState: async () => null,
+    directorAction: async () => undefined,
+    onDirectorProgress: () => () => undefined,
+    sceneInfo: async () => null,
+    sceneRerender: async () => ({ ok: false }),
     listRecent: async () => [],
     openRecent: async () => ({ project, dir: "mem" }),
     createProject: async () => ({ project, dir: "mem" }),

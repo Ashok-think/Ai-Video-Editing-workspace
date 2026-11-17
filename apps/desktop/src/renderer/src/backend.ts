@@ -32,6 +32,13 @@ import {
   type McpServersInfo,
   type SkillInfo,
   type UpdateState,
+  type CreateWithAiRequest,
+  type CreativeState,
+  type DirectorAction,
+  type DirectorProgress,
+  type PickKind,
+  type PickedMedia,
+  type SceneInfoView,
 } from "../../shared/api.ts";
 import { runDemoTurn } from "./demo-agent.ts";
 import { libraryFontUrl, librarySoundUrl } from "./font-library.ts";
@@ -92,7 +99,17 @@ export interface Backend {
   installUpdate(): Promise<void>;
   setAutoUpdate(auto: boolean): Promise<UpdateState>;
   onUpdateChange(listener: (state: UpdateState) => void): () => void;
+  pickCreativeMedia(kind: PickKind): Promise<PickedMedia[]>;
+  createWithAi(request: CreateWithAiRequest): Promise<{ project: Project; dir: string; ok: boolean; composition_id?: string; error?: string }>;
+  creativeState(): Promise<CreativeState | null>;
+  directorAction(action: DirectorAction, arg?: unknown): Promise<void>;
+  onDirectorProgress(listener: (progress: DirectorProgress) => void): () => void;
+  sceneInfo(nodeId: string): Promise<SceneInfoView | null>;
+  sceneRerender(nodeId: string, values: Record<string, string | number | boolean>): Promise<{ ok: boolean; project?: Project; cached?: boolean; ms?: number; error?: string }>;
 }
+
+/** Said wherever the browser build cannot do what the desktop app does. */
+export const CREATE_WITH_AI_DESKTOP_ONLY = "Create with AI analyses your files with FFmpeg and saves the project to disk, so it runs in the desktop app. This browser preview keeps projects in memory only.";
 
 export function desktopBackend(): Backend | undefined {
   const bridge = window.layerstage;
@@ -122,6 +139,13 @@ export function desktopBackend(): Backend | undefined {
     listRecent: () => bridge.listRecent(),
     openRecent: (dir) => bridge.openRecent(dir),
     createProject: (request) => bridge.createProject(request),
+    pickCreativeMedia: (kind) => bridge.pickCreativeMedia(kind),
+    createWithAi: (request) => bridge.createWithAi(request),
+    creativeState: () => bridge.creativeState(),
+    directorAction: (action, arg) => bridge.directorAction(action, arg),
+    onDirectorProgress: (listener) => bridge.onDirectorProgress(listener),
+    sceneInfo: (nodeId) => bridge.sceneInfo(nodeId),
+    sceneRerender: (nodeId, values) => bridge.sceneRerender(nodeId, values),
     removeRecent: (dir) => bridge.removeRecent(dir),
     renameProject: (dir, name) => bridge.renameProject(dir, name),
     duplicateProject: (dir) => bridge.duplicateProject(dir),
@@ -361,6 +385,27 @@ export function webBackend(): Backend {
     },
     async removeRecent(dir) {
       if (dir !== activeDir) memory.delete(dir);
+    },
+    async pickCreativeMedia() {
+      return [];
+    },
+    async createWithAi() {
+      throw new Error(CREATE_WITH_AI_DESKTOP_ONLY);
+    },
+    async creativeState() {
+      return null;
+    },
+    async directorAction() {
+      throw new Error(CREATE_WITH_AI_DESKTOP_ONLY);
+    },
+    onDirectorProgress() {
+      return () => undefined;
+    },
+    async sceneInfo() {
+      return null;
+    },
+    async sceneRerender() {
+      return { ok: false, error: "Rerendering a creative scene needs the desktop app." };
     },
     async renameProject(dir, name) {
       const entry = memory.get(dir) ?? (dir === WEB_EXAMPLE_DIR ? { project: await loadExample(), history: [], opened_at: "" } : undefined);

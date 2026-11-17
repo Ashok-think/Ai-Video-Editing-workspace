@@ -9,3 +9,5 @@ export * from "./patch.ts";
 export * from "./media.ts";
 export * from "./credits.ts";
 export { summarizeProject, type ProjectSummary, type NodeSummary } from "./summary.ts";
+export * from "./creative.ts";
+export * from "./production.ts";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Download, FolderOpen, House, Maximize2, Minimize2, PanelBottom, PanelLeft, PanelRight, MessageSquare, Redo2, Settings, ShieldCheck, Undo2, ChevronDown, Image as ImageIcon, Film } from "lucide-react";
+import { Download, FolderOpen, House, Maximize2, Minimize2, PanelBottom, PanelLeft, PanelRight, MessageSquare, Redo2, Settings, ShieldCheck, Undo2, ChevronDown, Image as ImageIcon, Film, Sparkles } from "lucide-react";
 import { evaluateComposition } from "@layerstage/core";
 import { CREDIT_LABEL, CREDIT_LABEL_AI, paintCreditLabel, paintDisplayList, type Ctx2D } from "@layerstage/render";
 import { goHome } from "../actions.ts";
@@ -11,6 +11,7 @@ import { useComposition, useEditor } from "../store.ts";
 import type { CreditsSummary, ExportFormat } from "../../../shared/api.ts";
 import { AppMark, IconButton, MenuButton } from "./common.tsx";
 import { UpdateChip } from "./UpdateNotice.tsx";
+import { useDirectorUi } from "./DirectorPanel.tsx";
 
 /** In the export menu: what the file will say about AI involvement, and the visible label choice. */
 function ExportCredits({ compositionId }: { compositionId: string }) {
@@ -134,6 +135,7 @@ export function TitleBar() {
         <IconButton icon={<PanelLeft size={15} />} label="Toggle media panel" active={layout.showLeft} onClick={() => setLayout({ showLeft: !layout.showLeft })} />
         <IconButton icon={<PanelRight size={15} />} label="Toggle inspector" active={layout.showInspector} onClick={() => setLayout({ showInspector: !layout.showInspector })} />
         <IconButton icon={<MessageSquare size={15} />} label="Toggle agent chat" testId="toggle-agent" active={layout.showAgent} onClick={() => setLayout({ showAgent: !layout.showAgent })} />
+        <DirectorButton />
         {isVideo && <IconButton icon={<PanelBottom size={15} />} label="Timeline" active onClick={() => setLayout({ timeline: layout.timeline < 120 ? 260 : 96 })} />}
         <span className="tb-sep" />
         <IconButton icon={fullscreen === "app" ? <Minimize2 size={15} /> : <Maximize2 size={15} />} label={fullscreen === "app" ? "Exit full screen (Esc)" : "Full screen"} shortcut="F11" testId="app-fullscreen" active={fullscreen === "app"} onClick={() => void toggleFullscreen("app")} />
@@ -204,4 +206,19 @@ export function TitleBar() {
       </div>
     </header>
   );
+}
+
+
+/** Opens the AI Director view, shown only for projects made with Create with AI. */
+function DirectorButton() {
+  const backend = useEditor((s) => s.backend);
+  const dir = useEditor((s) => s.dir);
+  const show = useDirectorUi((s) => s.show);
+  const [creative, setCreative] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void backend?.creativeState().then((c) => live && setCreative(Boolean(c)), () => live && setCreative(false));
+    return () => void (live = false);
+  }, [backend, dir]);
+  return creative ? <IconButton icon={<Sparkles size={15} />} label="AI Director: progress, analysed shots, storyboard and quality check" testId="open-director" onClick={() => show("progress")} /> : null;
 }

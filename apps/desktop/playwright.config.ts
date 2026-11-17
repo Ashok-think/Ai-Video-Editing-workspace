@@ -13,7 +13,8 @@ export default defineConfig({
     viewport: { width: 1480, height: 920 },
     trace: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1480, height: 920 } } }],
+  // PLAYWRIGHT_CHANNEL=msedge (or chrome) runs on an installed browser when Playwright's own Chromium is not downloaded.
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1480, height: 920 }, ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) } }],
   webServer: {
     command: "vite preview --config vite.web.config.ts",
     url: "http://localhost:4174",

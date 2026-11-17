@@ -3,7 +3,8 @@
  * The renderer never gets filesystem or Node access; it can only call these
  * methods, and the main process validates every argument.
  */
-import type { Patch, PatchResult, Project } from "@layerstage/core";
+import type { CreativeBrief, CreativeJob, CreativePlan, SceneParam, Patch, PatchResult, Project, QaReport, ReferenceFingerprint, ShotCandidate } from "@layerstage/core";
+import type { BriefInput } from "@layerstage/edits";
 import type { AgentEvent, AgentId, AgentInfo, ApiProviderInfo, ProgramMode, TurnRequest } from "@layerstage/agents/types";
 
 export interface OpenedProject {
@@ -45,6 +46,8 @@ export interface RecentProject {
   example?: boolean;
   /** The folder no longer exists or no longer holds a valid project. */
   missing?: boolean;
+  /** Made with Create with AI: the current stage and the latest job's status. */
+  creative?: { stage: string; status: string } | { unreadable: true };
 }
 
 export type NewProjectFormat = "9:16" | "4:5" | "1:1" | "16:9";
@@ -53,6 +56,74 @@ export interface NewProjectRequest {
   kind: "video" | "image";
   format: NewProjectFormat;
   name?: string;
+}
+
+/** A file the person picked for Create with AI. The renderer only ever holds the token. */
+export interface PickedMedia {
+  token: string;
+  name: string;
+  kind: "video" | "audio" | "image";
+  bytes: number;
+}
+
+export type PickKind = "footage" | "music" | "reference";
+
+export interface CreateWithAiRequest {
+  /** The brief as entered; unset fields get the format's defaults. */
+  brief: BriefInput;
+  footage?: { token: string; tags?: string[] }[];
+  music?: string;
+  reference?: string;
+}
+
+export type DirectorAction = "pause" | "cancel" | "resume" | "approve" | "rebuild" | "reference";
+
+export interface DirectorProgress {
+  dir: string;
+  job_id: string;
+  step: string;
+  detail: string;
+  status: string;
+}
+
+/** A source-backed creative scene, as the Inspector shows it. */
+export interface SceneInfoView {
+  scene_id: string;
+  name: string;
+  renderer: "html" | "external";
+  technique: string;
+  producer: string;
+  params: SceneParam[];
+  values: Record<string, string | number | boolean>;
+  rendered_by: "layerstage" | "agent" | "unknown";
+  rerenderable: boolean;
+  source_files: string[];
+}
+
+/** What the Production panel shows for a project made with Create with AI. */
+export interface CreativeState {
+  brief: CreativeBrief;
+  job?: CreativeJob;
+  plan?: CreativePlan;
+  reference?: ReferenceFingerprint;
+  qa?: QaReport;
+  analyses: {
+    asset_id: string;
+    kind: string;
+    frames_inspected: number;
+    sample_fps: number;
+    duration: number;
+    methods: string[];
+    shots: ShotCandidate[];
+    audio?: { bpm: number; beats: number; strong_beats: number; peak_dbfs: number; rms_dbfs: number; clipped_samples: number; envelope: number[] };
+  }[];
+  /** Thumbnail path (thumbs/...) → data URL. */
+  thumbs: Record<string, string>;
+  /** QA contact sheet as a data URL. */
+  sheet?: string;
+  running: boolean;
+  /** Creative files that could not be read. */
+  errors?: string[];
 }
 
 export interface ConnectionCheck {
@@ -210,6 +281,18 @@ export interface WorkspaceBridge {
   duplicateProject(dir: string): Promise<string>;
   /** Moves a project folder to the Recycle Bin or Trash, where it can be restored. */
   deleteProject(dir: string): Promise<void>;
+  /** Shows a file picker for Create with AI. Resolves to tokens for the chosen files. */
+  pickCreativeMedia(kind: PickKind): Promise<PickedMedia[]>;
+  /** Creates the project, saves the brief and runs the AI Director. Resolves when the job ends; progress arrives through onDirectorProgress. */
+  createWithAi(request: CreateWithAiRequest): Promise<OpenedProject & { ok: boolean; composition_id?: string; error?: string }>;
+  /** The open project's Create with AI data, or null when it was not made that way. */
+  creativeState(): Promise<CreativeState | null>;
+  directorAction(action: DirectorAction, arg?: unknown): Promise<void>;
+  onDirectorProgress(listener: (progress: DirectorProgress) => void): () => void;
+  /** The source-backed creative scene a clip shows, or null. */
+  sceneInfo(nodeId: string): Promise<SceneInfoView | null>;
+  /** Rerenders that scene with new parameter values and points the clip at it (one undoable revision). */
+  sceneRerender(nodeId: string, values: Record<string, string | number | boolean>): Promise<{ ok: boolean; project?: Project; cached?: boolean; ms?: number; error?: string }>;
   /** Stores a small PNG of the open project for the home screen. */
   saveThumbnail(dataUrl: string): Promise<void>;
   connectionInfo(): Promise<ConnectionInfo>;
@@ -369,4 +452,11 @@ export const IPC = {
   updateInstall: "layerstage:update-install",
   updateSetAuto: "layerstage:update-set-auto",
   updateChanged: "layerstage:update-changed",
+  pickCreativeMedia: "layerstage:pick-creative-media",
+  createWithAi: "layerstage:create-with-ai",
+  creativeState: "layerstage:creative-state",
+  directorAction: "layerstage:director-action",
+  directorProgress: "layerstage:director-progress",
+  sceneInfo: "layerstage:scene-info",
+  sceneRerender: "layerstage:scene-rerender",
 } as const;

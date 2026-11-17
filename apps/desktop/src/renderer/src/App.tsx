@@ -9,6 +9,7 @@ import { AgentPanel } from "./components/AgentPanel.tsx";
 import { Splitter } from "./components/common.tsx";
 import { FullscreenHint } from "./components/FullscreenHint.tsx";
 import { Home } from "./components/Home.tsx";
+import { DirectorPanel } from "./components/DirectorPanel.tsx";
 import { Inspector } from "./components/Inspector.tsx";
 import { LeftPanel, Rail } from "./components/LeftPanel.tsx";
 import { SettingsDialog } from "./components/Settings.tsx";
@@ -409,6 +410,7 @@ export function App() {
         <BottomPanel />
       </section>
       <SettingsDialog />
+      <DirectorPanel />
       <FullscreenHint />
     </div>
   );

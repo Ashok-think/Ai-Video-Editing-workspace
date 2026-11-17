@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -243,7 +243,8 @@ function NodeInspector({ project, comp, node }: { project: Project; comp: Compos
                 <TextEffectsSection project={project} node={node} />
               </>
             )}
-            {tab === "video" && node.type === "video" && <MediaSection project={project} comp={comp} node={node} update={update} part="video" />}
+            {tab === "video" && node.type === "video" && <SceneSection node={node} />}
+      {tab === "video" && node.type === "video" && <MediaSection project={project} comp={comp} node={node} update={update} part="video" />}
             {tab === "audio" && node.type === "video" && <MediaSection project={project} comp={comp} node={node} update={update} part="volume" />}
             {tab === "audio" && node.type === "audio" && <MediaSection project={project} comp={comp} node={node} update={update} />}
             {tab === "image" && node.type === "image" && (
@@ -385,6 +386,11 @@ function MediaSection({ project, comp, node, update, part = "all" }: { project: 
         <span className="muted small media-length">{sourceLength !== undefined ? `File ${secs(sourceLength).toFixed(2)}s` : "Length unknown"}</span>
       </div>
       {part === "all" && volume}
+      {node.type === "video" && (
+        <div className="row-actions">
+          <ReplaceFileButton project={project} comp={comp} node={node} />
+        </div>
+      )}
       {node.type === "video" && (
         <div className="field">
           <span className="field-label">Fit</span>
@@ -889,5 +895,117 @@ function CompositionInspector({ project, comp }: { project: Project; comp: Compo
         </Section>
       )}
     </>
+  );
+}
+
+/**
+ * A source-backed creative scene: a clip rendered from code (HTML/JS, WebGL, ...)
+ * that keeps its source. Its declared settings are edited here; LayerStage
+ * rerenders only this scene and the change is one undoable revision.
+ */
+export function SceneSection({ node }: { node: VideoNode }) {
+  const backend = useEditor((s) => s.backend);
+  const assetsVersion = useEditor((s) => s.project?.revision);
+  const [info, setInfo] = useState<Awaited<ReturnType<NonNullable<typeof backend>["sceneInfo"]>>>();
+  const [values, setValues] = useState<Record<string, string | number | boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    void backend?.sceneInfo(node.node_id).then((i) => {
+      if (!live) return;
+      setInfo(i);
+      setValues(i?.values ?? {});
+    });
+    return () => void (live = false);
+  }, [backend, node.node_id, node.asset_id, assetsVersion]);
+  if (!info || !backend) return null;
+  const changed = info.params.some((p) => values[p.key] !== info.values[p.key]);
+  const rerender = async () => {
+    setBusy(true);
+    setMessage(undefined);
+    const before = useEditor.getState().project!;
+    const old = before.compositions.flatMap((c) => c.nodes).find((n) => n.node_id === node.node_id);
+    const r = await backend.sceneRerender(node.node_id, values);
+    setBusy(false);
+    if (!r.ok || !r.project) return setMessage(r.error ?? "The scene could not be rendered");
+    // Undo puts the previous render back.
+    if (old && old.type === "video") useEditor.setState((s) => ({ undoStack: [...s.undoStack, { label: `Scene settings (${info.name})`, ops: [{ op: "update_node", node_id: node.node_id, set: { asset_id: old.asset_id, source_start: old.source_start, timing: old.timing! } }] }], redoStack: [] }));
+    useEditor.getState().adopt(r.project);
+    useEditor.getState().bumpAssets();
+    setMessage(`${r.cached ? "Used the saved render" : "Rerendered"} in ${((r.ms ?? 0) / 1000).toFixed(1)} s. Only this scene changed.`);
+  };
+  return (
+    <Section title="Creative scene" testId="scene-section">
+      <p className="panel-note" data-testid="scene-label">
+        Source-backed scene made by {info.producer} with {info.technique}. Its picture is rendered from code, so it is edited through these settings{info.rerenderable ? "" : " (rerendering needs the agent or the LayerStage desktop renderer)"}; titles and sound are separate layers.
+      </p>
+      {info.params.map((p) => (
+        <label key={p.key} className="field" data-testid={`scene-param-${p.key}`}>
+          <span className="field-label">{p.label}</span>
+          {p.type === "color" && <input type="color" value={String(values[p.key] ?? p.default)} onChange={(e) => setValues((v) => ({ ...v, [p.key]: e.target.value }))} />}
+          {p.type === "number" && <input type="number" min={p.min} max={p.max} step={p.step ?? "any"} value={Number(values[p.key] ?? p.default)} onChange={(e) => setValues((v) => ({ ...v, [p.key]: Number(e.target.value) }))} />}
+          {p.type === "text" && <input type="text" maxLength={p.max_length ?? 200} value={String(values[p.key] ?? p.default)} onChange={(e) => setValues((v) => ({ ...v, [p.key]: e.target.value }))} />}
+          {p.type === "boolean" && <input type="checkbox" checked={Boolean(values[p.key] ?? p.default)} onChange={(e) => setValues((v) => ({ ...v, [p.key]: e.target.checked }))} />}
+          {p.type === "select" && (
+            <select value={String(values[p.key] ?? p.default)} onChange={(e) => setValues((v) => ({ ...v, [p.key]: e.target.value }))}>
+              {p.options.map((o) => (
+                <option key={o}>{o}</option>
+              ))}
+            </select>
+          )}
+        </label>
+      ))}
+      <div className="row-actions">
+        <button className="btn small" data-testid="scene-rerender" disabled={!changed || busy || !info.rerenderable} onClick={() => void rerender()}>
+          {busy ? "Rendering…" : "Apply and rerender"}
+        </button>
+        {changed && !busy && (
+          <button className="btn small ghost" onClick={() => setValues(info.values)}>
+            Reset
+          </button>
+        )}
+      </div>
+      {message && (
+        <p className="panel-note" data-testid="scene-message">
+          {message}
+        </p>
+      )}
+      <details className="muted small">
+        <summary>Source files ({info.source_files.length})</summary>
+        <ul>
+          {info.source_files.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+        For changes the settings do not cover, ask the agent in the chat to modify this scene.
+      </details>
+    </Section>
+  );
+}
+
+/** Swaps the clip's file for one the person picks; the clip keeps its place and is shortened to fit the new file. */
+export function ReplaceFileButton({ project, comp, node }: { project: Project; comp: Composition; node: VideoNode }) {
+  const backend = useEditor((s) => s.backend);
+  const edit = useEditor((s) => s.edit);
+  if (!backend) return null;
+  return (
+    <button
+      className="btn small"
+      data-testid="media-replace-file"
+      onClick={async () => {
+        const r = await backend.importAssets();
+        if (r.project) useEditor.getState().adopt(r.project);
+        const p = r.project ?? project;
+        const id = r.imported.find((a) => p.assets[a]?.kind === "video");
+        if (!id) return r.errors.length && useEditor.getState().setNotice({ kind: "error", text: r.errors.join("; ") });
+        const asset = p.assets[id]!;
+        const tpf = comp.kind === "video" ? ticksPerFrame(comp.fps) : 1;
+        const timing = node.timing ? { ...node.timing, duration: asset.duration ? Math.min(node.timing.duration, Math.max(tpf, Math.floor(asset.duration / tpf) * tpf)) : node.timing.duration } : undefined;
+        await edit(`Replace footage (${node.name})`, [{ op: "update_node", node_id: node.node_id, set: { asset_id: id, source_start: 0, ...(timing ? { timing } : {}) } }]);
+      }}
+    >
+      Replace with a file…
+    </button>
   );
 }

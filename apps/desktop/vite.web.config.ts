@@ -7,7 +7,8 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   root: resolve(import.meta.dirname, "src/renderer"),
-  publicDir: resolve(import.meta.dirname, "../../examples/launch-kit"),
+  // LAYERSTAGE_WEB_PROJECT serves another project folder, for previewing an agent's work in a browser.
+  publicDir: process.env.LAYERSTAGE_WEB_PROJECT ? resolve(process.env.LAYERSTAGE_WEB_PROJECT) : resolve(import.meta.dirname, "../../examples/launch-kit"),
   base: "./",
   plugins: [react()],
   build: {

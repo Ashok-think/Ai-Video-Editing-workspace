@@ -156,7 +156,7 @@ function withItemTransform(ctx: Ctx2D, item: DisplayItem, draw: () => void) {
 export function paintItem(ctx: Ctx2D, item: DisplayItem, resources: PaintResources, options: PaintOptions = {}, gradeFilter = ""): void {
   withItemTransform(ctx, item, () => {
     // A layer's own adjustment adds to the frame's grade.
-    const own = (item.type === "image" || item.type === "video") && item.adjust ? adjustFilter(item.adjust) : "";
+    const own = (item.type === "image" || item.type === "video") && item.adjust ? adjustFilter(item.adjust) : item.type === "rect" && item.blur ? `blur(${round(item.blur)}px)` : "";
     if (own && ctx.filter !== undefined) ctx.filter = [gradeFilter, own].filter(Boolean).join(" ");
     switch (item.type) {
       case "rect":

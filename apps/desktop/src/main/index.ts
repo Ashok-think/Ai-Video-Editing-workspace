@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { isApiAgent, isCliAgent, type AgentId, type ProgramMode, type TurnRequest } from "@layerstage/agents/types";
 import { AUDIO_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_EXTENSIONS, VIDEO_EXTENSIONS } from "@layerstage/engine";
-import { ASSET_SCHEME, IPC, type ExportRequest, type ExternalApp, type McpServerInput, type NewProjectRequest, type OpenedProject, type ProviderCheck, type ProviderInput } from "../shared/api.ts";
+import { ASSET_SCHEME, IPC, type CreateWithAiRequest, type DirectorAction, type PickKind, type ExportRequest, type ExternalApp, type McpServerInput, type NewProjectRequest, type OpenedProject, type ProviderCheck, type ProviderInput } from "../shared/api.ts";
 import { AgentService } from "./agent-service.ts";
 import { connectExternal } from "./connect-external.ts";
 import { McpServerStore } from "./mcp-servers.ts";
@@ -13,10 +13,24 @@ import { SkillStore } from "./skills-store.ts";
 import { buildMenu } from "./menu.ts";
 import { ProjectService } from "./project-service.ts";
 import { RecentProjects } from "./recent.ts";
+import { CreativeService } from "./creative-service.ts";
+import { runSceneRenderCli, sceneRendererCommand } from "./scene-render.ts";
+import os from "node:os";
 import { UpdateService, type Updater } from "./update-service.ts";
 
+// `LayerStage --render-scene <request.json>` renders one creative scene and quits (see scene-render.ts).
+const renderSceneArg = process.argv.indexOf("--render-scene");
+const renderMode = renderSceneArg >= 0 && Boolean(process.argv[renderSceneArg + 1]);
+if (renderMode) {
+  // Its own throwaway profile, so it never touches the editor's data or locks.
+  app.setPath("userData", path.join(os.tmpdir(), `layerstage-render-${process.pid}`));
+  app.commandLine.appendSwitch("force-device-scale-factor", "1");
+  app.disableHardwareAcceleration();
+}
 // Lets tests and portable setups keep app data in a chosen folder.
-if (process.env.LAYERSTAGE_USER_DATA) app.setPath("userData", path.resolve(process.env.LAYERSTAGE_USER_DATA));
+else if (process.env.LAYERSTAGE_USER_DATA) app.setPath("userData", path.resolve(process.env.LAYERSTAGE_USER_DATA));
+// Agents and MCP servers started from here can render creative scenes with this app.
+if (!renderMode) process.env.LAYERSTAGE_SCENE_RENDERER = JSON.stringify(sceneRendererCommand());
 
 protocol.registerSchemesAsPrivileged([
   { scheme: ASSET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
@@ -28,6 +42,8 @@ const service = new ProjectService(
   (project) => mainWindow?.webContents.send(IPC.externalChange, project),
   (progress) => mainWindow?.webContents.send(IPC.exportProgress, progress),
 );
+
+const creative = new CreativeService((progress) => mainWindow?.webContents.send(IPC.directorProgress, progress));
 
 const providers = new ProviderStore(app.getPath("userData"));
 const skills = new SkillStore(app.getPath("userData"));
@@ -122,6 +138,34 @@ function registerIpc() {
   // New projects go to Documents/LayerStage (LAYERSTAGE_PROJECTS_DIR overrides it, for tests and portable setups).
   const projectsDir = () => (process.env.LAYERSTAGE_PROJECTS_DIR ? path.resolve(process.env.LAYERSTAGE_PROJECTS_DIR) : path.join(app.getPath("documents"), "LayerStage"));
   handle(IPC.createProject, (request: NewProjectRequest) => opened(service.create(request, exampleSource(), projectsDir())));
+  handle(IPC.pickCreativeMedia, async (kind: PickKind) => {
+    if (!["footage", "music", "reference"].includes(kind)) throw new Error("Invalid media kind");
+    const exts = creative.extensions(kind).map((e) => e.slice(1));
+    const title = kind === "music" ? "Choose music or a voice-over" : kind === "reference" ? "Choose a reference video (MP4 or MOV)" : "Choose footage and pictures";
+    const result = await dialog.showOpenDialog(mainWindow!, { title, properties: kind === "footage" ? ["openFile", "multiSelections"] : ["openFile"], filters: [{ name: title, extensions: exts }] });
+    return result.canceled ? [] : creative.remember(result.filePaths, kind);
+  });
+  handle(IPC.createWithAi, async (request: CreateWithAiRequest) => {
+    const outcome = await creative.create(
+      request,
+      (name, aspect) => service.scaffold({ kind: "video", format: aspect, name }, exampleSource(), projectsDir()),
+      (dir) => recent.touch(dir),
+    );
+    // The project opens whatever happened, so the person sees the saved work and the Production panel.
+    const open = await opened(service.open(outcome.dir));
+    return { ...open, ok: outcome.ok, ...(outcome.composition_id ? { composition_id: outcome.composition_id } : {}), ...(outcome.error ? { error: outcome.error } : {}) };
+  });
+  handle(IPC.sceneInfo, async (nodeId: string) => (typeof nodeId === "string" ? service.sceneInfo(nodeId) : null));
+  handle(IPC.sceneRerender, async (nodeId: string, values: Record<string, string | number | boolean>) => {
+    if (typeof nodeId !== "string" || !values || typeof values !== "object") throw new Error("Invalid scene change");
+    return service.sceneRerender(nodeId, values);
+  });
+  handle(IPC.creativeState, async () => (service.dir ? creative.state(service.dir) : null));
+  handle(IPC.directorAction, async (action: DirectorAction, arg?: unknown) => {
+    if (!service.dir) throw new Error("Open a project first");
+    if (!["pause", "cancel", "resume", "approve", "rebuild", "reference"].includes(action)) throw new Error("Unknown action");
+    await creative.action(service.dir, action, arg);
+  });
   handle(IPC.removeRecent, async (dir: string) => {
     if (typeof dir === "string") await recent.remove(dir);
   });
@@ -311,7 +355,8 @@ function createWindow() {
   else void mainWindow.loadFile(path.join(import.meta.dirname, "../renderer/index.html"));
 }
 
-app.whenReady().then(() => {
+if (renderMode) void app.whenReady().then(() => runSceneRenderCli(process.argv[renderSceneArg + 1]!));
+else app.whenReady().then(() => {
   recent = new RecentProjects(app.getPath("userData"), exampleTarget());
   protocol.handle(ASSET_SCHEME, (request) => service.serveAsset(request));
   registerIpc();
@@ -324,6 +369,7 @@ app.whenReady().then(() => {
 });
 
 app.on("window-all-closed", () => {
+  if (renderMode) return;
   service.close();
   if (process.platform !== "darwin") app.quit();
 });

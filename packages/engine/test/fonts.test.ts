@@ -7,7 +7,8 @@ import { LocalRenderer, ProjectStore, extractFramePng, fontsDir, importLibraryFo
 const example = path.resolve(import.meta.dirname, "../../../examples/launch-kit");
 const dirs: string[] = [];
 afterEach(async () => {
-  for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
+  // A just-killed FFmpeg decoder can hold the video file for a moment on Windows.
+  for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 async function project() {
   const dir = await mkdtemp(path.join(os.tmpdir(), "ls-fonts-"));

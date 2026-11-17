@@ -39,6 +39,23 @@ Times are integer ticks: 705,600,000 per second. At 30 fps one frame is 23,520,0
 - Keep music under speech quiet (volume 0.3 to 0.5) and give music a fade out.
 - Video footage is flattened: you cannot edit people or text inside it.
 
+## Pro Mode (produce with any technique, hand over an editable package)
+
+- `production_workspace` makes a folder inside the project with a README and the manifest format. Produce the video there with the technique that fits: HTML/CSS/JS, Canvas, WebGL or SVG scenes, FFmpeg, Python, locally bundled libraries whose licence allows it.
+- HTML creative scenes define `window.layerstage.seek(t)`, read parameters from `location.hash`, load nothing from the network and are deterministic. LayerStage renders them in a sandbox, so the person can change their parameters later and only that scene rerenders.
+- `production_render_scene` renders a scene and shows you frames. Look at them and improve the scene before importing.
+- `production_import` validates `manifest.json` and builds the editable timeline: footage clips, source-backed creative scenes, native text layers and separate audio tracks.
+- Titles, captions and the call to action go in `texts`, never baked into a scene. Music, narration and every sound effect are separate `audio` entries. Give each creative scene at least three useful parameters.
+
+## AI Director (footage-led videos)
+
+- `director_create` takes the person's footage, music and an optional reference reel (full file paths), measures every clip (shots, sharpness, exposure, motion, cuts) and the music (beats), plans a hook → context → development → payoff → CTA story with scored shots, builds it as editable layers and runs a rendered quality check with up to 3 targeted fixes.
+- The built-in planner only reuses the person's own words. Write the on-screen copy yourself and pass it as `copy` (`hook`, `lines`, `payoff`, `cta`). Keep lines under 8 words.
+- `director_status` shows the real job steps, the hook proposals with their scores, the storyboard with the reason for each shot, and the QA findings.
+- `director_replan` re-plans from the saved analysis with new copy, another `hook_id` or score weights. If the person edited the video by hand, a new version is added and their edits stay.
+- `director_review` checks any video composition (black frames, frozen clips, text fit, safe zones, repeats); `fix: true` applies targeted fixes.
+- A reference reel teaches pacing and look only. Never place the reference itself in the video.
+
 ## Do not
 
 - Do not add code, HTML, scripts or URLs to a project. The format has no place for them and validation will reject them.

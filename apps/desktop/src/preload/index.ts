@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { Patch, Project } from "@layerstage/core";
 import type { AgentId, ProgramMode, TurnRequest } from "@layerstage/agents/types";
-import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type ExternalApp, type McpServerInput, type MenuCommand, type NewProjectRequest, type ProviderCheck, type ProviderInput, type UpdateState, type WorkspaceBridge } from "../shared/api.ts";
+import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type ExternalApp, type McpServerInput, type MenuCommand, type NewProjectRequest, type ProviderCheck, type ProviderInput, type UpdateState, type WorkspaceBridge, type PickKind, type CreateWithAiRequest, type DirectorAction, type DirectorProgress } from "../shared/api.ts";
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const wrapped = (_event: IpcRendererEvent, value: T) => listener(value);
@@ -60,6 +60,13 @@ const bridge: WorkspaceBridge = {
   installUpdate: () => ipcRenderer.invoke(IPC.updateInstall),
   setAutoUpdate: (auto: boolean) => ipcRenderer.invoke(IPC.updateSetAuto, auto),
   onUpdateChange: (listener: (state: UpdateState) => void) => subscribe(IPC.updateChanged, listener),
+  pickCreativeMedia: (kind: PickKind) => ipcRenderer.invoke(IPC.pickCreativeMedia, kind),
+  createWithAi: (request: CreateWithAiRequest) => ipcRenderer.invoke(IPC.createWithAi, request),
+  creativeState: () => ipcRenderer.invoke(IPC.creativeState),
+  directorAction: (action: DirectorAction, arg?: unknown) => ipcRenderer.invoke(IPC.directorAction, action, arg),
+  onDirectorProgress: (listener: (progress: DirectorProgress) => void) => subscribe(IPC.directorProgress, listener),
+  sceneInfo: (nodeId: string) => ipcRenderer.invoke(IPC.sceneInfo, nodeId),
+  sceneRerender: (nodeId: string, values: Record<string, string | number | boolean>) => ipcRenderer.invoke(IPC.sceneRerender, nodeId, values),
 };
 
 contextBridge.exposeInMainWorld("layerstage", bridge);

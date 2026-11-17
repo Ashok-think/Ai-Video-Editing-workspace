@@ -6,8 +6,8 @@
  */
 import { readFile } from "node:fs/promises";
 import { Canvas, GlobalFonts, ImageData, loadImage, type Image } from "@napi-rs/canvas";
-import { evaluateComposition, findComposition, ticksPerFrame, type Project, type Rational } from "@layerstage/core";
-import { fontAlias, paintDisplayList, type Ctx2D } from "@layerstage/render";
+import { evaluateComposition, findComposition, resolveFont, ticksPerFrame, type FontRef, type Project, type Rational } from "@layerstage/core";
+import { fontAlias, layoutText, paintDisplayList, type Ctx2D } from "@layerstage/render";
 import { resolveFfmpeg } from "./ffmpeg.ts";
 import { VideoDecoder, decodeSize } from "./media.ts";
 import { resolveInside } from "./paths.ts";
@@ -148,6 +148,55 @@ export class LocalRenderer {
     );
     if (missing.length) throw new MissingMediaError(`Missing media while rendering ${compositionId}: ${missing.join(", ")}. Call prepare() first.`);
     return canvas;
+  }
+
+  /** Width of a line of text in a project font, in pixels, or undefined if the font is not loaded. Call after prepare(). */
+  measureLine(project: Project, font: FontRef, text: string, size: number, letterSpacing = 0): number | undefined {
+    let assetId: string;
+    try {
+      assetId = resolveFont(project, font).asset_id;
+    } catch {
+      return undefined;
+    }
+    const alias = this.fonts.get(assetId);
+    if (!alias) return undefined;
+    const ctx = this.canvasFor(64, 64).getContext("2d");
+    ctx.font = `${size}px "${alias}"`;
+    ctx.letterSpacing = `${letterSpacing}px`;
+    return ctx.measureText(text).width;
+  }
+
+  /**
+   * What is on screen at a time, in words, with layout problems found by
+   * measuring text with the real fonts: text that does not fit its box, and
+   * layers partly outside the frame. Lets agents without image input check
+   * their work. Call after prepare().
+   */
+  layoutReport(project: Project, compositionId: string, tick: number): { visible: { node_id: string; type: string; text?: string; box: [number, number, number, number]; opacity: number }[]; issues: string[] } {
+    const list = evaluateComposition(project, compositionId, tick);
+    const ctx = this.canvasFor(64, 64).getContext("2d") as unknown as Ctx2D;
+    const issues: string[] = [];
+    const visible: { node_id: string; type: string; text?: string; box: [number, number, number, number]; opacity: number }[] = [];
+    const resources = { image: () => undefined, fontFamily: (id: string) => this.fonts.get(id) ?? fontAlias(id) };
+    for (const item of list.items) {
+      if (item.opacity < 0.02) continue;
+      const box: [number, number, number, number] = [Math.round(item.x), Math.round(item.y), Math.round(item.width), Math.round(item.height)];
+      // Full-frame layers (backgrounds, fades) are not listed one by one.
+      const fullFrame = item.width >= list.width * 0.98 && item.height >= list.height * 0.98;
+      if (!fullFrame || item.type !== "rect") visible.push({ node_id: item.node_id, type: item.type, ...(item.type === "text" ? { text: item.content.slice(0, 80) } : {}), box, opacity: Math.round(item.opacity * 100) / 100 });
+      if (item.type === "text") {
+        const layout = layoutText(ctx, item, resources);
+        if (layout.overflow) {
+          const widest = Math.max(...layout.lines.map((l) => l.width));
+          issues.push(`Text "${item.content.slice(0, 40)}" (${item.node_id}) does not fit its ${Math.round(item.width)}x${Math.round(item.height)} box: ${layout.lines.length} line(s), widest ${Math.round(widest)}px. Make the box bigger or the size smaller.`);
+        }
+      }
+      const marginX = list.width * 0.02;
+      const marginY = list.height * 0.02;
+      const settled = Math.abs((item.rotation ?? 0) % 360) < 1;
+      if (!fullFrame && settled && item.opacity > 0.5 && (item.x < -marginX || item.y < -marginY || item.x + item.width > list.width + marginX || item.y + item.height > list.height + marginY)) issues.push(`${item.type} ${item.node_id} is partly outside the frame (box ${box.join(", ")} in a ${list.width}x${list.height} frame).`);
+    }
+    return { visible, issues };
   }
 
   /** Registered family name of the project's body font (for labels drawn over a frame), if it has one. Call after prepare(). */

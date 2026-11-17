@@ -5,8 +5,8 @@ import { Readable } from "node:stream";
 import { utilityProcess, type UtilityProcess } from "electron";
 import { creditsFor, parseProject, type Asset, type PatchResult, type Project } from "@layerstage/core";
 import { FORMAT_IDS, newProject, slugify } from "@layerstage/edits";
-import { LOCK_FILE, PROJECT_FILE, ProjectStore, fontsDir, importLibraryFont, importLibrarySound, sfxDir, importMediaFile, resolveInside, serializeProject } from "@layerstage/engine";
-import type { CreditsSummary, ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, NewProjectRequest, OpenedProject } from "../shared/api.ts";
+import { LOCK_FILE, PROJECT_FILE, ProjectStore, fontsDir, importLibraryFont, importLibrarySound, sfxDir, importMediaFile, rerenderScene, resolveInside, sceneInfo, serializeProject } from "@layerstage/engine";
+import type { SceneInfoView, CreditsSummary, ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, NewProjectRequest, OpenedProject } from "../shared/api.ts";
 import type { ExportJob, WorkerMessage } from "./export-worker.ts";
 import { parseRange } from "./range.ts";
 import exportWorkerPath from "./export-worker.ts?modulePath";
@@ -90,6 +90,11 @@ export class ProjectService {
    * and the example's open-licence fonts, then opens it.
    */
   async create(request: NewProjectRequest, exampleSource: string, parentDir: string): Promise<OpenedProject> {
+    return this.open(await this.scaffold(request, exampleSource, parentDir));
+  }
+
+  /** Writes a new project folder (one empty composition, the example's fonts) without opening it. */
+  async scaffold(request: NewProjectRequest, exampleSource: string, parentDir: string): Promise<string> {
     if (!request || (request.kind !== "video" && request.kind !== "image") || !(request.format in FORMAT_IDS)) throw new Error("Invalid new project request");
     const name = (typeof request.name === "string" && request.name.trim()) || (request.kind === "video" ? "Untitled video" : "Untitled poster");
     const slug = slugify(name);
@@ -111,7 +116,21 @@ export class ProjectService {
     }
     const project = newProject({ kind: request.kind, format: request.format, name, fonts, project_id: slug });
     await ProjectStore.create(dir, project);
-    return this.open(dir);
+    return dir;
+  }
+
+  /** The source-backed creative scene a clip shows, or null. */
+  async sceneInfo(nodeId: string): Promise<SceneInfoView | null> {
+    if (!this.store) return null;
+    return (await sceneInfo(this.store, nodeId)) ?? null;
+  }
+
+  /** Rerenders one creative scene in the sandboxed renderer and swaps its clip (one revision by desktop-editor). */
+  async sceneRerender(nodeId: string, values: Record<string, string | number | boolean>): Promise<{ ok: boolean; project?: Project; cached?: boolean; ms?: number; error?: string }> {
+    const store = this.requireStore();
+    const r = await rerenderScene(store, nodeId, values, { actor: "desktop-editor" });
+    if (r.ok && r.revision !== undefined) this.lastRevision = r.revision;
+    return r.ok ? { ok: true, project: store.project, cached: r.cached, ms: r.ms } : { ok: false, ...(r.error ? { error: r.error } : {}), ms: r.ms };
   }
 
   /** What exports of a composition will say about AI involvement. */

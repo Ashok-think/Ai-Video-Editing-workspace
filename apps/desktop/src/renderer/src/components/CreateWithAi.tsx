@@ -1,0 +1,312 @@
+/**
+ * Home → Create with AI: nine creation formats and the creative brief.
+ * Start creates the project folder, saves the brief and runs the AI Director
+ * (built in, offline), then opens the saved project with its Production panel.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { Clapperboard, Film, Mic, MonitorPlay, Package, Repeat, Sparkles, Type, User, Tv, FilePlus2, Music, X } from "lucide-react";
+import { FORMAT_SPECS, completeBrief, type BriefInput, type FormatSpec } from "@layerstage/edits";
+import type { CreativeFormat } from "@layerstage/core";
+import type { DirectorProgress, PickedMedia } from "../../../shared/api.ts";
+import { CREATE_WITH_AI_DESKTOP_ONLY } from "../backend.ts";
+import { useSettings } from "../settings.ts";
+import { useEditor } from "../store.ts";
+import { Modal } from "./common.tsx";
+import { useDirectorUi } from "./DirectorPanel.tsx";
+
+const ICONS: Record<CreativeFormat, React.ReactNode> = {
+  reel_short: <MonitorPlay size={18} />,
+  cinematic_montage: <Film size={18} />,
+  kinetic_typography: <Type size={18} />,
+  talking_head: <User size={18} />,
+  faceless_explainer: <Mic size={18} />,
+  youtube_long: <Tv size={18} />,
+  product_ad: <Package size={18} />,
+  edit_from_reference: <Repeat size={18} />,
+  blank_manual: <FilePlus2 size={18} />,
+};
+
+export function CreateWithAiSection({ busy, onError }: { busy: boolean; onError(message: string): void }) {
+  const backend = useEditor((s) => s.backend);
+  const openProject = useEditor((s) => s.openProject);
+  const [format, setFormat] = useState<FormatSpec>();
+  if (!backend) return null;
+  return (
+    <section className="home-ai" data-testid="create-with-ai">
+      <div className="home-projects-head">
+        <h2>
+          <Sparkles size={15} /> Create with AI
+        </h2>
+        <span className="muted small">Give a topic and your footage. LayerStage analyses it, plans the story and builds an editable timeline.</span>
+      </div>
+      {backend.kind === "web" && (
+        <p className="pill warn" data-testid="ai-preview-label">
+          Browser preview: projects are kept in memory only and are not saved to disk.
+        </p>
+      )}
+      <div className="ai-format-row">
+        {FORMAT_SPECS.map((f) => (
+          <button
+            key={f.id}
+            className={`ai-format-card f-${f.id}`}
+            data-testid={`ai-format-${f.id}`}
+            disabled={busy}
+            onClick={() => {
+              if (f.id !== "blank_manual") return setFormat(f);
+              void backend.createProject({ kind: "video", format: "9:16" }).then(openProject, (e: Error) => onError(e.message));
+            }}
+          >
+            <span className="ai-format-icon">{ICONS[f.id]}</span>
+            <strong>{f.name}</strong>
+            <span className="muted small">{f.description}</span>
+          </button>
+        ))}
+      </div>
+      {format && <BriefForm spec={format} onClose={() => setFormat(undefined)} />}
+    </section>
+  );
+}
+
+const RATIOS = ["9:16", "4:5", "1:1", "16:9"] as const;
+
+function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
+  const backend = useEditor((s) => s.backend)!;
+  const openProject = useEditor((s) => s.openProject);
+  const openSettings = useSettings((s) => s.openSettings);
+  const showDirector = useDirectorUi((s) => s.show);
+  const [input, setInput] = useState<BriefInput>({ format: spec.id, aspect: spec.aspect, duration_seconds: spec.duration.default, outputs: 1, budget: "local", research: false, agent: "director" });
+  const [advanced, setAdvanced] = useState(false);
+  const [footage, setFootage] = useState<(PickedMedia & { tags: string })[]>([]);
+  const [music, setMusic] = useState<PickedMedia>();
+  const [reference, setReference] = useState<PickedMedia>();
+  const [running, setRunning] = useState(false);
+  const [log, setLog] = useState<DirectorProgress[]>([]);
+  const [error, setError] = useState<string>();
+  const set = <K extends keyof BriefInput>(k: K, v: BriefInput[K]) => setInput((x) => ({ ...x, [k]: v }));
+  const problems = useMemo(() => completeBrief(input, [], new Date().toISOString()).problems, [input]);
+  const problem = (field: string) => problems.find((p) => p.field === field)?.message;
+  const needsReference = spec.id === "edit_from_reference" && !reference;
+  const canStart = !problems.length && !needsReference && !running && backend.kind === "desktop";
+
+  useEffect(() => backend.onDirectorProgress((p) => setLog((l) => [...l.slice(-60), p])), [backend]);
+
+  const pick = async (kind: "footage" | "music" | "reference") => {
+    setError(undefined);
+    try {
+      const picked = await backend.pickCreativeMedia(kind);
+      if (kind === "footage") setFootage((f) => [...f, ...picked.map((p) => ({ ...p, tags: "" }))].slice(0, 200));
+      else if (kind === "music") setMusic(picked[0]);
+      else setReference(picked[0]);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const start = async () => {
+    setRunning(true);
+    setError(undefined);
+    setLog([]);
+    try {
+      const r = await backend.createWithAi({
+        brief: input,
+        footage: footage.map((f) => ({ token: f.token, tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean) })),
+        ...(music ? { music: music.token } : {}),
+        ...(reference ? { reference: reference.token } : {}),
+      });
+      openProject(r);
+      // Show the video the director built, not the empty starter composition.
+      if (r.composition_id) useEditor.getState().selectComposition(r.composition_id);
+      showDirector(r.ok ? "plan" : "progress");
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const lastByStep = new Map(log.map((l) => [l.step, l.detail]));
+  const range = spec.duration;
+  return (
+    <Modal title={spec.name} onClose={() => !running && onClose()} testId="ai-brief" wide>
+      {backend.kind === "web" && <p className="pill warn">{CREATE_WITH_AI_DESKTOP_ONLY}</p>}
+      <p className="muted small">{spec.description} Works best with: {spec.needs}</p>
+      <label className="field">
+        <span className="field-label">Topic</span>
+        <input data-testid="ai-topic" maxLength={400} value={input.topic ?? ""} placeholder="What is the video about?" onChange={(e) => set("topic", e.target.value)} />
+        {(input.topic?.length ?? 0) > 200 && <span className="warning small">At most 200 characters (now {input.topic!.length})</span>}
+      </label>
+      <label className="field">
+        <span className="field-label">Describe your video, or paste a script</span>
+        <textarea data-testid="ai-prompt" rows={4} value={input.prompt ?? ""} placeholder="One sentence per line. The question, claim or number you open with, what you show, how it ends." onChange={(e) => set("prompt", e.target.value)} />
+        {(input.prompt?.length ?? 0) > 20000 && <span className="warning small">At most 20,000 characters (now {input.prompt!.length})</span>}
+      </label>
+      <div className="ai-media">
+        <div className="ai-media-head">
+          <span className="field-label">Footage and pictures</span>
+          <button className="btn small" data-testid="ai-add-footage" disabled={running || backend.kind !== "desktop"} onClick={() => void pick("footage")}>
+            <Clapperboard size={13} /> Add files
+          </button>
+          <button className="btn small" data-testid="ai-add-music" disabled={running || backend.kind !== "desktop"} onClick={() => void pick("music")}>
+            <Music size={13} /> {music ? "Change music" : "Music or voice-over"}
+          </button>
+          <button className="btn small" data-testid="ai-add-reference" disabled={running || backend.kind !== "desktop"} onClick={() => void pick("reference")}>
+            <Repeat size={13} /> {reference ? "Change reference" : "Reference video"}
+          </button>
+        </div>
+        {footage.length === 0 && <p className="muted small">No footage yet. Without footage the video is typography on colour.</p>}
+        <ul className="ai-files" data-testid="ai-files">
+          {footage.map((f, i) => (
+            <li key={f.token}>
+              <span className="pill">{f.kind}</span>
+              <span className="ai-file-name">{f.name}</span>
+              <input className="ai-tags" placeholder="What it shows (tags, comma separated)" value={f.tags} onChange={(e) => setFootage((all) => all.map((x, j) => (j === i ? { ...x, tags: e.target.value } : x)))} />
+              <button className="icon-button" aria-label={`Remove ${f.name}`} onClick={() => setFootage((all) => all.filter((_, j) => j !== i))}>
+                <X size={13} />
+              </button>
+            </li>
+          ))}
+          {music && (
+            <li>
+              <span className="pill">music</span>
+              <span className="ai-file-name">{music.name}</span>
+              <button className="icon-button" aria-label="Remove music" onClick={() => setMusic(undefined)}>
+                <X size={13} />
+              </button>
+            </li>
+          )}
+          {reference && (
+            <li>
+              <span className="pill">reference</span>
+              <span className="ai-file-name">{reference.name}</span>
+              <span className="muted small">Only its pacing and look are learned. None of its pictures or sound are used.</span>
+              <button className="icon-button" aria-label="Remove reference" onClick={() => setReference(undefined)}>
+                <X size={13} />
+              </button>
+            </li>
+          )}
+        </ul>
+        {needsReference && <p className="warning small">Edit from Reference needs one reference video file (MP4 or MOV).</p>}
+      </div>
+      <div className="ai-row">
+        <div className="field">
+          <span className="field-label">Aspect ratio</span>
+          <div className="seg" role="radiogroup">
+            {RATIOS.map((r) => (
+              <button key={r} role="radio" aria-checked={input.aspect === r} className={`chip${input.aspect === r ? " on" : ""}`} data-testid={`ai-aspect-${r}`} onClick={() => set("aspect", r)}>
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+        <label className="field">
+          <span className="field-label">Length (seconds)</span>
+          <input data-testid="ai-duration" type="number" min={range.min} max={range.max} value={input.duration_seconds ?? ""} onChange={(e) => set("duration_seconds", e.target.value === "" ? (undefined as never) : Number(e.target.value))} />
+          {problem("duration_seconds") && <span className="warning small">{problem("duration_seconds")}</span>}
+        </label>
+        <label className="field">
+          <span className="field-label">Mood</span>
+          <input value={input.mood ?? spec.mood} maxLength={60} onChange={(e) => set("mood", e.target.value)} />
+        </label>
+      </div>
+      <button className="btn ghost small" data-testid="ai-advanced" aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)}>
+        {advanced ? "Hide" : "Show"} more settings
+      </button>
+      {/* Kept mounted so values survive collapsing. */}
+      <div className="ai-advanced" hidden={!advanced} data-testid="ai-advanced-section">
+        <div className="ai-row">
+          <label className="field">
+            <span className="field-label">Audience</span>
+            <input maxLength={200} value={input.audience ?? ""} onChange={(e) => set("audience", e.target.value)} placeholder="Who is it for?" />
+          </label>
+          <label className="field">
+            <span className="field-label">Goal and call to action</span>
+            <input maxLength={300} value={input.goal ?? ""} onChange={(e) => set("goal", e.target.value)} placeholder="Try it free. Link in bio." />
+          </label>
+        </div>
+        <div className="ai-row">
+          <label className="field">
+            <span className="field-label">On camera</span>
+            <select value={input.camera_mode ?? spec.camera_mode} onChange={(e) => set("camera_mode", e.target.value as never)}>
+              <option value="on-camera">On camera</option>
+              <option value="faceless">Faceless</option>
+              <option value="mixed">Mixed</option>
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">Pacing</span>
+            <select value={input.pacing ?? spec.pacing} onChange={(e) => set("pacing", e.target.value as never)}>
+              <option value="slow">Slow</option>
+              <option value="medium">Medium</option>
+              <option value="fast">Fast</option>
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">Script</span>
+            <select value={input.script_priority ?? "guide"} onChange={(e) => set("script_priority", e.target.value as never)}>
+              <option value="verbatim">Use my script verbatim</option>
+              <option value="guide">Use my script as a guide</option>
+              <option value="write">Write the script for me</option>
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">Language</span>
+            <input maxLength={40} value={input.language ?? "English"} onChange={(e) => set("language", e.target.value)} />
+          </label>
+        </div>
+        <div className="ai-row">
+          <label className="field">
+            <span className="field-label">Director</span>
+            <select data-testid="ai-agent" value={input.agent ?? "director"} onChange={(e) => set("agent", e.target.value)}>
+              <option value="director">Built-in director (offline, no AI model)</option>
+            </select>
+            <span className="muted small">
+              To let Claude, Codex or another agent write the copy, finish here and ask it in the chat to re-plan (it uses the director_* tools). <button className="link" onClick={() => openSettings("connections")}>Connect agents</button>
+            </span>
+          </label>
+          <label className="field">
+            <span className="field-label">Compute and API budget</span>
+            <select value={input.budget ?? "local"} onChange={(e) => set("budget", e.target.value as never)}>
+              <option value="local">Local only</option>
+              <option value="agent">My connected agent</option>
+              <option value="api">API connection with a spending limit</option>
+            </select>
+            {input.budget === "api" && (
+              <>
+                <input type="number" step="0.01" min={0.01} max={10000} placeholder="Limit in USD" value={input.spending_limit_usd ?? ""} onChange={(e) => set("spending_limit_usd", e.target.value === "" ? undefined : Number(e.target.value))} />
+                {problem("spending_limit_usd") && <span className="warning small">{problem("spending_limit_usd")}</span>}
+              </>
+            )}
+          </label>
+          <label className="field check">
+            <input type="checkbox" checked={Boolean(input.research)} disabled={(input.budget ?? "local") === "local"} onChange={(e) => set("research", e.target.checked)} />
+            <span>Online research{(input.budget ?? "local") === "local" ? " (needs a connected agent)" : ""}</span>
+          </label>
+        </div>
+      </div>
+      {problem("topic") && <p className="muted small" data-testid="ai-needs-topic">{problem("topic")}</p>}
+      {error && (
+        <p className="warning" data-testid="ai-error">
+          {error}
+        </p>
+      )}
+      {running && (
+        <ol className="ai-progress" data-testid="ai-progress">
+          {["import_media", "analyze_media", "analyze_reference", "plan", "build", "validate", "review"].map((s) => (
+            <li key={s} className={lastByStep.has(s) ? "on" : ""}>
+              <strong>{s.replace(/_/g, " ")}</strong> <span className="muted small">{lastByStep.get(s) ?? "waiting"}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="row-actions">
+        <button className="btn" data-testid="ai-start" disabled={!canStart} onClick={() => void start()}>
+          <Sparkles size={14} /> {running ? "Directing…" : "Create"}
+        </button>
+        <button className="btn ghost" disabled={running} onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+    </Modal>
+  );
+}

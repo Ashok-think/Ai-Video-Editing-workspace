@@ -51,6 +51,10 @@ describe("Video Director MCP over stdio", () => {
       "cinematic_edit",
       "composition_animate",
       "composition_create",
+      "director_create",
+      "director_replan",
+      "director_review",
+      "director_status",
       "export_composition",
       "filter_apply",
       "fonts_list",
@@ -60,6 +64,10 @@ describe("Video Director MCP over stdio", () => {
       "motion_apply",
       "motion_set",
       "node_get",
+      "preview_sheet",
+      "production_import",
+      "production_render_scene",
+      "production_workspace",
       "project_apply_patch",
       "project_summary",
       "project_validate",
@@ -70,6 +78,7 @@ describe("Video Director MCP over stdio", () => {
       "text_style_set",
       "token_set",
       "variable_set",
+      "video_build",
     ]);
   });
 
@@ -361,13 +370,29 @@ describe("Video Director MCP over stdio", () => {
     const exported = data(await client.callTool({ name: "export_composition", arguments: { composition_id: "poster" } }));
     expect(exported.ok).toBe(true);
     expect(path.dirname(exported.output)).toBe(path.join(await import("node:fs/promises").then((fs) => fs.realpath(dir)), "exports"));
-    // Only media_import takes a filesystem path, and only to read media from a
-    // few output folders (tested above). No tool takes a path to write to.
-    // (Asset records inside a patch carry an assets/<name> path, which the
-    // schema confines to assets/.)
+    // Only media_import and director_create take filesystem paths, and only to
+    // read media from a few output folders (the same check, tested above and
+    // below). No tool takes a path to write to. (Asset records inside a patch
+    // carry an assets/<name> path, which the schema confines to assets/.)
     const { tools } = await client.listTools();
     const argNames = tools.flatMap((t) => Object.keys((t.inputSchema as { properties?: object }).properties ?? {}).map((n) => `${t.name}.${n}`));
     // (motion_set's "out" is the Out animation, not an output path.)
-    expect(argNames.filter((n) => !n.startsWith("motion_set.") && /path|file|dir|output|out/i.test(n.split(".")[1]!))).toEqual(["media_import.path"]);
+    expect(argNames.filter((n) => !n.startsWith("motion_set.") && /path|file|dir|output|out/i.test(n.split(".")[1]!)).sort()).toEqual(["director_create.music_path", "director_create.reference_path", "media_import.path", "production_render_scene.source_dir"]);
+    // production_import and production_render_scene take a workspace folder, which must be inside this project's creative/workspace.
+    const outside = await client.callTool({ name: "production_import", arguments: { workspace: os.tmpdir() } });
+    expect(outside.isError).toBe(true);
+    expect(JSON.stringify(outside.content)).toContain("production_workspace");
+  }, 30000);
+
+  it("director_create reads only from the allowed media folders and changes nothing when refused", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    const before = await readFile(path.join(dir, "project.json"), "utf8");
+    const outside = path.join(os.homedir(), ".ssh", "id_rsa.mp4");
+    const refused = await client.callTool({ name: "director_create", arguments: { format: "reel_short", topic: "x", footage: [{ path: outside }] } });
+    expect(refused.isError).toBe(true);
+    const music = await client.callTool({ name: "director_create", arguments: { format: "reel_short", topic: "x", music_path: path.join(os.homedir(), "secret.mp3") } });
+    expect(music.isError).toBe(true);
+    expect(await readFile(path.join(dir, "project.json"), "utf8")).toBe(before);
   }, 30000);
 });

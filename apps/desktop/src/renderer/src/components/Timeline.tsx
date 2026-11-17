@@ -508,9 +508,8 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
     setSnapLine(undefined);
     if (!d) return;
     if (d.start === d.origStart && d.duration === d.origDuration) {
-      // A plain click on a clip the playhead is not over: bring the playhead there, so the layer shows on the canvas and can be edited.
-      const t = useEditor.getState().tick;
-      if (e && d.mode === "move" && (t < d.origStart || t >= d.origStart + d.origDuration)) setTick(tickAt(e.clientX));
+      // A plain click on a clip selects it and brings the playhead to the clicked point, as in CapCut.
+      if (e && d.mode === "move") setTick(tickAt(e.clientX));
       return;
     }
     const node = comp.nodes.find((n) => n.node_id === d.nodeId);
@@ -587,7 +586,24 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
         <IconButton icon={<Maximize2 size={14} />} label="Fit timeline" shortcut="Shift+Z" testId="fit-timeline" onClick={() => setZoom(((body.width - HEAD_W - 60) / comp.duration) * TICKS_PER_SECOND)} />
       </div>
       <div className="tl-scroll" ref={scrollRef} onWheel={onWheel}>
-        <div className="tl-content" style={{ width: HEAD_W + contentWidth }}>
+        <div
+          className="tl-content"
+          data-testid="tl-content"
+          style={{ width: HEAD_W + contentWidth }}
+          // As in CapCut: pressing anywhere on the tracks outside a clip moves the playhead there, and dragging scrubs.
+          onPointerDown={(e) => {
+            if (e.button !== 0 || (e.target as Element).closest(".clip, .tl-head-cell, .tl-ruler-row")) return;
+            const el = scrollRef.current;
+            if (el && e.clientX - el.getBoundingClientRect().left < HEAD_W) return;
+            (e.currentTarget as Element).setPointerCapture(e.pointerId);
+            setScrubbing(true);
+            setPlaying(false);
+            setTick(tickAt(e.clientX));
+          }}
+          onPointerMove={(e) => scrubbing && setTick(tickAt(e.clientX))}
+          onPointerUp={() => setScrubbing(false)}
+          onPointerCancel={() => setScrubbing(false)}
+        >
           <div className="tl-ruler-row" style={{ height: RULER_H }}>
             <div className="tl-corner" style={{ width: HEAD_W }}>
               <span className="muted small">

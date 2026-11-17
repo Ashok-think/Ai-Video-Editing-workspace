@@ -77,6 +77,8 @@ export interface DisplayRect extends DisplayBase {
   fill: string;
   radius: number;
   stroke?: { color: string; width: number };
+  /** Soft edge in pixels, already scaled with the box. */
+  blur?: number;
 }
 
 export interface DisplayVideo extends DisplayBase {
@@ -241,6 +243,7 @@ export function evaluateNode(project: Project, composition: Composition, node: V
         fill: resolvePaint(project, node.fill),
         radius: node.radius * scale,
         ...(node.stroke ? { stroke: { color: resolvePaint(project, node.stroke.paint), width: node.stroke.width } } : {}),
+        ...(node.blur ? { blur: node.blur * scale } : {}),
       };
     case "video": {
       const asset = project.assets[node.asset_id];

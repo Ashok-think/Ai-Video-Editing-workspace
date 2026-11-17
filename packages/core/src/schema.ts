@@ -272,6 +272,8 @@ export const RectNode = z.strictObject({
   fill: Paint,
   radius: z.number().nonnegative().max(10000),
   stroke: Stroke.optional(),
+  /** Soft edge in pixels: a blurred shape makes a glow or a pool of light. */
+  blur: z.number().min(0).max(1000).optional(),
 });
 
 /** A video clip drawn on the stage. Its pixels are flattened; its timing, trim, size and volume are native. */

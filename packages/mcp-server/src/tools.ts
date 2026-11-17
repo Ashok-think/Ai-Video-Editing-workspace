@@ -12,6 +12,7 @@
  * - Every edit is an atomic, validated, revision-checked patch, the same one
  *   the desktop editor uses, so agent and human edits cannot corrupt each other.
  */
+import path from "node:path";
 import { Canvas } from "@napi-rs/canvas";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/server";
@@ -32,6 +33,9 @@ import {
   ticksPerFrame,
   usageOf,
   TICKS_PER_SECOND,
+  CREATIVE_FORMATS,
+  type CreativeFormat,
+  type FontRef,
   type PatchOp,
   type PatchResult,
 } from "@layerstage/core";
@@ -59,10 +63,18 @@ import {
   textStyleOps,
   textTargets,
   wordsFromAlignment,
+  buildDirectedVideo,
+  FORMAT_SPECS,
+  DIRECTOR_PLAYBOOK,
+  directedFonts,
+  SHAPES,
+  TEXT_ROLES,
+  TRANSITIONS,
+  type DirectedVideoInput,
   type MotionPreset,
   type StyleId,
 } from "@layerstage/edits";
-import { LocalRenderer, ProjectStore, decodeAudioMono, exportPng, exportVideo, extractFramePng, fontsDir, importLibraryFont, importLibrarySound, importMediaFile, resolveInside } from "@layerstage/engine";
+import { PRODUCTION_README, PRODUCTION_SPEC_SUMMARY, importProduction, productionWorkspace, renderSceneProcess, sceneRendererCommand, CreativeStore, fixOps, queueDirectorJob, queueRebuild, reviewComposition, runDirectorJob, type DirectorFile, LocalRenderer, ProjectStore, decodeAudioMono, exportPng, exportVideo, extractFramePng, fontsDir, importLibraryFont, importLibrarySound, importMediaFile, resolveInside } from "@layerstage/engine";
 import { SFX_LIBRARY } from "@layerstage/sfx";
 import { FONT_CATEGORIES, FONT_LIBRARY, findLibraryFont, libraryAssetId } from "@layerstage/fonts";
 import { loadImage } from "@napi-rs/canvas";
@@ -95,10 +107,13 @@ How to edit safely:
 11. Colour: filter_apply puts a film look (cinematic, moody, warm-film, noir, ...) on chosen picture and video layers, or on the whole composition; adjust_set sets brightness, contrast, saturation, temperature and more by hand. Sound effects: sfx_add places a bundled whoosh, impact, riser, pop, click or glitch at a time. For a music video or a "cinematic" edit, call cinematic_edit: it cuts the project's clips on the beat of a song and adds a grade, letterbox bars, fades and sound effects, all editable.
 12. When the person gives a reference (an image or video asset they imported, often mentioned with @), call media_frames to look at it, then rebuild what you see as editable layers: matching layout, colours, fonts from the library, text and motion. Do not just place the reference itself.
 13. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
+14. For a new video with real direction, design a shot list and call video_build: scenes with backgrounds or footage, layers in percent boxes with roles, In/Out/Loop motion, transitions and sound cues. Then call preview_sheet to check the whole video at once and fix every problem it lists.
 
 There is no code execution: do not try to add scripts, HTML or code to the project.
 
-Disclosure: every change you make is recorded under your client name, and exported files say in their metadata that they were made with LayerStage and AI-assisted by you. By default exports also carry a small visible "Made with AI · LayerStage" label. When you finish, tell the person what you generated or changed, that it was made in LayerStage, and that every layer stays editable. Do not remove or hide the disclosure unless the person asks for export_composition with label "never".`;
+Disclosure: every change you make is recorded under your client name, and exported files say in their metadata that they were made with LayerStage and AI-assisted by you. By default exports also carry a small visible "Made with AI · LayerStage" label. When you finish, tell the person what you generated or changed, that it was made in LayerStage, and that every layer stays editable. Do not remove or hide the disclosure unless the person asks for export_composition with label "never".
+
+${DIRECTOR_PLAYBOOK}`;
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -716,6 +731,390 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
         );
         if (!result.ok) return patchResponse(result);
         return json({ ok: true, revision: result.revision, composition_id: plan!.composition_id, bpm: beats.bpm, shots: plan!.shots, seconds: plan!.seconds, next: "Check a few frames with render_preview. Every shot, sound and bar is its own layer." });
+      }),
+  );
+
+  // Models often send numbers as strings and opacity as a percent; accept both.
+  const num = (min: number, max: number) => z.coerce.number().min(min).max(max);
+  const pctBox = z.tuple([num(-50, 150), num(-50, 150), num(0.1, 200), num(0.1, 200)]);
+  const opacity = z.coerce.number().min(0).max(100).transform((v) => (v > 1 ? v / 100 : v));
+  const inPreset = z.enum(["none", ...IN_PRESETS.map((p) => p.id)] as [string, ...string[]]);
+  const outPreset = z.enum(["none", ...OUT_PRESETS.map((p) => p.id)] as [string, ...string[]]);
+  const loopPreset = z.enum(["none", ...LOOP_PRESETS.map((p) => p.id)] as [string, ...string[]]);
+  const sound = z.enum(SFX_LIBRARY.map((x) => x.id) as [string, ...string[]]);
+  const DirectedLayerSchema = z.object({
+    type: z.enum(["text", "shape", "image", "video"]),
+    text: z.string().max(600).optional(),
+    role: z.enum(TEXT_ROLES).optional().describe("Text role; sets default size, box, font and motion. title, kicker (small caps line above a title), subtitle, body, stat (a big number), caption, cta, label (corner tag), quote"),
+    shape: z.enum(SHAPES).optional().describe("panel (card behind text), bar (short accent bar), line (hairline rule), circle, frame (outline), block (big colour block), glow (soft pool of brand light behind a title; makes dark frames look lit)"),
+    asset_id: Id.optional(),
+    box: pctBox.optional().describe("[x, y, width, height] in PERCENT of the frame, from the top-left. Leave out for the role's default"),
+    font: z.string().max(100).optional().describe("Library font name (fonts_list), font token or font asset id"),
+    size: z.number().positive().max(1200).optional().describe("Text size in frame pixels (a 1080-wide frame: titles 100-160, body 40-56). Shrunk to fit the box"),
+    color: z.string().max(100).optional().describe("#rrggbb or a colour token"),
+    opacity: opacity.optional(),
+    align: z.enum(["left", "center", "right"]).optional(),
+    style: z.enum(STYLES.map((x) => x.id) as [StyleId, ...StyleId[]]).optional(),
+    text_case: z.enum(["upper", "lower"]).optional(),
+    letter_spacing: z.number().min(-50).max(100).optional(),
+    radius: z.number().min(0).max(2000).optional(),
+    enter: inPreset.optional(),
+    enter_seconds: z.number().min(0.1).max(5).optional(),
+    at: z.number().min(0).max(20).optional().describe("Seconds after the scene starts that the layer appears. Default: staggered in the order you list layers"),
+    exit: outPreset.optional(),
+    exit_seconds: z.number().min(0.1).max(5).optional(),
+    loop: loopPreset.optional().describe("Motion while on screen: pulse, float, breathe, shake, wiggle, blink, rotate, or camera moves push-in, pull-out, drift"),
+    loop_seconds: z.number().min(0.2).max(60).optional(),
+    until: z.union([z.enum(["scene", "end"]), z.number().int().min(0).max(23)]).optional().describe("scene (default), end, or a number of following scenes to stay over"),
+  });
+  server.registerTool(
+    "video_build",
+    {
+      title: "Build a directed video (shot list)",
+      description:
+        "Make a professional, fully editable video from a shot list you design: scenes, each with a background (colour, or footage/picture with a camera move), layers (text with a role, shapes, pictures, clips) placed in percent boxes, CapCut In/Out/Loop motion per layer, a transition into each scene (cut, fade, flash, dip, whip, zoom, slide-up) and sound cues. LayerStage handles frame timing, keyframes, staggered starts, fitting text to boxes, layer order, transition overlays, music, fades to black and a colour grade. Every element is a real layer the person can edit on the timeline. Prefer this over storyboard_create when you want direction and variety. Check the result with preview_sheet.",
+      inputSchema: z.object({
+        name: z.string().min(1).max(80).optional(),
+        format: z.enum(["9:16", "4:5", "1:1", "16:9"]).optional(),
+        scenes: z
+          .array(
+            z.object({
+              seconds: z.number().min(0.5).max(20),
+              background: z.string().max(100).optional(),
+              media: z.object({ asset_id: Id, move: z.enum(["push-in", "pull-out", "drift", "none"]).optional(), source_start: z.number().min(0).max(3600).optional(), dim: z.number().min(0).max(90).optional().describe("Darken the footage by this percent so text reads") }).optional(),
+              transition: z.enum(TRANSITIONS).optional().describe("How this scene arrives. Default fade; the first scene ignores it"),
+              layers: z.array(DirectedLayerSchema).max(30),
+              sfx: z.array(z.object({ sound, at: z.number().min(0).max(20).optional(), volume: z.number().min(0).max(2).optional() })).max(10).optional(),
+            }),
+          )
+          .min(1)
+          .max(24),
+        music: z.union([Id, z.literal(false)]).optional(),
+        music_volume: z.number().min(0).max(2).optional(),
+        look: z.enum(["none", ...LOOKS.map((l) => l.id)] as [string, ...string[]]).optional(),
+        letterbox: z.boolean().optional(),
+        fade: z.boolean().optional(),
+        auto_sfx: z.boolean().optional(),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        const store = await current();
+        await store.reload();
+        const fonts: Record<string, FontRef> = {};
+        const notes: string[] = [];
+        for (const name of directedFonts(input as DirectedVideoInput)) {
+          try {
+            fonts[name] = (await resolveFont(store, name)).font;
+          } catch (error) {
+            notes.push(error instanceof Error ? error.message : String(error));
+          }
+        }
+        // A project without any font gets a clean library font, so text can render.
+        await store.reload();
+        if (!Object.values(store.project.assets).some((a) => a.kind === "font") && !Object.keys(fonts).length) fonts["Montserrat ExtraBold"] = (await resolveFont(store, "Montserrat ExtraBold")).font;
+        // A dry run finds which sounds the video uses, so only those are added to the project.
+        const wanted = buildDirectedVideo(store.project, input as DirectedVideoInput, { fonts, sounds: {} }).sounds_wanted;
+        const sounds: Record<string, string> = {};
+        for (const id of wanted) {
+          const r = await importLibrarySound(store, id, { actor: actor() });
+          if (r.result && !r.result.ok) return patchResponse(r.result);
+          sounds[id] = r.asset_id;
+        }
+        // Text is fitted to its box with the real fonts.
+        const renderer = new LocalRenderer(store.dir);
+        let built: ReturnType<typeof buildDirectedVideo> | undefined;
+        let result: PatchResult;
+        try {
+          await renderer.prepare(await store.reload());
+          result = await store.update(
+            (p) => {
+              built = buildDirectedVideo(p, input as DirectedVideoInput, { fonts, sounds, measure: (line, font, size, spacing) => renderer.measureLine(p, font, line, size, spacing) });
+              return stamp(built.ops, "video_build");
+            },
+            { actor: actor(), message: `Directed video "${input.name ?? "video"}"` },
+          );
+        } finally {
+          renderer.dispose();
+        }
+        if (!result.ok) return patchResponse(result);
+        const b = built!;
+        return json({
+          ok: true,
+          revision: result.revision,
+          composition_id: b.composition_id,
+          seconds: b.seconds,
+          scenes: b.scenes,
+          notes: [...notes, ...b.notes],
+          inverse_patch: result.inverse,
+          next: `Call preview_sheet with composition_id "${b.composition_id}" to check every scene, fix what it reports with project_apply_patch, text_style_set or motion_set, then tell the person what you made.`,
+        });
+      }),
+  );
+
+  // ---------------------------------------------------------------- AI Director
+  const directorOptions = () => ({ actor: actor(), tool: "director", ...(fontsDir() ? { fontsDir: fontsDir()! } : {}) });
+  const directorSummary = async (store: ProjectStore) => {
+    const creative = new CreativeStore(store.dir);
+    const job = await creative.latestJob();
+    const plan = await creative.read("plan").catch(() => undefined);
+    const qa = await creative.read("qa").catch(() => undefined);
+    return {
+      job: job ? { job_id: job.job_id, status: job.status, composition_id: job.composition_id ?? null, revisions: job.revisions, steps: job.steps.map((s) => ({ name: s.name, status: s.status, detail: s.detail ?? "" })), error: job.error ?? null, warnings: job.warnings } : null,
+      plan: plan
+        ? {
+            approved: plan.approved,
+            structure: plan.structure,
+            hooks: plan.hooks.map((h) => ({ hook_id: h.hook_id, kind: h.kind, text: h.text, total: h.scores.total, chosen: h.chosen })),
+            storyboard: plan.storyboard.map((s) => ({ index: s.index, beat: s.beat, seconds: Math.round((s.duration / TICKS_PER_SECOND) * 100) / 100, shot: s.shot_id ?? null, text: s.text ?? null, transition: s.transition, reason: s.reason })),
+            notes: plan.notes,
+          }
+        : null,
+      qa: qa ? { revision: qa.revision, passes: qa.passes, findings: qa.findings.map((f) => ({ severity: f.severity, check: f.check, message: f.message, intentional: f.intentional, node_ids: f.node_ids ?? [] })), export: qa.export ?? null } : null,
+    };
+  };
+  const CopySchema = z.object({ hook: z.string().max(200).optional(), lines: z.array(z.string().min(1).max(300)).max(40).optional(), payoff: z.string().max(200).optional(), cta: z.string().max(120).optional() });
+
+  server.registerTool(
+    "director_status",
+    {
+      title: "AI Director: job, plan and QA",
+      description: "For a project made with Create with AI (or director_create): the latest job's real steps and status, the hook proposals with their scores, the storyboard with the reason for each shot, and the quality-check findings.",
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true },
+    },
+    () => guard(async () => json({ ok: true, ...(await directorSummary(await current())) })),
+  );
+
+  server.registerTool(
+    "director_create",
+    {
+      title: "AI Director: analyse footage, plan and build a video",
+      description:
+        "Runs the AI Director on this project: imports the given files (full paths in Downloads, Desktop, Videos, Music, temp or the project), measures every clip (shots, sharpness, exposure, motion, cuts) and the music (beats), plans a hook → context → development → payoff → CTA story with scored shots and a beam search, builds it as editable layers (clips trimmed to the chosen moments, titles with motion, transitions, motivated sound cues, music, grade), then runs a rendered quality check with up to 3 targeted fix passes. Write the on-screen copy yourself in copy (hook, lines, payoff, cta): the built-in planner only reuses the person's own words. Formats: " + FORMAT_SPECS.filter((f) => f.id !== "blank_manual").map((f) => `${f.id} (${f.name})`).join(", ") + ".",
+      inputSchema: z.object({
+        format: z.enum(CREATIVE_FORMATS.filter((f) => f !== "blank_manual") as [string, ...string[]]),
+        topic: z.string().max(200).optional(),
+        prompt: z.string().max(20000).optional(),
+        name: z.string().max(200).optional(),
+        aspect: z.enum(["9:16", "4:5", "1:1", "16:9"]).optional(),
+        duration_seconds: z.number().int().min(1).max(3600).optional(),
+        audience: z.string().max(200).optional(),
+        goal: z.string().max(300).optional(),
+        mood: z.string().max(60).optional(),
+        pacing: z.enum(["slow", "medium", "fast"]).optional(),
+        footage: z.array(z.object({ path: z.string().min(1).max(1000), tags: z.array(z.string().max(40)).max(20).optional() })).max(200).optional(),
+        music_path: z.string().max(1000).optional(),
+        reference_path: z.string().max(1000).optional().describe("A reference reel (MP4 or MOV) whose pacing and look to learn; none of its frames or sound are used"),
+        copy: CopySchema.optional(),
+        export: z.boolean().optional(),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        const store = await current();
+        const folders = (options.importFolders ?? importFolders)(store.dir);
+        const files: DirectorFile[] = [];
+        for (const f of input.footage ?? []) files.push({ path: await checkLocalFile(f.path, folders), role: "footage", ...(f.tags ? { tags: f.tags } : {}) });
+        if (input.music_path) files.push({ path: await checkLocalFile(input.music_path, folders), role: "music" });
+        if (input.reference_path) files.push({ path: await checkLocalFile(input.reference_path, folders), role: "reference" });
+        const latest = await new CreativeStore(store.dir).latestJob();
+        if (latest?.status === "running") return json({ ok: false, error: `A director job is already running (${latest.job_id})` }, true);
+        const { copy, export: doExport, footage: _f, music_path: _m, reference_path: _r, ...brief } = input;
+        const { job } = await queueDirectorJob(store.dir, { ...brief, format: input.format as CreativeFormat, agent: actor() }, files);
+        const done = await runDirectorJob(store, job.job_id, { ...directorOptions(), ...(copy ? { copy } : {}), ...(doExport ? { export: true } : {}) });
+        return json({ ok: done.status === "succeeded", ...(await directorSummary(store)), next: done.status === "succeeded" ? "Check director_status qa findings and preview_sheet, then refine single layers with text_style_set, motion_set or project_apply_patch, or call director_replan with better copy." : "See job.error." }, done.status !== "succeeded");
+      }),
+  );
+
+  server.registerTool(
+    "director_replan",
+    {
+      title: "AI Director: re-plan and rebuild",
+      description: "Re-plans the video from the saved analysis and rebuilds it: with your own copy (hook, lines, payoff, cta), another hook from director_status (hook_id), or new score weights. The composition is replaced in place (same ids for unchanged shots) unless the person edited it by hand since the last build, in which case a new version is added and their edits are kept.",
+      inputSchema: z.object({
+        copy: CopySchema.optional(),
+        hook_id: z.string().regex(/^hook-\d{1,2}$/).optional(),
+        weights: z.object({ relevance: z.number().min(0).max(10).optional(), quality: z.number().min(0).max(10).optional(), story: z.number().min(0).max(10).optional(), hook: z.number().min(0).max(10).optional(), continuity: z.number().min(0).max(10).optional(), music: z.number().min(0).max(10).optional(), repetition: z.number().min(0).max(10).optional() }).optional(),
+        export: z.boolean().optional(),
+      }),
+    },
+    ({ copy, hook_id, weights, export: doExport }) =>
+      guard(async () => {
+        const store = await current();
+        const job = await queueRebuild(store.dir, JSON.stringify({ copy, hook_id, weights }));
+        const done = await runDirectorJob(store, job.job_id, { ...directorOptions(), ...(copy ? { copy } : {}), ...(hook_id ? { hook_id } : {}), ...(weights ? { weights } : {}), ...(doExport ? { export: true } : {}) });
+        return json({ ok: done.status === "succeeded", ...(await directorSummary(store)) }, done.status !== "succeeded");
+      }),
+  );
+
+  server.registerTool(
+    "director_review",
+    {
+      title: "AI Director: quality check",
+      description: "Renders a video composition and checks it: black frames (told apart from planned fades), clips that freeze past their file end, text that does not fit, layers off the frame, text in the zones Reels and Shorts cover, reused footage, changed media files; with export_file also exported frame count, audio clipping and silence, and export-versus-renderer parity. fix: true applies targeted fixes (smaller text, moved boxes, trimmed clips) for at most 3 passes. Zero findings is not a verdict on the edit.",
+      inputSchema: z.object({ composition_id: Id, fix: z.boolean().optional() }),
+    },
+    ({ composition_id, fix }) =>
+      guard(async () => {
+        const store = await current();
+        let report = await reviewComposition(store, composition_id);
+        const fixed: string[] = [];
+        let passes = 0;
+        while (fix && passes < 3) {
+          const open = report.findings.filter((f) => !f.intentional && f.severity !== "info");
+          const { ops, fixed: ids } = fixOps(store.project, composition_id, open);
+          if (!ops.length) break;
+          const r = await store.update(() => ops, { actor: actor(), message: `QA fix pass ${passes + 1}` });
+          if (!r.ok) return patchResponse(r);
+          fixed.push(...ids);
+          passes++;
+          report = await reviewComposition(store, composition_id);
+        }
+        return json({ ok: true, revision: store.project.revision, passes, fixed: fixed.length, findings: report.findings.map((f) => ({ severity: f.severity, check: f.check, message: f.message, intentional: f.intentional, node_ids: f.node_ids ?? [] })) });
+      }),
+  );
+
+  // ---------------------------------------------------------- Pro Mode production
+  /** A folder inside this project's creative/workspace, the only place packages are read from. */
+  const workspaceDir = async (store: ProjectStore, dir: string) => {
+    const root = path.resolve(store.dir, "creative", "workspace");
+    const p = path.resolve(dir);
+    const rel = path.relative(root, p);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error(`Use a folder made by production_workspace (inside ${root})`);
+    return p;
+  };
+
+  server.registerTool(
+    "production_workspace",
+    {
+      title: "Pro Mode: start a production workspace",
+      description:
+        "Creates an empty production folder inside this project (media/, scenes/, renders/, README.md) where you produce a video with the techniques that fit it best: HTML/CSS/JS, SVG, Canvas, WebGL, GSAP or Three.js bundled locally, FFmpeg, Python and so on. Then call production_render_scene to look at HTML scenes and production_import to turn the package into an editable LayerStage timeline. Returns the folder, the package format and the project's media files.",
+      inputSchema: z.object({}),
+    },
+    () =>
+      guard(async () => {
+        const store = await current();
+        const project = await store.reload();
+        const dir = await productionWorkspace(store.dir);
+        const media = await Promise.all(Object.entries(project.assets).filter(([, a]) => a.kind !== "font").map(async ([id, a]) => ({ asset_id: id, kind: a.kind, file: await resolveInside(store.dir, a.path), ...(a.duration ? { seconds: Math.round((a.duration / TICKS_PER_SECOND) * 100) / 100 } : {}), ...(a.width ? { size: `${a.width}x${a.height}` } : {}) })));
+        return json({ ok: true, workspace: dir, readme: PRODUCTION_README, manifest_format: PRODUCTION_SPEC_SUMMARY, project_media: media, renderer_available: Boolean(sceneRendererCommand()) });
+      }),
+  );
+
+  server.registerTool(
+    "production_render_scene",
+    {
+      title: "Pro Mode: render an HTML scene and look at it",
+      description: "Renders one HTML creative scene of a production workspace in LayerStage's sandboxed renderer (no network, no files outside the scene folder) to renders/<scene>-check.mp4 and returns frames you can see, so you can judge and improve it before importing. Same renderer the person's edits use later.",
+      inputSchema: z.object({
+        workspace: z.string().min(1).max(1000),
+        source_dir: z.string().min(1).max(300),
+        entry: z.string().min(1).max(300).optional(),
+        width: z.number().int().min(16).max(4096),
+        height: z.number().int().min(16).max(4096),
+        fps: z.number().int().min(1).max(60).optional(),
+        seconds: z.number().positive().max(60),
+        params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+        frames: z.number().int().min(1).max(6).optional(),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        const store = await current();
+        const ws = await workspaceDir(store, input.workspace);
+        const root = path.resolve(ws, input.source_dir);
+        if (path.relative(ws, root).startsWith("..")) return json({ ok: false, error: "source_dir must be inside the workspace" }, true);
+        const out = path.join(ws, "renders", `${path.basename(root)}-check.mp4`);
+        const r = await renderSceneProcess({ root, entry: input.entry ?? "index.html", params: input.params ?? {}, width: input.width, height: input.height, fps: input.fps ?? 30, duration: input.seconds, out });
+        if (!r.ok) return json({ ok: false, error: r.error, blocked_requests: r.blocked }, true);
+        const n = input.frames ?? 4;
+        const images: string[] = [];
+        for (let i = 0; i < n; i++) images.push((await extractFramePng(out, ((i + 0.5) * input.seconds) / n, 360)).toString("base64"));
+        return {
+          content: [
+            { type: "text" as const, text: JSON.stringify({ ok: true, render: out, frames: r.frames, ms: r.ms, blocked_requests: r.blocked, shown_at_seconds: Array.from({ length: n }, (_, i) => Math.round((((i + 0.5) * input.seconds) / n) * 100) / 100) }) },
+            ...images.map((data) => ({ type: "image" as const, data, mimeType: "image/png" })),
+          ],
+        } as unknown as ToolResult;
+      }),
+  );
+
+  server.registerTool(
+    "production_import",
+    {
+      title: "Pro Mode: import a production package as an editable timeline",
+      description: `Validates the package in a production workspace and builds a new video composition the person can edit: footage scenes become trimmed clips, HTML creative scenes are rendered by LayerStage and stay source-backed (the person changes their declared parameters and only that scene rerenders), external scenes are kept as clips with their source, texts become native text layers and every audio entry its own track. The package with its sources is kept in the project. Format: ${PRODUCTION_SPEC_SUMMARY}`,
+      inputSchema: z.object({ workspace: z.string().min(1).max(1000) }),
+    },
+    ({ workspace }) =>
+      guard(async () => {
+        const store = await current();
+        const ws = await workspaceDir(store, workspace);
+        const r = await importProduction(store, ws, { actor: actor(), ...(fontsDir() ? { fontsDir: fontsDir()! } : {}) });
+        return json({ ...r, ...(r.ok ? { next: `Call preview_sheet with composition_id "${r.composition_id}" and fix what looks weak. The person edits texts, clips, scene parameters and audio on the timeline.` } : {}) }, !r.ok);
+      }),
+  );
+
+  server.registerTool(
+    "preview_sheet",
+    {
+      title: "Check a whole video at once",
+      description:
+        "Renders several moments of a video composition into one contact sheet image (time under each frame) and reports, in words, what is on screen at each moment and any layout problems measured with the real fonts: text that does not fit its box, layers outside the frame, empty moments. Use it after building or changing a video; it works for models without image input too.",
+      inputSchema: z.object({ composition_id: Id, times_seconds: z.array(z.number().min(0).max(3600)).max(12).optional(), count: z.number().int().min(1).max(12).optional() }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ composition_id, times_seconds, count }) =>
+      guard(async () => {
+        const store = await current();
+        const project = await store.reload();
+        const comp = findComposition(project, composition_id);
+        if (!comp) return json({ ok: false, error: `Unknown composition "${composition_id}"` }, true);
+        const total = comp.kind === "video" ? comp.duration / TICKS_PER_SECOND : 0;
+        const n = Math.min(12, count ?? 8);
+        const times = comp.kind === "image" ? [0] : (times_seconds?.length ? times_seconds : Array.from({ length: n }, (_, i) => ((i + 0.5) * total) / n)).map((t) => Math.min(Math.max(0, total - 1 / 30), Math.round(t * 100) / 100));
+        const renderer = new LocalRenderer(store.dir);
+        const cols = times.length <= 4 ? times.length : times.length <= 8 ? 4 : 4;
+        const rows = Math.ceil(times.length / cols);
+        const tileW = comp.stage.width >= comp.stage.height ? 320 : 200;
+        const tileH = Math.round((tileW * comp.stage.height) / comp.stage.width);
+        const labelH = 22;
+        const sheet = new Canvas(cols * tileW + (cols + 1) * 6, rows * (tileH + labelH) + (rows + 1) * 6);
+        const g = sheet.getContext("2d");
+        g.fillStyle = "#16161c";
+        g.fillRect(0, 0, sheet.width, sheet.height);
+        const report: { time_seconds: number; on_screen: string[]; issues: string[] }[] = [];
+        try {
+          await renderer.prepare(project);
+          for (let i = 0; i < times.length; i++) {
+            const t = times[i]!;
+            const tick = secondsToTicks(t);
+            const frame = await renderer.renderFrame(project, composition_id, tick);
+            const x = 6 + (i % cols) * (tileW + 6);
+            const y = 6 + Math.floor(i / cols) * (tileH + labelH + 6);
+            g.drawImage(frame, x, y, tileW, tileH);
+            g.fillStyle = "#e8e8f0";
+            g.font = `13px "${renderer.labelFont(project) ?? "sans-serif"}"`;
+            g.fillText(`${t.toFixed(2)}s`, x + 4, y + tileH + 16);
+            const r = renderer.layoutReport(project, composition_id, tick);
+            const onScreen = r.visible.map((v) => `${v.type}${v.text ? ` "${v.text}"` : ""} [${v.node_id}] at ${v.box.join(",")}${v.opacity < 0.95 ? ` (opacity ${v.opacity})` : ""}`);
+            const issues = [...r.issues];
+            if (!r.visible.some((v) => v.type !== "rect")) issues.push("Nothing but backgrounds is visible at this moment.");
+            report.push({ time_seconds: t, on_screen: onScreen.slice(0, 20), issues });
+          }
+        } finally {
+          renderer.dispose();
+        }
+        const png = await sheet.encode("png");
+        const problems = report.flatMap((r) => r.issues.map((i) => `${r.time_seconds}s: ${i}`));
+        return {
+          content: [
+            { type: "text" as const, text: JSON.stringify({ composition_id, stage: `${comp.stage.width}x${comp.stage.height}`, seconds: total, problems: [...new Set(problems)], moments: report }, null, 2) },
+            { type: "image" as const, data: png.toString("base64"), mimeType: "image/png" },
+          ],
+        } as unknown as ToolResult;
       }),
   );
 

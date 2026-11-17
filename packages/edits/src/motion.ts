@@ -54,6 +54,9 @@ export const LOOP_PRESETS: MotionPresetInfo[] = [
   { id: "blink", label: "Blink" },
   { id: "rotate", label: "Rotate" },
   { id: "breathe", label: "Breathe" },
+  { id: "push-in", label: "Slow push-in" },
+  { id: "pull-out", label: "Slow pull-out" },
+  { id: "drift", label: "Drift" },
 ];
 
 export const DEFAULT_SECONDS = { in: 0.5, out: 0.5, loop: 1 };
@@ -160,6 +163,15 @@ function loopKeys(preset: string, period: number, from: number, to: number, box:
       return { rotation: wave(box.rotation, [box.rotation - 4, box.rotation + 4], quarter) };
     case "blink":
       return { opacity: wave(1, [0.25], half) };
+    // Camera-like moves over the whole loop span (Ken Burns): one steady move, no cycles.
+    case "push-in":
+      return { scale: [{ at: from, value: 1, easing: "linear" }, { at: to, value: 1.08, easing: "linear" }] };
+    case "pull-out":
+      return { scale: [{ at: from, value: 1.08, easing: "linear" }, { at: to, value: 1, easing: "linear" }] };
+    case "drift": {
+      const dx = Math.max(4, Math.round(stage.width * 0.025));
+      return { x: [{ at: from, value: box.x, easing: "linear" }, { at: to, value: box.x - dx, easing: "linear" }] };
+    }
     case "rotate": {
       // One full turn per cycle, continuing.
       const keys: Keyframe[] = [];

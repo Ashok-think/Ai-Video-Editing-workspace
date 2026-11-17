@@ -77,7 +77,8 @@ export async function readProjectFile(dir: string): Promise<Project> {
   }
   let json: unknown;
   try {
-    json = JSON.parse(raw);
+    // Windows editors often save UTF-8 with a byte-order mark; JSON.parse rejects it.
+    json = JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch (error) {
     throw new ProjectLoadError(`${file} is not valid JSON: ${(error as Error).message}`);
   }

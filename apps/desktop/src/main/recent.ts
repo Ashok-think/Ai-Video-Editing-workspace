@@ -8,6 +8,7 @@ import path from "node:path";
 import { ticksToSeconds } from "@layerstage/core";
 import { PROJECT_FILE, ProjectStore } from "@layerstage/engine";
 import type { RecentProject } from "../shared/api.ts";
+import { creativeSummary } from "./creative-service.ts";
 
 interface Entry {
   dir: string;
@@ -125,6 +126,7 @@ export class RecentProjects {
         opened_at: openedAt,
         ...(thumb ? { thumbnail: thumb } : {}),
         ...(example ? { example } : {}),
+        ...(await creativeSummary(dir).then((c) => (c ? { creative: c } : {}), () => ({}))),
       };
     } catch {
       return { dir, name: path.basename(dir), kind: "image", compositions: 0, bytes: 0, opened_at: openedAt, missing: true, ...(example ? { example } : {}) };

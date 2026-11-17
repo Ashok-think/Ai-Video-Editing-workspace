@@ -10,3 +10,8 @@ export * from "./motion.ts";
 export * from "./looks.ts";
 export * from "./beats.ts";
 export * from "./autocut.ts";
+export * from "./direct.ts";
+export * from "./director-notes.ts";
+export * from "./creative/formats.ts";
+export * from "./creative/plan.ts";
+export * from "./creative/compile.ts";
