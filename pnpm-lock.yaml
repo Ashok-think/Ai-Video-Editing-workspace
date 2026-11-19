@@ -169,6 +169,9 @@ importers:
       '@layerstage/core':
         specifier: workspace:*
         version: link:packages/core
+      '@layerstage/edits':
+        specifier: workspace:*
+        version: link:packages/edits
       '@layerstage/engine':
         specifier: workspace:*
         version: link:packages/engine

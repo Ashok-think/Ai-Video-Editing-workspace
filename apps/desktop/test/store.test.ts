@@ -66,6 +66,10 @@ function fakeBackend() {
     saveThumbnail: async () => undefined,
     connectionInfo: async () => ({ agents: [], platform: "web" }),
     credits: async () => ({ ai_involved: false, agents: [], ai_created: 0, ai_edited: 0, text: "Created with LayerStage." }),
+    addComment: async () => {
+      throw new Error("not used");
+    },
+    listComments: async () => [],
     onMenuCommand: () => () => undefined,
     testAgent: async () => ({ ok: false, message: "n/a", ms: 0 }),
     listProviders: async () => [],

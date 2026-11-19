@@ -5,7 +5,7 @@
  * project with an offline demo assistant, used for UI development and
  * end-to-end tests. Both apply edits with the same @layerstage/core patch engine.
  */
-import { TICKS_PER_SECOND, applyPatch, creditsFor, parseProject, ticksToSeconds, type Asset, type HistoryEntry, type Patch, type PatchOp, type PatchResult, type ProJob, type Project } from "@layerstage/core";
+import { TICKS_PER_SECOND, ReviewMark, applyPatch, creditsFor, findComposition, parseProject, pickTargets, resolveMarkTargets, ticksPerFrame, ticksToSeconds, type Asset, type HistoryEntry, type Patch, type PatchOp, type PatchResult, type ProJob, type Project, type ReviewComment } from "@layerstage/core";
 import { newProject, slugify } from "@layerstage/edits";
 import type { AgentId, AgentInfo, ApiProviderInfo, ProgramMode, TurnRequest } from "@layerstage/agents/types";
 import { parseSkill } from "@layerstage/agents/skills";
@@ -14,6 +14,8 @@ import {
   type AgentEventEnvelope,
   type AgentTestResult,
   type ConnectionInfo,
+  type CommentOutcome,
+  type CommentRequest,
   type CreditsSummary,
   type ExportOutcome,
   type ExportProgress,
@@ -78,6 +80,8 @@ export interface Backend {
   saveThumbnail(dataUrl: string): Promise<void>;
   connectionInfo(): Promise<ConnectionInfo>;
   credits(compositionId: string): Promise<CreditsSummary>;
+  addComment(request: CommentRequest): Promise<CommentOutcome>;
+  listComments(): Promise<ReviewComment[]>;
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
   testAgent(agent: AgentId): Promise<AgentTestResult>;
   listProviders(): Promise<ApiProviderInfo[]>;
@@ -171,6 +175,8 @@ export function desktopBackend(): Backend | undefined {
     saveThumbnail: (dataUrl) => bridge.saveThumbnail(dataUrl),
     connectionInfo: () => bridge.connectionInfo(),
     credits: (compositionId) => bridge.credits(compositionId),
+    addComment: (request) => bridge.addComment(request),
+    listComments: () => bridge.listComments(),
     onMenuCommand: (listener) => bridge.onMenuCommand(listener),
     testAgent: (agent) => bridge.testAgent(agent),
     listProviders: () => bridge.listProviders(),
@@ -272,6 +278,8 @@ interface MemoryProject {
   history: HistoryEntry[];
   thumbnail?: string;
   opened_at: string;
+  /** Frame comments (the desktop app keeps them in reviews/comments.json). */
+  comments?: ReviewComment[];
 }
 
 const bytesOf = (p: Project) => JSON.stringify(p).length + Object.values(p.assets).reduce((n, a) => n + a.bytes, 0);
@@ -486,6 +494,22 @@ export function webBackend(): Backend {
         ],
         platform: "web",
       };
+    },
+    async addComment(request): Promise<CommentOutcome> {
+      const entry = memory.get(activeDir);
+      if (!project || !entry) throw new Error("No project loaded");
+      const comp = findComposition(project, request.composition_id);
+      if (!comp) throw new Error("Unknown composition");
+      const tpf = comp.kind === "video" ? ticksPerFrame(comp.fps) : 1;
+      const tick = comp.kind === "video" ? Math.max(0, Math.min(comp.duration - tpf, Math.round(request.tick / tpf) * tpf)) : 0;
+      const mark = ReviewMark.parse(request.mark);
+      const candidates = resolveMarkTargets(project, comp.composition_id, tick, mark);
+      const comment: ReviewComment = { comment_id: `c-${Date.now().toString(36)}`, composition_id: comp.composition_id, tick, mark, text: request.text.trim(), author: { kind: "person", name: "You" }, created_at: new Date().toISOString(), base_revision: project.revision, targets: request.targets ?? pickTargets(candidates), status: "open" };
+      entry.comments = [...(entry.comments ?? []), comment];
+      return { comment, candidates };
+    },
+    async listComments() {
+      return memory.get(activeDir)?.comments ?? [];
     },
     async credits(compositionId): Promise<CreditsSummary> {
       if (!project) throw new Error("No project loaded");

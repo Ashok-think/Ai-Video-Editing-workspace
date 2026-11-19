@@ -3,10 +3,10 @@ import { createReadStream, watch, type FSWatcher } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { utilityProcess, type UtilityProcess } from "electron";
-import { creditsFor, parseProject, type Asset, type PatchResult, type Project } from "@layerstage/core";
+import { ReviewMark, creditsFor, parseProject, type Asset, type PatchResult, type Project } from "@layerstage/core";
 import { FORMAT_IDS, newProject, slugify } from "@layerstage/edits";
-import { LOCK_FILE, PROJECT_FILE, ProjectStore, fontsDir, importLibraryFont, importLibrarySound, sfxDir, importMediaFile, rerenderScene, resolveInside, sceneInfo, serializeProject } from "@layerstage/engine";
-import type { SceneInfoView, CreditsSummary, ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, NewProjectRequest, OpenedProject } from "../shared/api.ts";
+import { LOCK_FILE, PROJECT_FILE, ProjectStore, ReviewStore, fontsDir, importLibraryFont, importLibrarySound, sfxDir, importMediaFile, rerenderScene, resolveInside, sceneInfo, serializeProject } from "@layerstage/engine";
+import type { CommentOutcome, SceneInfoView, CreditsSummary, ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, NewProjectRequest, OpenedProject } from "../shared/api.ts";
 import type { ExportJob, WorkerMessage } from "./export-worker.ts";
 import { parseRange } from "./range.ts";
 import exportWorkerPath from "./export-worker.ts?modulePath";
@@ -134,6 +134,18 @@ export class ProjectService {
     return r.ok ? { ok: true, project: store.project, cached: r.cached, ms: r.ms } : { ok: false, ...(r.error ? { error: r.error } : {}), ms: r.ms };
   }
 
+  /** Saves a frame comment from the viewer. Input comes from the renderer, so every field is checked. */
+  async addComment(request: unknown): Promise<CommentOutcome> {
+    const store = this.requireStore();
+    const r = (request ?? {}) as Record<string, unknown>;
+    if (typeof r.composition_id !== "string" || typeof r.tick !== "number" || !Number.isFinite(r.tick) || typeof r.text !== "string" || !r.text.trim()) throw new Error("Invalid comment");
+    const targets = Array.isArray(r.targets) ? r.targets.filter((t): t is string => typeof t === "string").slice(0, 20) : undefined;
+    const project = await store.reload();
+    return new ReviewStore(store.dir).add(project, { composition_id: r.composition_id, tick: r.tick, mark: ReviewMark.parse(r.mark), text: r.text.slice(0, 2000), author: { kind: "person", name: "You" }, ...(targets ? { targets } : {}) });
+  }
+  async listComments() {
+    return new ReviewStore(this.requireStore().dir).list();
+  }
   /** What exports of a composition will say about AI involvement. */
   async credits(compositionId: string): Promise<CreditsSummary> {
     const store = this.requireStore();

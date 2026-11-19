@@ -26,6 +26,7 @@ import { audioPlayhead, onMediaUpdate, playAudio, preloadAudio, settleVideos, st
 import { addAudio, addImage, addVideo, keyedTransformOps, transformAt } from "@layerstage/edits";
 import { useComposition, useEditor } from "../store.ts";
 import { IconButton, useSize } from "./common.tsx";
+import { FrameComments } from "./FrameComments.tsx";
 
 type Handle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 const HANDLES: { id: Handle; hx: number; hy: number }[] = [
@@ -143,6 +144,14 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
   const [guides, setGuides] = useState<Guide[]>([]);
   const [hoverId, setHoverId] = useState<string>();
   const [dropping, setDropping] = useState(false);
+  // Comment tool: circle something at this frame and say what should change.
+  const [commenting, setCommenting] = useState(false);
+  useEffect(() => {
+    if (!commenting) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setCommenting(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [commenting]);
 
   // Fit to the window, or the zoom the person chose (then the area scrolls).
   const fit = Math.max(0.05, Math.min((wrap.width - 66) / comp.stage.width, (wrap.height - 66) / comp.stage.height));
@@ -473,6 +482,7 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
             </span>
           </div>
         )}
+        <FrameComments project={project} comp={comp} scale={scale} tick={tick} active={commenting} onDone={() => setCommenting(false)} />
         {editingTextId && <InlineTextEditor project={project} comp={comp} nodeId={editingTextId} scale={scale} onDone={() => setEditingText(undefined)} />}
         {selectedNode && (animated.has("x") || animated.has("y")) && gesture?.kind === "move" && <div className="stage-hint">Position has keyframes: this sets a key at the playhead.</div>}
         {notShown && anyNode && (
@@ -494,6 +504,18 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
       </div>
     </div>
       <ZoomControl comp={comp} fit={fit} scale={scale} />
+      <button
+        className={`stage-meta comment-toggle${commenting ? " on" : ""}`}
+        data-testid="comment-tool"
+        aria-pressed={commenting}
+        title={commenting ? "Stop commenting (Esc)" : "Comment: circle something on this frame and say what should change"}
+        onClick={() => {
+          setPlaying(false);
+          setCommenting(!commenting);
+        }}
+      >
+        {commenting ? "Drawing: circle it" : "Comment"}
+      </button>
     </div>
   );
 }

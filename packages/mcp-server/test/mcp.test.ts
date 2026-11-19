@@ -77,6 +77,10 @@ describe("Video Director MCP over stdio", () => {
       "project_validate",
       "reference_analyze",
       "render_preview",
+      "review_apply",
+      "review_comment_add",
+      "review_comments",
+      "review_frame",
       "sfx_add",
       "storyboard_create",
       "style_apply",
@@ -84,6 +88,7 @@ describe("Video Director MCP over stdio", () => {
       "token_set",
       "variable_set",
       "video_build",
+      "video_from_reference",
     ]);
   });
 

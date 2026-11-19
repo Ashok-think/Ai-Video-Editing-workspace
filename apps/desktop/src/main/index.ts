@@ -232,6 +232,9 @@ function registerIpc() {
     if (service.dir && typeof dataUrl === "string") await recent.saveThumbnail(service.dir, dataUrl);
   });
   handle(IPC.connectionInfo, () => agents.connections());
+  // Frame comments: the review store validates the mark and resolves it against the open project.
+  handle(IPC.addComment, async (request: unknown) => service.addComment(request));
+  handle(IPC.listComments, () => service.listComments());
   handle(IPC.credits, async (compositionId: string) => {
     if (typeof compositionId !== "string") throw new Error("Invalid composition");
     return service.credits(compositionId);

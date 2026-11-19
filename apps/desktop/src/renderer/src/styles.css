@@ -4877,3 +4877,103 @@ code {
 .pro-trace li.warn code { color: var(--warn, #ffb454); }
 .pro-techniques { max-height: 220px; overflow: auto; padding-left: 18px; font-size: 12px; }
 .pro-techniques li { margin: 3px 0; }
+
+/* Frame comments: circle something at a frame and say what should change. */
+.comment-toggle {
+  top: 8px;
+  bottom: auto;
+  right: auto;
+  left: 12px;
+  z-index: 3;
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 85%, transparent);
+  color: var(--text);
+  cursor: pointer;
+}
+.comment-toggle.on {
+  border-color: #ff2bd6;
+  color: #ff2bd6;
+}
+.comment-marks {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 2;
+}
+.comment-mark path {
+  fill: none;
+  stroke: #ff2bd6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.comment-mark.drawing {
+  fill: rgb(255 43 214 / 0.08);
+  stroke: #ff2bd6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.comment-mark.saved path {
+  stroke-dasharray: 10 6;
+  opacity: 0.85;
+}
+.comment-mark text {
+  fill: #ff2bd6;
+  font-weight: 700;
+}
+.comment-target {
+  fill: none;
+  stroke: #ff2bd6;
+  stroke-dasharray: 4 3;
+}
+.comment-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  cursor: crosshair;
+  touch-action: none;
+}
+.comment-popover {
+  position: absolute;
+  z-index: 5;
+  width: 280px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #ff2bd6;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  font-size: 12px;
+}
+.comment-popover textarea {
+  min-height: 64px;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  background: var(--bg, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 6px;
+}
+.comment-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--faint);
+}
+.comment-target-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+}
+.comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}

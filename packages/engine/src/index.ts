@@ -14,3 +14,4 @@ export * from "./qa.ts";
 export * from "./director.ts";
 export * from "./production.ts";
 export * from "./pro.ts";
+export * from "./reviews.ts";

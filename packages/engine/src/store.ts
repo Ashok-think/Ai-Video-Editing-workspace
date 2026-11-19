@@ -92,7 +92,7 @@ export function serializeProject(project: Project): string {
   return `${JSON.stringify(project, null, 2)}\n`;
 }
 
-async function writeAtomic(file: string, contents: string): Promise<void> {
+export async function writeAtomic(file: string, contents: string): Promise<void> {
   const tmp = `${file}.tmp-${process.pid}-${randomBytes(4).toString("hex")}`;
   const handle = await open(tmp, "w");
   try {

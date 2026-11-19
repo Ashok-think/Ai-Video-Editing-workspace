@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { Patch, Project } from "@layerstage/core";
 import type { AgentId, ProgramMode, TurnRequest } from "@layerstage/agents/types";
-import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type ExternalApp, type McpServerInput, type MenuCommand, type NewProjectRequest, type ProviderCheck, type ProviderInput, type UpdateState, type WorkspaceBridge, type PickKind, type CreateWithAiRequest, type DirectorAction, type DirectorProgress, type ProStartRequest, type ProCreateRequest } from "../shared/api.ts";
+import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type ExternalApp, type McpServerInput, type MenuCommand, type NewProjectRequest, type ProviderCheck, type ProviderInput, type UpdateState, type WorkspaceBridge, type PickKind, type CreateWithAiRequest, type DirectorAction, type DirectorProgress, type ProStartRequest, type ProCreateRequest, type CommentRequest } from "../shared/api.ts";
 
 function subscribe<T>(channel: string, listener: (value: T) => void): () => void {
   const wrapped = (_event: IpcRendererEvent, value: T) => listener(value);
@@ -36,6 +36,8 @@ const bridge: WorkspaceBridge = {
   saveThumbnail: (dataUrl: string) => ipcRenderer.invoke(IPC.saveThumbnail, dataUrl),
   connectionInfo: () => ipcRenderer.invoke(IPC.connectionInfo),
   credits: (compositionId: string) => ipcRenderer.invoke(IPC.credits, compositionId),
+  addComment: (request: CommentRequest) => ipcRenderer.invoke(IPC.addComment, request),
+  listComments: () => ipcRenderer.invoke(IPC.listComments),
   onMenuCommand: (listener: (command: MenuCommand) => void) => subscribe(IPC.menuCommand, listener),
   testAgent: (agent: AgentId) => ipcRenderer.invoke(IPC.testAgent, agent),
   listProviders: () => ipcRenderer.invoke(IPC.listProviders),

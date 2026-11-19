@@ -3,7 +3,20 @@
  * The renderer never gets filesystem or Node access; it can only call these
  * methods, and the main process validates every argument.
  */
-import type { CreativeBrief, CreativeJob, CreativePlan, SceneParam, Patch, PatchResult, ProAspect, ProCategory, ProJob, ProOutput, ProTraceEntry, Project, QaReport, ReferenceFingerprint, ShotCandidate, summarizeTrace } from "@layerstage/core";
+import type { CreativeBrief, CreativeJob, CreativePlan, SceneParam, Patch, PatchResult, ProAspect, ProCategory, ProJob, ProOutput, ProTraceEntry, Project, QaReport, ReferenceFingerprint, ShotCandidate, summarizeTrace, MarkCandidate, ReviewComment, ReviewMark } from "@layerstage/core";
+/** A frame comment drawn in the viewer: what was circled, at which frame, and what should change. */
+export interface CommentRequest {
+  composition_id: string;
+  tick: number;
+  mark: ReviewMark;
+  text: string;
+  /** Layers the person confirmed; default: what the mark resolves to. */
+  targets?: string[];
+}
+export interface CommentOutcome {
+  comment: ReviewComment;
+  candidates: MarkCandidate[];
+}
 import type { BriefInput } from "@layerstage/edits";
 import type { AgentEvent, AgentId, AgentInfo, ApiProviderInfo, ProgramMode, TurnRequest } from "@layerstage/agents/types";
 
@@ -354,6 +367,9 @@ export interface WorkspaceBridge {
   saveThumbnail(dataUrl: string): Promise<void>;
   connectionInfo(): Promise<ConnectionInfo>;
   credits(compositionId: string): Promise<CreditsSummary>;
+  /** Saves a frame comment in reviews/comments.json next to the project (never changes the project). */
+  addComment(request: CommentRequest): Promise<CommentOutcome>;
+  listComments(): Promise<ReviewComment[]>;
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
   /** Starts the agent for real (no message is sent) and reports whether it connected. */
   testAgent(agent: AgentId): Promise<AgentTestResult>;
@@ -480,6 +496,8 @@ export const IPC = {
   saveThumbnail: "layerstage:save-thumbnail",
   connectionInfo: "layerstage:connection-info",
   credits: "layerstage:credits",
+  addComment: "layerstage:add-comment",
+  listComments: "layerstage:list-comments",
   menuCommand: "layerstage:menu-command",
   testAgent: "layerstage:test-agent",
   listProviders: "layerstage:list-providers",
