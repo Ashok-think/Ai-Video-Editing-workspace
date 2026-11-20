@@ -6,29 +6,50 @@
  * says. A turn that ends without a production_import into the target is a
  * failed Pro production, even if the agent built something natively.
  */
-import { ProjectStore, ProJobs, detectCapabilities, sceneBindings } from "@layerstage/engine";
+import { randomUUID } from "node:crypto";
+import { ProjectStore, ProJobs, detectCapabilities, draftSceneSources, sceneBindings } from "@layerstage/engine";
 import { ASPECT_SIZES, PRO_ASPECTS, PRO_CATEGORIES, PRO_OUTPUTS, TICKS_PER_SECOND, aspectOf, findComposition, proTarget, summarizeTrace, type ProJob, type ProTarget } from "@layerstage/core";
 import { PRO_STRATEGIES, strategyBrief, techniqueStatus, type Capability } from "@layerstage/edits";
-import type { AgentEvent, AgentId } from "@layerstage/agents";
+import type { AgentEvent, AgentId, ModelSelection, TurnModel } from "@layerstage/agents";
 import type { ProStartRequest, ProState } from "../shared/api.ts";
 
 const MAX_PROMPT = 20000;
 const MAX_FIXES = 2;
+type Running = { job_id: string; agent: AgentId; dir: string; selection: ModelSelection; model?: TurnModel; storyboard?: string; settling?: boolean };
+type SendResult = { ok: true } | { ok: false; error: string };
 
 export class ProService {
   /** Running job per project folder, with the agent producing it. */
-  private running = new Map<string, { job_id: string; agent: AgentId; dir: string }>();
+  private running = new Map<string, Running>();
+  private starting = new Set<string>();
   /** Follow-up turns sent per job after an unfinished import (at most MAX_FIXES). */
   private fixes = new Map<string, number>();
 
   constructor(
-    private readonly sendTurn: (agent: AgentId, text: string) => Promise<{ ok: true } | { ok: false; error: string }>,
+    private readonly sendTurn: (dir: string, agent: AgentId, text: string, model: ModelSelection) => Promise<SendResult>,
     private readonly notify: (dir: string) => void,
     private readonly programs: () => Promise<string>,
+    private readonly validateModel: (agent: AgentId, input: unknown) => Promise<ModelSelection>,
   ) {}
+
+  usesAgent(agent: AgentId) {
+    return [...this.running.values()].some((job) => job.agent === agent);
+  }
 
   /** Checks the request, works out the target composition and starts the job. */
   async start(dir: string, request: ProStartRequest): Promise<{ ok: true; job: ProJob } | { ok: false; error: string }> {
+    if (this.running.has(dir) || this.starting.has(dir)) return { ok: false, error: "A Pro production is already running in this project." };
+    this.starting.add(dir);
+    try {
+      return await this.startJob(dir, request);
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    } finally {
+      this.starting.delete(dir);
+    }
+  }
+
+  private async startJob(dir: string, request: ProStartRequest): Promise<{ ok: true; job: ProJob } | { ok: false; error: string }> {
     if (!request || typeof request !== "object") return { ok: false, error: "Invalid Pro request" };
     if (typeof request.agent !== "string" || (request.agent as string) === "demo") return { ok: false, error: "Pro production needs a connected coding agent (Codex, Claude Code, ...). The demo assistant cannot produce videos." };
     const prompt = typeof request.prompt === "string" ? request.prompt.trim().slice(0, MAX_PROMPT) : "";
@@ -37,16 +58,24 @@ export class ProService {
     if (!PRO_CATEGORIES.includes(request.category)) return { ok: false, error: "Unknown creative strategy" };
     const seconds = Number(request.duration_seconds);
     if (!Number.isFinite(seconds) || seconds < 1 || seconds > 600) return { ok: false, error: "The length must be 1 to 600 seconds" };
-    if (this.running.has(dir)) return { ok: false, error: "A Pro production is already running in this project. Cancel it first." };
+    const selection = await this.validateModel(request.agent, request.model);
+    const count = request.variants ?? 1;
+    if (!Number.isInteger(count) || count < 1 || count > 3) return { ok: false, error: "Choose one to three variants." };
+    if (this.usesAgent(request.agent)) return { ok: false, error: "This agent is already working on a Studio production." };
 
     const store = await ProjectStore.open(dir);
     const project = await store.reload();
     const target = await resolveTarget(store, request, seconds);
     const references = (Array.isArray(request.reference_assets) ? request.reference_assets : []).filter((id) => typeof id === "string" && project.assets[id]?.kind === "video").slice(0, 10);
     const assets = (Array.isArray(request.assets) ? request.assets : Object.keys(project.assets)).filter((id) => typeof id === "string" && project.assets[id] && project.assets[id]!.kind !== "font" && !references.includes(id)).slice(0, 400);
+    const caps = await detectCapabilities(store, await this.programs());
     const jobs = new ProJobs(dir);
+    if ((await jobs.latest())?.status === "paused") return { ok: false, error: "Approve or cancel this project's saved storyboard before starting another production." };
     const job = await jobs.create({
       agent: request.agent,
+      ...(request.agent === "codex" ? { model: { requested: selection } } : {}),
+      ...(request.collaborative === true ? { collaboration: { stage: "planning" } } : {}),
+      ...(count > 1 ? { variant: { group: randomUUID(), index: 1, count } } : {}),
       target,
       brief: {
         prompt,
@@ -59,65 +88,140 @@ export class ProService {
       },
       assets,
     });
-    const caps = await detectCapabilities(store, await this.programs());
-    const text = proTurnText(job, project, caps);
-    this.running.set(dir, { job_id: job.job_id, agent: request.agent, dir });
-    const sent = await this.sendTurn(request.agent, text);
-    if (!sent.ok) {
+    const result = await this.runJob(dir, job, proTurnText(job, project, caps));
+    return result.ok ? { ok: true, job } : result;
+  }
+
+  private async runJob(dir: string, job: ProJob, text: string): Promise<SendResult> {
+    const agent = job.agent as AgentId;
+    const selection = job.model?.requested ?? {};
+    const running: Running = { job_id: job.job_id, agent, dir, selection, ...(job.collaboration?.stage === "planning" ? { storyboard: "" } : {}) };
+    this.running.set(dir, running);
+    let sent: SendResult;
+    try {
+      sent = await this.sendTurn(dir, agent, text, job.model?.active ?? selection);
+    } catch (error) {
+      sent = { ok: false, error: (error as Error).message };
+    }
+    if (!sent.ok && this.running.get(dir) === running) {
       this.running.delete(dir);
-      await jobs.finish(job.job_id, "failed", { error: `The agent could not start: ${sent.error}` });
-      this.notify(dir);
-      return { ok: false, error: sent.error };
+      await new ProJobs(dir).finish(job.job_id, "failed", { error: sent.error, model: running.model });
     }
     this.notify(dir);
-    return { ok: true, job };
+    return sent;
+  }
+
+  async approve(dir: string, direction: unknown): Promise<SendResult> {
+    if (this.starting.has(dir) || this.running.has(dir)) return { ok: false, error: "A production is already working." };
+    if (typeof direction !== "string" || direction.length > 2000) return { ok: false, error: "Enter up to 2,000 characters of direction." };
+    this.starting.add(dir);
+    try {
+      const jobs = new ProJobs(dir);
+      const job = await jobs.latest();
+      if (job?.status !== "paused" || !job.collaboration?.storyboard) return { ok: false, error: "There is no saved storyboard ready for approval." };
+      if (this.usesAgent(job.agent as AgentId)) return { ok: false, error: "Wait for this agent's current production to finish." };
+      await this.validateModel(job.agent as AgentId, job.model?.active ?? job.model?.requested);
+      const store = await ProjectStore.open(dir);
+      const caps = await detectCapabilities(store, await this.programs());
+      const checkpoint = await jobs.saveCheckpoint(job, "running", { ...job.collaboration, stage: "approved", direction: direction.trim() });
+      return this.runJob(dir, checkpoint, proTurnText(checkpoint, store.project, caps));
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    } finally {
+      this.starting.delete(dir);
+    }
   }
 
   /** Agent events: the end of the producing agent's turn settles the job. */
-  async onAgentEvent(event: AgentEvent & { agent: AgentId }): Promise<void> {
+  async onAgentEvent(event: AgentEvent & { agent: AgentId; project_dir: string }): Promise<void> {
+    if (event.type === "message") {
+      for (const r of this.running.values()) {
+        if (r.dir === event.project_dir && r.agent === event.agent && r.storyboard !== undefined) r.storyboard = (r.storyboard + event.text).slice(0, 12000);
+      }
+      return;
+    }
+    if (event.type === "model") {
+      for (const r of this.running.values()) {
+        if (r.dir !== event.project_dir || r.agent !== event.agent) continue;
+        r.model = { ...event.model, requested: r.selection };
+        this.notify(r.dir);
+      }
+      return;
+    }
     if (event.type === "tool") {
-      for (const r of this.running.values()) if (r.agent === event.agent) this.notify(r.dir);
+      for (const r of this.running.values()) if (r.dir === event.project_dir && r.agent === event.agent) this.notify(r.dir);
       return;
     }
     if (event.type !== "done" && event.type !== "error") return;
     for (const r of [...this.running.values()]) {
-      if (r.agent !== event.agent) continue;
-      this.running.delete(r.dir);
-      const retry = await this.settle(r.dir, r.job_id, event.type === "error" ? event.message : event.stop_reason === "cancelled" ? "cancelled" : undefined);
+      if (r.dir !== event.project_dir || r.agent !== event.agent || r.settling) continue;
+      r.settling = true;
+      const problem = event.type === "error" ? event.message : event.stop_reason === "cancelled" ? "cancelled" : undefined;
+      const jobs = new ProJobs(r.dir);
+      const job = await jobs.read(r.job_id);
+      if (!job || this.running.get(r.dir) !== r) continue;
+      if (r.storyboard !== undefined && !problem) {
+        if (!r.storyboard.trim()) await jobs.finish(r.job_id, "failed", { error: "The agent finished without a storyboard.", model: r.model });
+        else await jobs.saveCheckpoint(job, "paused", { stage: "planning", storyboard: r.storyboard.trim() }, r.model);
+        this.running.delete(r.dir);
+        this.notify(r.dir);
+        continue;
+      }
+      const retry = await this.settle(r.dir, r.job_id, problem, r.model);
+      if (this.running.get(r.dir) !== r) continue;
       if (retry) {
         // The agent stopped before a successful import: tell it what failed, once or twice, in the same job.
-        this.running.set(r.dir, r);
-        const sent = await this.sendTurn(r.agent, retry);
+        r.settling = false;
+        const sent = await this.sendTurn(r.dir, r.agent, retry, r.model?.active ?? r.selection);
         if (!sent.ok) {
           this.running.delete(r.dir);
-          await new ProJobs(r.dir).finish(r.job_id, "failed", { error: `Could not ask the agent to fix the import: ${sent.error}` });
+          await new ProJobs(r.dir).finish(r.job_id, "failed", { error: `Could not ask the agent to fix the import: ${sent.error}`, model: r.model });
+        }
+      } else {
+        this.running.delete(r.dir);
+        this.fixes.delete(r.job_id);
+        const completed = await jobs.read(r.job_id);
+        if (completed?.status === "succeeded" && completed.variant && completed.variant.index < completed.variant.count) {
+          await this.nextVariant(r.dir, completed, completed.variant);
         }
       }
       this.notify(r.dir);
     }
   }
 
+  private async nextVariant(dir: string, completed: ProJob, variant: NonNullable<ProJob["variant"]>) {
+    const store = await ProjectStore.open(dir);
+    const target = await resolveTarget(store, { ...completed.target, agent: completed.agent as AgentId, prompt: completed.brief.prompt, composition_id: undefined }, completed.target.duration_seconds);
+    const jobs = new ProJobs(dir);
+    const caps = await detectCapabilities(store, await this.programs());
+    const next = await jobs.create({
+      agent: completed.agent, model: completed.model, target, brief: completed.brief, assets: completed.assets,
+      collaboration: completed.collaboration, variant: { ...variant, index: variant.index + 1 },
+    });
+    await this.runJob(dir, next, proTurnText(next, store.project, caps));
+  }
+
   async cancel(dir: string): Promise<void> {
     const r = this.running.get(dir);
     this.running.delete(dir);
     const jobs = new ProJobs(dir);
-    const job = r ? await jobs.read(r.job_id) : await jobs.active();
-    if (job?.status === "running") await jobs.finish(job.job_id, "cancelled", { error: "Cancelled by the person" });
+    const job = r ? await jobs.read(r.job_id) : await jobs.latest();
+    if (job?.status === "running" || job?.status === "paused") await jobs.finish(job.job_id, "cancelled", { error: "Cancelled by the person", model: r?.model });
     this.notify(dir);
   }
 
   /** Decides the outcome from the trace. Returns a follow-up message when the agent should fix an unfinished import. */
-  private async settle(dir: string, jobId: string, problem: string | undefined): Promise<string | undefined> {
+  private async settle(dir: string, jobId: string, problem: string | undefined, model?: TurnModel): Promise<string | undefined> {
     const jobs = new ProJobs(dir);
     const job = await jobs.read(jobId);
     if (!job || job.status !== "running") return undefined;
     const s = summarizeTrace(await jobs.trace(jobId));
     if (problem === "cancelled") {
-      await jobs.finish(jobId, "cancelled", { error: "The agent's turn was cancelled" });
+      await jobs.finish(jobId, "cancelled", { error: "The agent's turn was cancelled", model });
       return undefined;
     }
     if (s.imported && s.imported.composition_id === job.target.composition_id) {
-      await jobs.finish(jobId, "succeeded", { result: { composition_id: s.imported.composition_id, production_id: s.imported.production_id, creative_scenes: s.imported.creative_scenes, techniques: s.imported.techniques } });
+      await jobs.finish(jobId, "succeeded", { model, result: { composition_id: s.imported.composition_id, production_id: s.imported.production_id, creative_scenes: s.imported.creative_scenes, techniques: s.imported.techniques } });
       return undefined;
     }
     const tries = this.fixes.get(jobId) ?? 0;
@@ -135,14 +239,15 @@ export class ProService {
         : s.pro_tools_used.length
           ? `The agent used ${s.pro_tools_used.join(", ")} but did not import a production package into "${job.target.composition_id}".${s.last_error ? ` Last error: ${s.last_error}` : ""}`
           : "The agent finished without using LayerStage's production tools.";
-    await jobs.finish(jobId, "failed", { error: tries ? `${why} (after ${tries} request${tries === 1 ? "" : "s"} to fix it)` : why });
+    await jobs.finish(jobId, "failed", { model, error: tries ? `${why} (after ${tries} request${tries === 1 ? "" : "s"} to fix it)` : why });
     return undefined;
   }
 
   /** What the Production panel shows for Pro jobs. */
   async state(dir: string): Promise<ProState | null> {
     const jobs = new ProJobs(dir);
-    const job = await jobs.latest();
+    const all = await jobs.list();
+    const job = all[0];
     const store = await ProjectStore.open(dir).catch(() => undefined);
     const caps = store ? await detectCapabilities(store, await this.programs()).catch(() => undefined) : undefined;
     const have = new Set((caps?.have ?? []) as Capability[]);
@@ -151,7 +256,10 @@ export class ProService {
     const trace = await jobs.trace(job.job_id);
     const b = job.result ? (await sceneBindings(dir)).filter((x) => x.production.production_id === job.result!.production_id)[0] : undefined;
     const sources = b?.production.sources?.map(({ asset_id: _a, ...s }) => s);
-    return { ...(sources ? { sources } : {}), job, trace: trace.slice(-200), summary: summarizeTrace(trace), strategy: PRO_STRATEGIES[job.target.category].name, capabilities: caps ?? { have: [], details: {}, missing: {} }, techniques, running: this.running.has(dir) };
+    const model = this.running.get(dir)?.model;
+    const variants = job.variant ? all.filter((item) => item.variant?.group === job.variant!.group && item.result).reverse().map((item) => item.result!) : undefined;
+    const draftScenes = job.status === "running" ? (await draftSceneSources(dir, job.job_id, job.target.duration_seconds)).map(({ id, name, duration }) => ({ id, name, duration })) : undefined;
+    return { ...(sources ? { sources } : {}), variants, draftScenes, job: model ? { ...job, model } : job, trace: trace.slice(-200), summary: summarizeTrace(trace), strategy: PRO_STRATEGIES[job.target.category].name, capabilities: caps ?? { have: [], details: {}, missing: {} }, techniques, running: this.running.has(dir) };
   }
 }
 
@@ -189,7 +297,7 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
   return [
     `LayerStage Pro production job ${job.job_id}`,
     "",
-    "Mode: Pro production (not Native Editor Mode). Produce an original, professional video as a production package with the production_* tools. video_build, storyboard_create, director_create, director_replan, cinematic_edit and composition_animate are refused during this job. If the Pro workflow fails, say so plainly and stop.",
+    "Mode: AI Creative Studio. Produce an original video as a production package with the production_* tools. If the workflow fails, identify the failing operation and stop for a fallback decision.",
     "",
     "Target (a contract; production_import refuses a package that differs):",
     `- composition: "${t.composition_id}" (${comp ? "the person's selected, empty composition" : "a new composition LayerStage creates on import"})`,
@@ -203,7 +311,7 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
     b.mood ? `- mood: ${b.mood}` : null,
     b.audience ? `- audience: ${b.audience}` : null,
     b.goal ? `- goal / call to action: ${b.goal}` : null,
-    b.reference_assets?.length ? `- reference video(s): ${b.reference_assets.join(", ")}. Call reference_analyze with each asset_id, look at the frames it returns, and write in your reply which measured traits (cut rhythm, shot lengths, colour, layouts, typography you saw) you adapted. Never place the reference itself.` : null,
+    b.reference_assets?.length ? `- reference video(s): ${b.reference_assets.join(", ")}. Call reference_profile for the measured timing, framing, motion, audio cues and example frames. Use reference_interpret to record visual observations with timestamps and confidence. Describe which choices you adapted. Reference footage, artwork and sound are analysis inputs only.` : null,
     b.reference_urls?.length ? `- reference links: ${b.reference_urls.join(", ")}. Call reference_analyze with each url; if it reports the link cannot be opened, tell the person that it was not analysed and offer a local upload. Never claim you analysed it.` : null,
     "",
     assets.length ? `Media the person offered (all optional; use what serves the video, copy it in with production_add_media):\n${assets.join("\n")}` : "No media was offered: create the visuals yourself as original creative scenes (no stock media unless the person approves a licensed source).",
@@ -212,15 +320,23 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
     "",
     strategyBrief(t),
     "",
+    job.variant ? `This is variant ${job.variant.index} of ${job.variant.count}. Give it an independent storyboard, composition system, shot rhythm and creative angle. Keep earlier compositions intact. A palette swap is insufficient.` : null,
+    job.collaboration?.stage === "approved" ? `The person approved the saved storyboard below.${job.collaboration.direction ? ` Direction: ${job.collaboration.direction}\n` : "\n"}${job.collaboration.storyboard ?? ""}` : null,
+    ...(job.collaboration?.stage === "planning" ? [
+      "Storyboard checkpoint: call production_workspace for the contract and inspect the reference using reference_profile (or reference_analyze for links) where available. Separate measured findings from visual interpretation. Anchor creative observations to timestamps.",
+      "In your reply, present two or three different directions and recommend one. Include a timed storyboard with independent picture cuts, narration and sound cues, the intended subjects and assets, transitions and a short rights or availability note. If variants were requested, propose a different direction for each.",
+      "End your reply after the plan. The person will approve or give direction in LayerStage before source production.",
+    ] : [
     "Steps:",
     "1. production_workspace: read the target, strategy, techniques (with what is available) and the README.",
-    "2. Plan a shot list that totals exactly the target length: scene by scene, what is seen, the type and motion, the sound. Choose techniques from the registry and use them for real.",
-    "3. Write original creative scenes with production_write_file (scenes/<id>/index.html + scripts): HTML/CSS/SVG/Canvas 2D/WebGL, deterministic from window.layerstage.seek(t), designed for this brief. At least one must be a sophisticated original animation, not a text card. Design bar: every frame has a clear focal subject filling the frame, depth (foreground, midground, background), purposeful motion and strong contrast; no dark empty frames with a small centred object. Declare parameters the person can change (colours, words, speed, density).",
+    "2. Plan the visible subject, composition, licensed source or original artwork, animation, typography, and audio for each scene. Keep continuous narration independent from picture cuts. Use insert shots and reveals inside clauses where justified. List the timecodes separately for visuals, narration, music and effects. Derive framing, hierarchy, compositing, motion and pacing from evidenced reference frames.",
+    "3. Write original creative scenes with production_write_file (scenes/<id>/index.html + scripts): HTML/CSS/SVG/Canvas 2D/WebGL, deterministic from window.layerstage.seek(t), designed for this brief. For source photos, copy the project asset with production_add_media and scene_id, then use scene_path in HTML. Design scenes with clear focal subjects, depth and purposeful motion. Declare parameters the person can change, and link HTML/SVG elements with data-layerstage-id and data-layerstage-param where supported.",
     "4. production_render_scene each creative scene (source_dir scenes/<scene id>); look at the frames, fix what is weak and render again. Render the final version once at its full scene length with its default parameter values, so production_import reuses it.",
     "5. Write manifest.json with production_write_file: stage exactly as the target, duration exactly the target, category, techniques (ids you really used), sources with usage/licence/origin, texts as native text (inside the safe zone), audio entries separate (music, narration, ambient, sfx; every sfx has a cue), soundtrack plan with intended silences.",
     `6. production_import with the workspace. It goes into "${t.composition_id}". If it reports issues, fix the manifest or files and call production_import again until it succeeds; do not stop at the first error.`,
     `7. Read production_import's warnings, then preview_sheet and audio_review on "${t.composition_id}"; fix every problem (re-import an improved package, or patch single layers). No moment may be an empty or nearly black frame unless the brief calls for it; textures such as dust, grain or light leaks belong inside a richer scene, not alone.`,
-    "8. Reply in 3–6 short lines: what you made, the techniques you used, which parts are editable (texts, clips, scene parameters, audio), and anything that failed or was not available.",
+    "8. Inspect the actual rendered frames, use visual_review and audio_review, then patch the specific scenes with issues. Summarize what you made, which parts are editable and what was unavailable.",
+    ]),
   ]
     .filter((l) => l !== null)
     .join("\n");

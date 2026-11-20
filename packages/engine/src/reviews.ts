@@ -53,6 +53,7 @@ export interface NewComment {
   author: ReviewAuthor;
   /** Override the resolved targets (for example when the person picked a layer from the candidates). */
   targets?: string[];
+  approval_required?: boolean;
 }
 
 /** One writer at a time per process; writes are atomic renames, so readers never see half a file. */
@@ -137,6 +138,7 @@ export class ReviewStore {
       base_revision: project.revision,
       targets,
       status: "open",
+      ...(input.approval_required ? { approval_required: true } : {}),
     };
     await this.mutate((f) => f.comments.push(comment));
     return { comment, candidates };
@@ -149,7 +151,17 @@ export class ReviewStore {
       c.status = status;
       if (resolution) c.resolution = resolution;
       else delete c.resolution;
+      if (status !== "open") delete c.proposal;
       return c;
+    });
+  }
+
+  async saveProposal(commentId: string, proposal: NonNullable<ReviewComment["proposal"]>) {
+    return this.mutate((file) => {
+      const comment = file.comments.find((item) => item.comment_id === commentId);
+      if (!comment || comment.status !== "open" || !comment.approval_required) throw new ReviewError("This review comment cannot accept a proposal.");
+      comment.proposal = proposal;
+      return comment;
     });
   }
 
@@ -166,6 +178,22 @@ export type ReviewApplyResult =
   | { ok: false; reason: "no_change"; message: string }
   | { ok: false; reason: "patch_failed"; result: Exclude<PatchResult, { ok: true }> };
 
+type ReviewInput = { comment_id: string; base_revision: number; ops: PatchOp[]; actor: string; summary?: string };
+
+export function previewReviewPatch(project: Project, comment: ReviewComment, input: ReviewInput):
+  { ok: true; result: Extract<PatchResult, { ok: true }> } | Extract<ReviewApplyResult, { ok: false }> {
+  if (comment.status !== "open") return { ok: false, reason: "not_open", status: comment.status };
+  const scope = { node_ids: comment.targets, variables: privateVariables(project, comment.targets) };
+  const violations = checkPatchScope(input.ops, scope);
+  if (violations.length) return { ok: false, reason: "out_of_scope", violations };
+  const dry = applyPatch(project, { base_revision: input.base_revision, ops: input.ops });
+  if (!dry.ok) return { ok: false, reason: "patch_failed", result: dry };
+  if (!dry.diff.nodes.changed.length && !dry.diff.nodes.added.length && !dry.diff.nodes.removed.length && !dry.diff.variables.length) {
+    return { ok: false, reason: "no_change", message: "The patch does not change the marked layers." };
+  }
+  return { ok: true, result: dry };
+}
+
 /**
  * Applies an agent's change for one comment: checks the scope, applies the
  * patch with the usual revision check, checks the diff once more against the
@@ -174,19 +202,12 @@ export type ReviewApplyResult =
 export async function applyReviewPatch(
   store: ProjectStore,
   reviews: ReviewStore,
-  input: { comment_id: string; base_revision: number; ops: PatchOp[]; actor: string; summary?: string },
+  input: ReviewInput,
 ): Promise<ReviewApplyResult> {
   const comment = await reviews.get(input.comment_id);
-  if (comment.status !== "open") return { ok: false, reason: "not_open", status: comment.status };
   const before = await store.reload();
-  const scope = { node_ids: comment.targets, variables: privateVariables(before, comment.targets) };
-  const violations = checkPatchScope(input.ops, scope);
-  if (violations.length) return { ok: false, reason: "out_of_scope", violations };
-  // A patch that changes nothing must not close the comment.
-  const dry = applyPatch(before, { base_revision: before.revision, ops: input.ops });
-  if (dry.ok && !dry.diff.nodes.changed.length && !dry.diff.nodes.added.length && !dry.diff.nodes.removed.length && !dry.diff.variables.length) {
-    return { ok: false, reason: "no_change", message: "These operations would not change the target. Put the new values in update_node's \"set\" (see example_ops in review_comments)." };
-  }
+  const checked = previewReviewPatch(before, comment, input);
+  if (!checked.ok) return checked;
   const result = await store.apply({ base_revision: input.base_revision, ops: input.ops, actor: input.actor, message: `Comment ${comment.comment_id}: ${comment.text.slice(0, 120)}` });
   if (!result.ok) return { ok: false, reason: "patch_failed", result };
   const allowed = new Set(comment.targets);

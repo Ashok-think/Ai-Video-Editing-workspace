@@ -5,10 +5,10 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Film, Image as ImageIcon, Music, Play, Plus, Sparkles, Square, Upload, Wand2 } from "lucide-react";
-import { TICKS_PER_SECOND, findComposition, isVisualNode, ticksPerFrame, type Adjust, type Node, type Project } from "@layerstage/core";
+import { TICKS_PER_SECOND, findComposition, isVisualNode, ticksPerFrame, type Adjust, type AudioRole, type Node, type Project } from "@layerstage/core";
 import { DEFAULT_SECONDS, LOOKS, addAudio, applyLook, applyStyleToText, detectBeats, lookAdjust, planAutoCut, setMotion, type Look } from "@layerstage/edits";
 import { adjustFilter } from "@layerstage/render";
-import { SFX_LIBRARY, type LibrarySound } from "@layerstage/sfx";
+import { SFX_LIBRARY, soundAssetId, type LibrarySound } from "@layerstage/sfx";
 import { WEB_IMPORT_ACCEPT } from "../backend.ts";
 import { librarySoundUrl } from "../font-library.ts";
 import { decodeAudio } from "../media.ts";
@@ -213,62 +213,90 @@ export function AdjustLibrary() {
 
 // ------------------------------------------------------------------ sounds
 
+const SOUND_PURPOSES = [
+  ["all", "All sounds"], ["hit", "Impacts"], ["whoosh", "Whooshes"], ["build-up", "Risers"],
+  ["ambient", "Ambience"], ["transition", "Transitions"], ["ui", "Interface"], ["music", "Music"], ["voice", "Voice"],
+] as const;
+
 export function SoundsLibrary() {
   const comp = useComposition();
+  const project = useEditor((s) => s.project);
   const backend = useEditor((s) => s.backend);
   const edit = useEditor((s) => s.edit);
   const select = useEditor((s) => s.select);
   const setNotice = useEditor((s) => s.setNotice);
   const audio = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState<string>();
-  if (!comp || !backend) return null;
-  const preview = (s: LibrarySound) => {
-    const url = librarySoundUrl(s);
+  const [purpose, setPurpose] = useState<(typeof SOUND_PURPOSES)[number][0]>("all");
+  useEffect(() => () => audio.current?.pause(), []);
+  if (!comp || !backend || !project) return null;
+  const preview = (id: string, url: string | undefined) => {
     if (!url) return;
     audio.current?.pause();
+    if (playing === id) { setPlaying(undefined); return; }
     audio.current = new Audio(url);
-    setPlaying(s.id);
+    setPlaying(id);
     audio.current.onended = () => setPlaying(undefined);
     void audio.current.play().catch(() => setPlaying(undefined));
   };
-  const add = async (s: LibrarySound) => {
-    if (comp.kind !== "video") return setNotice({ kind: "info", text: "Sound effects go in video compositions." });
+  const add = async (id: string, label: string, role: AudioRole, library?: LibrarySound) => {
+    if (comp.kind !== "video") return setNotice({ kind: "info", text: "Audio goes in video compositions." });
     try {
-      const added = await backend.addLibrarySound(s.id);
-      useEditor.getState().adopt(added.project);
+      const added = library ? await backend.addLibrarySound(id) : undefined;
+      if (added) useEditor.getState().adopt(added.project);
       const state = useEditor.getState();
       const c = findComposition(state.project!, comp.composition_id);
       if (!c || c.kind !== "video") return;
       const tpf = ticksPerFrame(c.fps);
-      const built = addAudio(state.project!, c, added.asset_id, Math.round(state.tick / tpf) * tpf, "sfx");
+      const built = addAudio(state.project!, c, added?.asset_id ?? id, Math.round(state.tick / tpf) * tpf, role);
       const op = built.ops[0];
       if (op?.op === "add_node" && op.node.type === "audio") {
-        op.node.fade_in = 0;
-        op.node.fade_out = 0;
-        op.node.name = s.label;
+        if (role === "sfx") { op.node.fade_in = 0; op.node.fade_out = 0; }
+        op.node.name = label;
       }
-      if (await edit(`Add ${s.label}`, built.ops)) select(built.id);
+      if (await edit(`Add ${label}`, built.ops)) select(built.id);
     } catch (e) {
       setNotice({ kind: "error", text: (e as Error).message });
     }
   };
+  const library = SFX_LIBRARY.filter((sound) => purpose === "all" || purpose === sound.category || (purpose === "whoosh" && /whoosh|swoosh/.test(sound.id)));
+  const roles = new Map(project.compositions.flatMap((item) => item.nodes.flatMap((node) => node.type === "audio" ? [[node.asset_id, node.role] as const] : [])));
+  const local = Object.entries(project.assets).flatMap(([id, asset]) => {
+    if (asset.kind !== "audio" || SFX_LIBRARY.some((sound) => soundAssetId(sound) === id)) return [];
+    const label = asset.path.split("/").at(-1) ?? id;
+    const kind = /ambien/.test(id) ? "ambient" : roles.get(id) ?? (/voice|narrat/i.test(id) ? "voice" : /music|song|bed/i.test(id) ? "music" : "sfx");
+    return purpose === "all" || purpose === kind ? [{ id, label, role: kind === "ambient" ? "sfx" as const : kind }] : [];
+  });
   return (
     <div className="sound-list" data-testid="sounds-library">
-      {SFX_LIBRARY.map((s) => (
+      <label className="field"><span className="field-label">Purpose</span>
+        <select value={purpose} onChange={(event) => setPurpose(event.target.value as typeof purpose)}>
+          {SOUND_PURPOSES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </label>
+      {library.map((s) => (
         <div key={s.id} className="sound-row" data-testid={`sound-${s.id}`}>
-          <button className="icon-button" aria-label={`Listen to ${s.label}`} onClick={() => preview(s)}>
+          <button className="icon-button" aria-label={`Listen to ${s.label}`} onClick={() => preview(s.id, librarySoundUrl(s))}>
             {playing === s.id ? <Square size={12} /> : <Play size={13} />}
           </button>
           <span className="sound-name">
             <span>{s.label}</span>
             <span className="muted">{s.seconds.toFixed(1)} s</span>
           </span>
-          <button className="btn small" data-testid={`sound-add-${s.id}`} title="Add at the playhead" onClick={() => void add(s)}>
+          <button className="btn small" data-testid={`sound-add-${s.id}`} title="Add at the playhead" onClick={() => void add(s.id, s.label, "sfx", s)}>
             <Plus size={12} /> Add
           </button>
         </div>
       ))}
-      <p className="panel-foot">Made for LayerStage and free to use (CC0). Added at the playhead as its own clip.</p>
+      {local.map((item) => <div className="sound-row" key={item.id}>
+        <button className="icon-button" aria-label={`Listen to ${item.label}`} onClick={() => preview(item.id, backend.assetUrl(project, item.id))}>
+          {playing === item.id ? <Square size={12} /> : <Play size={13} />}
+        </button>
+        <span className="sound-name">{item.label}</span>
+        <button className="btn small" onClick={() => void add(item.id, item.label, item.role)}><Plus size={12} /> Add</button>
+      </div>)}
+      {!local.length && !library.length && <p className="panel-foot">Import audio from the Media panel to use it here.</p>}
+      {library.length > 0 && <p className="panel-foot">Bundled effects are CC0. Sounds are added at the playhead as separate clips.</p>}
     </div>
   );
 }

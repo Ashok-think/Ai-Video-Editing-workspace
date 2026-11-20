@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { SceneFrameResult } from "../../../shared/api.ts";
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -910,6 +911,7 @@ export function SceneSection({ node }: { node: VideoNode }) {
   const [values, setValues] = useState<Record<string, string | number | boolean>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
+  const [live, setLive] = useState(false);
   useEffect(() => {
     let live = true;
     void backend?.sceneInfo(node.node_id).then((i) => {
@@ -957,6 +959,7 @@ export function SceneSection({ node }: { node: VideoNode }) {
         </label>
       ))}
       <div className="row-actions">
+        {info.renderer === "html" && backend.kind === "desktop" && <button className="btn small ghost" data-testid="scene-live" aria-expanded={live} onClick={() => setLive(!live)}>{live ? "Hide live preview" : "Live preview"}</button>}
         <button className="btn small" data-testid="scene-rerender" disabled={!changed || busy || !info.rerenderable} onClick={() => void rerender()}>
           {busy ? "Rendering…" : "Apply and rerender"}
         </button>
@@ -966,6 +969,7 @@ export function SceneSection({ node }: { node: VideoNode }) {
           </button>
         )}
       </div>
+      {live && info.renderer === "html" && <LiveSceneFrame node={node} values={values} />}
       {message && (
         <p className="panel-note" data-testid="scene-message">
           {message}
@@ -982,6 +986,52 @@ export function SceneSection({ node }: { node: VideoNode }) {
       </details>
     </Section>
   );
+}
+
+function LiveSceneFrame({ node, values }: { node: VideoNode; values: Record<string, string | number | boolean> }) {
+  const backend = useEditor((state) => state.backend);
+  const tick = useEditor((state) => state.playing ? undefined : state.tick);
+  const [resolution, setResolution] = useState<540 | 720>(540);
+  const [frame, setFrame] = useState<SceneFrameResult>();
+  const position = ticksToSeconds(Math.max(0, (tick ?? 0) - (node.timing?.start ?? 0)) + (node.source_start ?? 0));
+  useEffect(() => {
+    if (!backend || tick === undefined) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const result = await backend.sceneFrame(node.node_id, values, position, resolution);
+        if (!stopped) setFrame(result);
+      } catch (error) {
+        if (!stopped) setFrame({ ok: false, error: (error as Error).message });
+      } finally {
+        if (!stopped) timer = setTimeout(() => void refresh(), 900);
+      }
+    };
+    timer = setTimeout(() => void refresh(), 75);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [backend, node.node_id, position, resolution, tick, values]);
+
+  return <div className="live-scene-preview">
+    <label className="field"><span className="field-label">Preview resolution</span>
+      <select value={resolution} onChange={(event) => setResolution(Number(event.target.value) === 720 ? 720 : 540)}>
+        <option value={540}>540p</option><option value={720}>720p</option>
+      </select>
+    </label>
+    {frame?.ok && <img data-testid="scene-live-frame" src={frame.url} alt="Live scene at the current playhead" />}
+    {frame?.ok && Boolean(frame.elements?.length) && <label className="field"><span className="field-label">Source elements</span>
+      <select data-testid="scene-elements" defaultValue="" onChange={(event) => {
+        const parameter = frame.elements?.find((element) => element.id === event.target.value)?.parameter;
+        if (parameter) document.querySelector<HTMLElement>(`[data-testid="scene-param-${CSS.escape(parameter)}"] :is(input, select)`)?.focus();
+      }}>
+        <option value="">Choose an element</option>
+        {frame.elements?.map((element) => <option value={element.id} key={element.id}>{element.label}{element.parameter ? "" : " · source only"}</option>)}
+      </select>
+    </label>}
+    <p className="muted small" role="status">
+      {tick === undefined ? "Pause playback to inspect a source frame." : !frame ? "Loading live scene…" : frame.ok ? `Source frame ${frame.frame} · ${Math.round(frame.ms)} ms` : frame.error}
+    </p>
+  </div>;
 }
 
 /** Swaps the clip's file for one the person picks; the clip keeps its place and is shortened to fit the new file. */

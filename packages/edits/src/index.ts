@@ -18,3 +18,4 @@ export * from "./creative/compile.ts";
 export * from "./pro-techniques.ts";
 export * from "./pro-strategies.ts";
 export * from "./reference-plan.ts";
+export * from "./subshots.ts";

@@ -30,7 +30,7 @@ import {
   type ProTarget,
   type Node,
   type PatchOp,
-  type ProductionManifest,
+  ProductionManifest,
   type SceneParam,
   type TextNode,
 } from "@layerstage/core";
@@ -76,8 +76,18 @@ export function sceneRendererCommand(): string[] | undefined {
   }
 }
 
-/** Renders an HTML scene in the separate sandboxed renderer process. Killed on timeout or abort. */
-export async function renderSceneProcess(job: SceneRenderJob, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<SceneRenderOutcome> {
+let sceneRenderQueue: Promise<unknown> = Promise.resolve();
+
+/** A workspace client renders one full-resolution scene at a time. */
+export function renderSceneProcess(job: SceneRenderJob, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<SceneRenderOutcome> {
+  const next = sceneRenderQueue.then(() => runSceneProcess(job, options));
+  sceneRenderQueue = next.catch(() => undefined);
+  return next;
+}
+
+/** Renders in a separate sandboxed process and stops it on timeout or abort. */
+async function runSceneProcess(job: SceneRenderJob, options: { timeoutMs?: number; signal?: AbortSignal }): Promise<SceneRenderOutcome> {
+  if (options.signal?.aborted) return { ok: false, frames: 0, ms: 0, error: "Cancelled", blocked: [] };
   const cmd = sceneRendererCommand();
   if (!cmd) return { ok: false, frames: 0, ms: 0, error: "The scene renderer is not available here: start this from the LayerStage app (it sets LAYERSTAGE_SCENE_RENDERER).", blocked: [] };
   const file = path.join(os.tmpdir(), `layerstage-scene-${randomBytes(6).toString("hex")}.json`);
@@ -88,6 +98,7 @@ export async function renderSceneProcess(job: SceneRenderJob, options: { timeout
   const child = spawn(cmd[0]!, [...cmd.slice(1), "--render-scene", file], { stdio: ["ignore", "ignore", "pipe"], env, windowsHide: true });
   let err = "";
   child.stderr.on("data", (d: Buffer) => (err = (err + d.toString()).slice(-3000)));
+  child.on("error", (error) => { err = error.message; });
   const kill = () => child.kill("SIGKILL");
   options.signal?.addEventListener("abort", kill, { once: true });
   const timer = setTimeout(kill, options.timeoutMs ?? 10 * 60_000);
@@ -143,9 +154,9 @@ export interface ProductionBindings {
 }
 
 /** Cache file of one scene render: keyed by the scene source, its values and the output size, shared by import and rerender. */
-async function sceneCacheFile(projectDir: string, sceneId: string, root: string, params: Record<string, unknown>, width: number, height: number, fps: number, duration: number): Promise<{ file: string; key: string }> {
+async function sceneCacheFile(projectDir: string, sceneId: string, root: string, params: Record<string, unknown>, width: number, height: number, fps: number, duration: number, entry = "index.html"): Promise<{ file: string; key: string }> {
   const sorted = Object.fromEntries(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)));
-  const key = createHash("sha256").update(await hashTree(root)).update(JSON.stringify(sorted)).update(`${width}x${height}@${fps}:${duration}`).digest("hex").slice(0, 16);
+  const key = createHash("sha256").update(await hashTree(root)).update(JSON.stringify(["html-renderer-1", entry, width, height, fps, duration, sorted])).digest("hex").slice(0, 16);
   return { file: path.join(projectDir, SCENE_CACHE_DIR, `${sceneId}-${key}.mp4`), key };
 }
 
@@ -154,8 +165,8 @@ async function sceneCacheFile(projectDir: string, sceneId: string, root: string,
  * production_import does not render it again when the scene is imported with the same source,
  * parameter values, size, frame rate and length.
  */
-export async function cacheSceneRender(projectDir: string, sceneId: string, root: string, params: Record<string, unknown>, width: number, height: number, fps: number, duration: number, file: string): Promise<string> {
-  const { file: out } = await sceneCacheFile(projectDir, sceneId, root, params, width, height, fps, duration);
+export async function cacheSceneRender(projectDir: string, sceneId: string, root: string, params: Record<string, unknown>, width: number, height: number, fps: number, duration: number, file: string, entry?: string): Promise<string> {
+  const { file: out } = await sceneCacheFile(projectDir, sceneId, root, params, width, height, fps, duration, entry);
   await mkdir(path.dirname(out), { recursive: true });
   await copyFile(file, out);
   return out;
@@ -277,7 +288,7 @@ export async function importProduction(store: ProjectStore, packageDir: string, 
     let ms: number | undefined;
     if (s.renderer === "html") {
       const root = path.join(kept, s.source_dir);
-      const { file: out } = await sceneCacheFile(store.dir, s.id, root, params, m.stage.width, m.stage.height, m.stage.fps, s.duration);
+      const { file: out } = await sceneCacheFile(store.dir, s.id, root, params, m.stage.width, m.stage.height, m.stage.fps, s.duration, s.entry);
       await mkdir(path.dirname(out), { recursive: true });
       options.onProgress?.(`Rendering scene "${s.name}" (${s.technique})`);
       const r = (await stat(out).then((x) => x.size > 0, () => false)) ? { ok: true, frames: 0, ms: 0, blocked: [] as string[] } : await render({ root, entry: s.entry!, params, width: m.stage.width, height: m.stage.height, fps: m.stage.fps, duration: s.duration, out });
@@ -476,6 +487,21 @@ export interface SceneInfo {
   source_files: string[];
 }
 
+export async function scenePreviewInput(store: ProjectStore, nodeId: string, values: Record<string, unknown>, seconds: number) {
+  const bindings = await sceneBindings(store.dir);
+  const binding = bindings.flatMap(({ production }) => production.scenes).find((item) => item.node_id === nodeId);
+  if (!binding || binding.renderer !== "html" || !binding.entry) return undefined;
+  const node = findComposition(store.project, binding.composition_id)?.nodes.find((item) => item.node_id === nodeId);
+  if (node?.type !== "video" || !Number.isFinite(binding.fps) || binding.fps <= 0 || !Number.isFinite(binding.duration)) return undefined;
+  const root = await resolveInside(store.dir, binding.root);
+  const entry = await resolveInside(root, binding.entry);
+  const frame = Math.min(Math.max(0, Math.round(binding.duration * binding.fps) - 1), Math.max(0, Math.round(seconds * binding.fps)));
+  return {
+    root, entry, frame, fps: binding.fps, width: binding.width, height: binding.height,
+    params: resolveSceneParams(binding.params, { ...binding.renders[node.asset_id], ...values }),
+  };
+}
+
 /** The source-backed scene a clip shows, or undefined for ordinary clips. */
 export async function sceneInfo(store: ProjectStore, nodeId: string): Promise<SceneInfo | undefined> {
   for (const { production } of await sceneBindings(store.dir)) {
@@ -521,8 +547,9 @@ export async function rerenderScene(store: ProjectStore, nodeId: string, values:
   const b = hit.production.scenes.find((s) => s.node_id === nodeId)!;
   if (b.renderer !== "html" || !b.entry) return { ok: false, cached: false, ms: 0, error: `"${b.name}" was rendered by the agent with ${b.technique}; ask the agent to change it (Modify with AI).` };
   const params = resolveSceneParams(b.params, values);
-  const root = path.join(store.dir, b.root);
-  const { file: out, key } = await sceneCacheFile(store.dir, b.scene_id, root, params, b.width, b.height, b.fps, b.duration);
+  const root = await resolveInside(store.dir, b.root);
+  await resolveInside(root, b.entry);
+  const { file: out, key } = await sceneCacheFile(store.dir, b.scene_id, root, params, b.width, b.height, b.fps, b.duration, b.entry);
   let cached = await stat(out).then((s) => s.size > 0, () => false);
   if (!cached) {
     await mkdir(path.dirname(out), { recursive: true });
@@ -556,13 +583,43 @@ export async function rerenderScene(store: ProjectStore, nodeId: string, values:
 }
 
 /** Folder an agent may write a production into, inside the project. */
-export async function productionWorkspace(projectDir: string): Promise<string> {
-  const dir = path.join(projectDir, "creative", "workspace", `job-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`);
+export async function productionWorkspace(projectDir: string, jobId?: string): Promise<string> {
+  if (jobId && !/^pro-[a-z0-9-]{4,60}$/.test(jobId)) throw new Error("Invalid production job ID.");
+  const creative = await resolveInside(projectDir, "creative");
+  await mkdir(creative, { recursive: true });
+  const workspace = await resolveInside(creative, "workspace");
+  await mkdir(workspace, { recursive: true });
+  const dir = await resolveInside(workspace, jobId ?? `job-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`);
   await mkdir(path.join(dir, "media"), { recursive: true });
   await mkdir(path.join(dir, "scenes"), { recursive: true });
   await mkdir(path.join(dir, "renders"), { recursive: true });
   await writeFile(path.join(dir, "README.md"), PRODUCTION_README);
   return dir;
+}
+
+export async function draftSceneSources(projectDir: string, jobId: string, seconds: number) {
+  if (!/^pro-[a-z0-9-]{4,60}$/.test(jobId)) return [];
+  const workspace = await resolveInside(projectDir, `creative/workspace/${jobId}`);
+  const parsedManifest = await readFile(path.join(workspace, "manifest.json"), "utf8")
+    .then((contents) => ProductionManifest.safeParse(JSON.parse(contents)), () => undefined).catch(() => undefined);
+  const manifest = parsedManifest?.success ? parsedManifest.data : undefined;
+  const directories = await readdir(path.join(workspace, "scenes"), { withFileTypes: true }).catch(() => []);
+  const sources = await Promise.all(directories.filter((item) => item.isDirectory()).slice(0, 100).map(async ({ name: id }) => {
+    const declared = manifest?.scenes.find((scene) => scene.type === "creative" && scene.source_dir === `scenes/${id}`);
+    if (declared?.type === "creative" && declared.renderer !== "html") return undefined;
+    try {
+      const root = await resolveInside(workspace, `scenes/${id}`);
+      const entry = await resolveInside(root, declared?.type === "creative" ? declared.entry ?? "index.html" : "index.html");
+      if (!(await stat(entry)).isFile()) return undefined;
+      return {
+        id, name: declared?.name ?? id, duration: Math.min(seconds, declared?.duration ?? seconds),
+        root, entry, params: resolveSceneParams(declared?.type === "creative" ? declared.params ?? [] : []),
+      };
+    } catch {
+      return undefined;
+    }
+  }));
+  return sources.filter((item) => item !== undefined);
 }
 
 export const PRODUCTION_README = `# LayerStage production workspace
@@ -574,6 +631,7 @@ Layout:
 - manifest.json   (format "layerstage.production", version 1; see production_import's description)
 - media/          footage, music, narration and sound effects you use (copy them in)
 - scenes/<id>/    the source of each creative scene; for HTML scenes an index.html with its own JS/CSS/assets
+  Give editable HTML or SVG elements a stable data-layerstage-id and link them to a declared parameter using data-layerstage-param. They appear in the live scene inspector. Canvas content is represented by its scene parameters.
 - renders/        your renders of external scenes and of the whole video (preview.mp4)
 
 HTML scene contract (LayerStage renders these itself, so the person can change their parameters):

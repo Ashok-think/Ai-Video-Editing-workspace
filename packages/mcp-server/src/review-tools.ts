@@ -19,7 +19,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { Id, Interpretation, PatchOp, ReferenceStyleProfile, ReviewMark, buildEditRequest, findComposition, secondsToTicks, ticksToSeconds, type PatchResult } from "@layerstage/core";
 import { planFromReference } from "@layerstage/edits";
-import { LocalRenderer, ProjectStore, ReviewStore, analyzeVideo, applyReviewPatch, buildDirectedInStore, extractPalette, fingerprintFrom, measureReferenceProfile, realShots, saveReferenceProfile, verifyPreserved, visualReview } from "@layerstage/engine";
+import { LocalRenderer, ProjectStore, ReviewStore, analyzeVideo, applyReviewPatch, buildDirectedInStore, extractPalette, fingerprintFrom, measureReferenceProfile, previewReviewPatch, realShots, saveReferenceProfile, verifyPreserved, visualReview } from "@layerstage/engine";
 
 type ToolResult = { content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[]; isError?: boolean };
 const json = (value: unknown, isError = false): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }], ...(isError ? { isError: true } : {}) });
@@ -232,7 +232,16 @@ export function registerReviewTools(server: McpServer, ctx: ReviewToolContext): 
       guard(async () => {
         const store = await current();
         const reviews = new ReviewStore(store.dir);
-        const r = await applyReviewPatch(store, reviews, { comment_id: input.comment_id, base_revision: input.base_revision, ops: input.ops as never, actor: actor(), ...(input.summary ? { summary: input.summary } : {}) });
+        const request = { comment_id: input.comment_id, base_revision: input.base_revision, ops: input.ops as never, actor: actor().slice(0, 100), ...(input.summary ? { summary: input.summary } : {}) };
+        const comment = await reviews.get(input.comment_id);
+        if (comment.approval_required) {
+          const proposed = previewReviewPatch(await store.reload(), comment, request);
+          if (!proposed.ok) return proposed.reason === "patch_failed" ? patchFailure(proposed.result) : json(proposed, true);
+          const { comment_id: _commentId, ...proposal } = request;
+          const saved = await reviews.saveProposal(comment.comment_id, proposal);
+          return json({ ok: true, status: "pending_approval", comment: saved, diff: proposed.result.diff });
+        }
+        const r = await applyReviewPatch(store, reviews, request);
         if (!r.ok) {
           if (r.reason === "patch_failed") return patchFailure(r.result);
           return json(r, true);
@@ -244,7 +253,7 @@ export function registerReviewTools(server: McpServer, ctx: ReviewToolContext): 
 }
 
 /** Renders a frame and draws a mark on it, scaled to at most PREVIEW_MAX wide. */
-export async function renderMarkedFrame(projectDir: string, project: import("@layerstage/core").Project, compositionId: string, tick: number, points: [number, number][], kind: "circle" | "freehand" | "box"): Promise<Buffer> {
+export async function renderMarkedFrame(projectDir: string, project: import("@layerstage/core").Project, compositionId: string, tick: number, points: [number, number][], kind: import("@layerstage/core").ReviewMark["kind"]): Promise<Buffer> {
   const comp = findComposition(project, compositionId);
   if (!comp) throw new Error(`Unknown composition "${compositionId}"`);
   const renderer = new LocalRenderer(projectDir);
@@ -264,9 +273,19 @@ export async function renderMarkedFrame(projectDir: string, project: import("@la
     if (kind === "box") {
       const [a, b] = [points[0]!, points.at(-1)!];
       g.rect(Math.min(a[0], b[0]) * scale, Math.min(a[1], b[1]) * scale, Math.abs(b[0] - a[0]) * scale, Math.abs(b[1] - a[1]) * scale);
+    } else if (kind === "pin" || kind === "select") {
+      g.arc(points[0]![0] * scale, points[0]![1] * scale, 9, 0, Math.PI * 2);
     } else {
       points.forEach(([x, y], i) => (i ? g.lineTo(x * scale, y * scale) : g.moveTo(x * scale, y * scale)));
       if (kind === "circle") g.closePath();
+      if (kind === "arrow") {
+        const [tail, tip] = [points[0]!, points.at(-1)!];
+        const a = Math.atan2(tip[1] - tail[1], tip[0] - tail[0]);
+        for (const offset of [-0.55, 0.55]) {
+          g.moveTo(tip[0] * scale, tip[1] * scale);
+          g.lineTo(tip[0] * scale - 15 * Math.cos(a + offset), tip[1] * scale - 15 * Math.sin(a + offset));
+        }
+      }
     }
     g.stroke();
   } finally {

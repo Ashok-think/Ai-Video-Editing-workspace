@@ -19,7 +19,7 @@
  */
 import { z } from "zod";
 import { evaluateComposition, resolveText, type DisplayItem } from "./evaluate.ts";
-import type { PatchOp } from "./patch.ts";
+import { PatchOp } from "./patch.ts";
 import { findComposition, findNode, usageOf } from "./query.ts";
 import { Id, type Composition, type Node, type Project, type VideoComposition } from "./schema.ts";
 import { formatTimecode, ticksToFrame, ticksToSeconds, MAX_DURATION_TICKS } from "./time.ts";
@@ -37,9 +37,9 @@ export const ReviewPoint = z.tuple([Coord, Coord]);
  * - "box": two corners.
  */
 export const ReviewMark = z.strictObject({
-  kind: z.enum(["circle", "freehand", "box"]),
-  points: z.array(ReviewPoint).min(2).max(2000),
-});
+  kind: z.enum(["circle", "freehand", "box", "arrow", "pin", "select"]),
+  points: z.array(ReviewPoint).min(1).max(2000),
+}).refine(({ kind, points }) => kind === "pin" || kind === "select" ? points.length === 1 : points.length >= 2, "Invalid point count for this mark");
 
 export const ReviewAuthor = z.strictObject({
   kind: z.enum(["person", "agent"]),
@@ -69,6 +69,13 @@ export const ReviewComment = z.strictObject({
   targets: z.array(Id).max(20),
   status: z.enum(["open", "resolved", "rejected"]),
   resolution: ReviewResolution.optional(),
+  approval_required: z.boolean().optional(),
+  proposal: z.strictObject({
+    base_revision: z.number().int().nonnegative(),
+    ops: z.array(PatchOp).min(1).max(100),
+    actor: z.string().max(100),
+    summary: z.string().max(1000).optional(),
+  }).optional(),
 });
 
 export const ReviewFile = z.strictObject({
@@ -177,11 +184,13 @@ export function resolveMarkTargets(project: Project, compositionId: string, tick
       if (markContains(mark, x, y)) markSamples.push([x, y]);
     }
   const out: MarkCandidate[] = [];
+  const point = ["arrow", "pin", "select"].includes(mark.kind) ? mark.points.at(-1) : undefined;
   list.items.forEach((item, z) => {
     if (item.opacity <= 0.02 || item.width <= 0 || item.height <= 0) return;
     let inside = 0;
     let total = 0;
-    for (let i = 0; i < GRID; i++)
+    if (point && !itemContainsPoint(item, point[0], point[1])) return;
+    for (let i = 0; !point && i < GRID; i++)
       for (let j = 0; j < GRID; j++) {
         // Only the part of the box on stage counts: a person cannot circle what is off frame.
         const [x, y] = itemPoint(item, (i + 0.5) / GRID, (j + 0.5) / GRID);
@@ -189,12 +198,12 @@ export function resolveMarkTargets(project: Project, compositionId: string, tick
         total++;
         if (markContains(mark, x, y)) inside++;
       }
-    if (!total) return;
-    const coverage = inside / total;
-    const fill = markSamples.length ? markSamples.filter(([x, y]) => itemContainsPoint(item, x, y)).length / markSamples.length : 0;
+    if (!point && !total) return;
+    const coverage = point ? 0 : inside / total;
+    const fill = point ? 1 : markSamples.length ? markSamples.filter(([x, y]) => itemContainsPoint(item, x, y)).length / markSamples.length : 0;
     const area = item.width * item.height;
     const background = area >= stageArea * 0.85;
-    if (coverage < 0.25 && (fill < 0.6 || background)) return;
+    if (coverage < 0.25 && (fill < 0.6 || (background && item.type !== "video" && !point))) return;
     // Circling around a layer (high coverage) beats a layer the mark merely sits on;
     // backgrounds lose to anything drawn on top; ties go to the top layer.
     const score = coverage * 1 + (background ? 0 : fill * 0.35) - (background ? 0.6 : 0) + z * 1e-4;

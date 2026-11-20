@@ -30,6 +30,10 @@ function fakeBackend() {
       throw new Error("n/a");
     },
     listAgents: async () => [],
+    sceneFrame: async () => ({ ok: false, error: "Unavailable" }),
+    proApprove: async () => ({ ok: false, error: "Unavailable" }),
+    proDraftFrame: async () => ({ ok: false, error: "Unavailable" }),
+    agentModels: async () => ({ status: "unsupported", message: "Provider default" }),
     agentPrompt: async () => ({ ok: false, error: "n/a" }),
     agentCancel: async () => undefined,
     agentReset: async () => undefined,
@@ -70,6 +74,7 @@ function fakeBackend() {
       throw new Error("not used");
     },
     listComments: async () => [],
+    reviewDecision: async () => ({ ok: false, error: "Unavailable" }),
     onMenuCommand: () => () => undefined,
     testAgent: async () => ({ ok: false, message: "n/a", ms: 0 }),
     listProviders: async () => [],

@@ -4,6 +4,7 @@ import { WEB_IMPORT_ACCEPT } from "../backend.ts";
 import { Markdown, splitError } from "./Markdown.tsx";
 import { useSettings } from "../settings.ts";
 import { useAgent, type AgentChoice, type ChatTurn } from "../agent-store.ts";
+import { ModelControls, ModelReceipt } from "./ModelControls.tsx";
 import { useComposition, useEditor } from "../store.ts";
 import { MenuButton } from "./common.tsx";
 import { usePro } from "./ProPanel.tsx";
@@ -190,6 +191,7 @@ export function AgentPanel() {
         </div>
       </div>
 
+      {agent === "codex" && <ModelControls key={dir} scope="chat" dir={dir} active={turns.at(-1)?.model} working={working} />}
       <div className="chat-scroll" ref={scrollRef} data-testid="chat">
         {turns.length === 0 && (
           <div className="chat-empty">
@@ -263,6 +265,7 @@ function Turn({ turn, name }: { turn: ChatTurn; name: string }) {
         )}
       </div>
       <div className="agent-reply">
+        {turn.model && <ModelReceipt model={turn.model} />}
         <button className="steps-head" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="steps-toggle">
           {turn.state === "working" ? <Loader2 size={13} className="spin" /> : turn.state === "error" ? <CircleAlert size={13} className="err" /> : <Wrench size={13} />}
           <span>

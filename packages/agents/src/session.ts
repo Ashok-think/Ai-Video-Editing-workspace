@@ -13,8 +13,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
-import type { AgentEvent, ProgramMode, ToolStatus } from "./types.ts";
+import type { AgentEvent, ModelCatalog, ModelSelection, ProgramMode, ToolStatus, TurnModel } from "./types.ts";
 import type { LaunchSpec } from "./registry.ts";
+import { choices, configSelect, currentSelection } from "./models.ts";
 
 export interface McpServerSpec {
   name: string;
@@ -38,7 +39,8 @@ export const isHttpServer = (s: ExtraMcpServer): s is HttpMcpServerSpec => "url"
 export interface SessionOptions {
   launch: LaunchSpec;
   cwd: string;
-  mcp: McpServerSpec;
+  mcp?: McpServerSpec;
+  modelSelection?: boolean;
   /** More MCP servers the person added in LayerStage. Their tools are allowed. */
   extraMcp?: ExtraMcpServer[];
   /**
@@ -168,13 +170,21 @@ export class AgentSession {
   private stderr = "";
   private pendingPrompt: ((value: string) => void) | undefined;
   private stopResolvers: ((reason: string) => void)[] = [];
-  private session: acp.SessionBuilder | undefined;
+  private configOptions: acp.SessionConfigOption[] = [];
+  private defaults: ModelSelection = {};
+  private configuring = false;
+  private canClose = false;
+  private cancelled = false;
 
   private permissions = new Map<string, (optionId: string | undefined) => void>();
   private nextPermission = 1;
   private toldAboutPrograms = false;
 
   constructor(private readonly options: SessionOptions) {}
+
+  get isReady(): boolean {
+    return Boolean(this.sessionId && !this.closed && this.child?.exitCode === null);
+  }
 
   private emit(event: AgentEvent) {
     this.options.onEvent(event);
@@ -250,6 +260,7 @@ export class AgentSession {
           const tail = this.stderr.trim().split("\n").slice(-4).join("\n");
           this.emit({ type: "error", message: `The agent stopped (exit code ${code}).${tail ? `\n${tail}` : ""}` });
           this.emit({ type: "status", status: "error" });
+          rejectReady(new Error(`The agent stopped before it was ready (exit code ${code}).`));
         }
         this.stopResolvers.splice(0).forEach((r) => r("exited"));
       });
@@ -276,21 +287,26 @@ export class AgentSession {
           const init = (await ctx.request(acp.methods.agent.initialize, {
             protocolVersion: acp.PROTOCOL_VERSION,
             clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
-          })) as { agentCapabilities?: { mcpCapabilities?: { http?: boolean } } };
+          }, { cancellationSignal: AbortSignal.timeout(40_000), stopWaitingOnCancel: true }));
+          if (init.protocolVersion !== acp.PROTOCOL_VERSION) throw new Error(`The agent negotiated unsupported ACP version ${init.protocolVersion}.`);
+          this.canClose = Boolean(init.agentCapabilities?.sessionCapabilities?.close);
           const canHttp = Boolean(init?.agentCapabilities?.mcpCapabilities?.http);
           const pairs = (o: Record<string, string> = {}) => Object.entries(o).map(([name, value]) => ({ name, value }));
           const mcp = this.options.mcp;
           const extra = this.options.extraMcp ?? [];
           const skipped = extra.filter((m) => isHttpServer(m) && !canHttp).map((m) => m.name);
           if (skipped.length) this.emit({ type: "message", text: `(This agent cannot use web MCP servers, so ${skipped.join(", ")} ${skipped.length > 1 ? "are" : "is"} not available in this chat.)\n\n` });
-          const mcpServers: acp.McpServer[] = [{ name: mcp.name, command: mcp.command, args: mcp.args, env: pairs(mcp.env) }];
+          const mcpServers: acp.McpServer[] = mcp ? [{ name: mcp.name, command: mcp.command, args: mcp.args, env: pairs(mcp.env) }] : [];
           for (const m of extra) {
             if (!isHttpServer(m)) mcpServers.push({ name: m.name, command: m.command, args: m.args, env: pairs(m.env) });
             else if (canHttp) mcpServers.push({ type: "http", name: m.name, url: m.url, headers: pairs(m.headers) });
           }
           const builder = ctx.buildSession({ cwd, mcpServers });
-          return builder.withSession(async (session) => {
+          const session = await builder.start({ cancellationSignal: AbortSignal.timeout(60_000), stopWaitingOnCancel: true });
+          try {
             this.sessionId = session.sessionId;
+            this.configOptions = session.newSessionResponse.configOptions ?? [];
+            this.defaults = currentSelection(this.configOptions);
             this.emit({ type: "status", status: "idle" });
             resolveReady();
             // Serve prompts until the session is closed.
@@ -299,20 +315,27 @@ export class AgentSession {
               if (this.closed) return;
               const started = Date.now();
               this.emit({ type: "status", status: "working" });
-              session.prompt(prompt);
-              for (;;) {
-                const message = await session.nextUpdate();
-                if (message.kind === "stop") {
-                  const reason = message.response.stopReason;
-                  this.emit({ type: "done", stop_reason: reason, elapsed_ms: Date.now() - started });
-                  this.emit({ type: "status", status: "idle" });
-                  this.stopResolvers.splice(0).forEach((r) => r(reason));
-                  break;
+              void session.prompt(prompt);
+              try {
+                for (;;) {
+                  const message = await session.nextUpdate();
+                  if (message.kind === "stop") {
+                    const reason = message.response.stopReason;
+                    this.emit({ type: "done", stop_reason: reason, elapsed_ms: Date.now() - started });
+                    this.stopResolvers.splice(0).forEach((r) => r(reason));
+                    break;
+                  }
+                  this.handleUpdate(message.notification);
                 }
-                this.handleUpdate(message.notification);
+              } catch (error) {
+                if (!this.closed) this.emit({ type: "error", message: (error as Error).message });
+                this.stopResolvers.splice(0).forEach((r) => r("error"));
               }
+              this.emit({ type: "status", status: "idle" });
             }
-          });
+          } finally {
+            session.dispose();
+          }
         })
         .catch((error: unknown) => {
           if (this.closed) return;
@@ -348,21 +371,80 @@ export class AgentSession {
     }
   }
 
-  /** Sends a prompt. Resolves with the stop reason when the agent finishes the turn. */
-  async prompt(text: string): Promise<string> {
+  private async setConfig(option: acp.SessionConfigOption | undefined, value: string) {
+    if (option?.type !== "select" || !choices(option).some((entry) => entry.id === value)) {
+      throw new Error(`The agent does not offer "${value}" for this session. Refresh models and choose an available setting.`);
+    }
+    if (option.currentValue === value) return;
+    const response = await this.ctx!.request(acp.methods.agent.session.setConfigOption, {
+      sessionId: this.sessionId!, configId: option.id, value,
+    }, { cancellationSignal: AbortSignal.timeout(10_000), stopWaitingOnCancel: true });
+    this.configOptions = response.configOptions;
+    const confirmed = this.configOptions.find((entry) => entry.id === option.id);
+    if (confirmed?.type !== "select" || confirmed.currentValue !== value) {
+      throw new Error(`The agent did not confirm "${value}" for ${option.name}.`);
+    }
+  }
+
+  /** Discover each model's efforts in a disposable, tool-free ACP session. */
+  async modelCatalog(): Promise<ModelCatalog> {
     await this.start();
-    if (!this.pendingPrompt) throw new Error("The agent is still working on the previous message");
-    const full = this.firstTurn ? `${this.options.instructions}\n\n${text}` : text;
-    this.firstTurn = false;
-    const done = new Promise<string>((resolve) => this.stopResolvers.push(resolve));
-    const send = this.pendingPrompt;
-    this.pendingPrompt = undefined;
-    send(full);
+    const models = choices(configSelect(this.configOptions, "model"));
+    if (!models.length) return { status: "unsupported", message: "This Codex adapter does not expose model selection. Provider default is available." };
+    const catalog: Extract<ModelCatalog, { status: "ready" }> = { status: "ready", models: [], defaults: this.defaults };
+    for (const model of models) {
+      await this.setConfig(configSelect(this.configOptions, "model"), model.id);
+      catalog.models.push({ ...model, efforts: choices(configSelect(this.configOptions, "thought_level")) });
+    }
+    return catalog;
+  }
+
+  async closeDiscovery() {
+    if (this.canClose && this.sessionId && this.ctx) {
+      await this.ctx.request(acp.methods.agent.session.close, { sessionId: this.sessionId }, { cancellationSignal: AbortSignal.timeout(2000), stopWaitingOnCancel: true }).catch(() => undefined);
+    }
+    this.close();
+  }
+
+  /** Apply settings and enqueue the prompt as one operation at an idle boundary. */
+  async beginPrompt(text: string, selection: ModelSelection = {}): Promise<{ done: Promise<string>; model?: TurnModel }> {
+    await this.start();
+    if (!this.pendingPrompt || this.configuring || this.closed) throw new Error("The agent is still working on the previous message");
+    this.configuring = true;
+    this.cancelled = false;
+    try {
+      let model: TurnModel | undefined;
+      if (this.options.modelSelection) {
+        const target = selection.model ?? this.defaults.model;
+        if (target) await this.setConfig(configSelect(this.configOptions, "model"), target);
+        const effort = configSelect(this.configOptions, "thought_level");
+        const targetEffort = selection.effort ?? (choices(effort).some((item) => item.id === this.defaults.effort) ? this.defaults.effort : undefined);
+        if (targetEffort) await this.setConfig(effort, targetEffort);
+        model = { requested: selection, active: currentSelection(this.configOptions), session_id: this.sessionId! };
+      }
+      if (this.closed || this.cancelled) throw new Error("The agent turn was cancelled");
+      const full = this.firstTurn ? `${this.options.instructions}\n\n${text}` : text;
+      this.firstTurn = false;
+      const done = new Promise<string>((resolve) => this.stopResolvers.push(resolve));
+      const send = this.pendingPrompt;
+      this.pendingPrompt = undefined;
+      if (model) this.emit({ type: "model", model });
+      send(full);
+      return { done, ...(model ? { model } : {}) };
+    } finally {
+      this.configuring = false;
+    }
+  }
+
+  /** Sends a prompt. Resolves with the stop reason when the agent finishes the turn. */
+  async prompt(text: string, selection?: ModelSelection): Promise<string> {
+    const { done } = await this.beginPrompt(text, selection);
     return done;
   }
 
   /** Asks the agent to stop the current turn. */
   async cancel(): Promise<void> {
+    this.cancelled = true;
     this.rejectPendingPermissions();
     if (this.ctx && this.sessionId) {
       await this.ctx.notify(acp.methods.agent.session.cancel, { sessionId: this.sessionId }).catch(() => undefined);
@@ -373,6 +455,7 @@ export class AgentSession {
     this.closed = true;
     this.rejectPendingPermissions();
     this.pendingPrompt?.("");
+    this.child?.stdin?.end();
     this.child?.kill();
   }
 }

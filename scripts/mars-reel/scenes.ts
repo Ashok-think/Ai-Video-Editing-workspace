@@ -1,12 +1,15 @@
 // Scene sources for the Mars rovers reel. Each entry becomes scenes/<id>/index.html with kit.js,
 // its fonts and only the images it uses. Draw code runs inside LayerStage's sandboxed renderer.
 import type { SceneParam } from "@layerstage/core";
+import { chooseSubshots } from "@layerstage/edits";
 
 export interface SceneSpec {
   id: string;
   name: string;
   start: number;
   duration: number;
+  sourceOffset?: number;
+  sourceDuration?: number;
   /** Images the scene loads, key -> file name inside the scene folder. */
   files: Record<string, string>;
   /** What the scene uses, recorded in the manifest. */
@@ -249,8 +252,82 @@ K.run({
   files: ${files},
   fonts: ${fonts},
   setup: async (img) => { ${scene.setup ?? "return {};"} },
-  draw: (t, img, st) => { const D = ${scene.duration}; ${scene.draw} },
+  draw: (t, img, st) => { t += ${scene.sourceOffset ?? 0}; const D = ${scene.sourceDuration ?? scene.duration}; ${scene.draw} },
 });
 </script></body></html>
 `;
+}
+
+const INSERTS: (SceneSpec & { composition: string; relevance: number })[] = [
+  {
+    id: "landing-map", name: "Mars landing sites from orbit", start: 1.47, duration: 0.83, composition: "annotated archive map", relevance: 0.88,
+    files: { map: "PIA24320.jpg" }, technique: "html+canvas: annotated archival map with tracking crop and scan line", params: [],
+    draw: `const c=K.ctx; const k=K.ease.out(t/D);
+const light=c.createRadialGradient(540,940,120,540,940,1120);
+light.addColorStop(0,"#463026"); light.addColorStop(1,"#140e13");
+c.fillStyle=light; c.fillRect(0,0,K.W,K.H);
+K.print(img.map,{x:540,y:1010,w:882,h:650,rot:-2+2*k,scale:.97+.06*k,lift:24,blur:45});
+K.vignette(.38); K.grain(t,.08);`,
+  },
+  {
+    id: "descent", name: "Perseverance descent photograph", start: 9.83, duration: 0.97, composition: "archival observation print", relevance: 1,
+    files: { photo: "PIA24270.jpg" }, technique: "html+canvas: framed archival photograph with tracking reticle", params: [],
+    draw: `const c=K.ctx; const k=K.ease.out(t/D);
+K.cover(img.photo,{scale:1.02+.10*k,fx:.55,fy:.49,filter:"brightness(.75) contrast(1.12)"});
+K.print(img.photo,{x:540,y:1030,w:830,h:660,rot:2-3*k,scale:.94+.06*k,lift:24,blur:42,fy:.45});
+K.vignette(.55); K.grain(t,.08);`,
+  },
+  {
+    id: "tracks-detail", name: "Wheel track detail", start: 11.57, duration: 0.63, composition: "detail crop", relevance: 1,
+    files: { wheel: "PIA16112.jpg" }, technique: "html+canvas: hard cut into a monochrome wheel-track detail", params: [],
+    draw: `const k=K.ease.inOut(t/D);
+K.cover(img.wheel,{scale:1.55+.14*k,fx:.69,fy:.6,dx:-25*k,filter:"grayscale(1) contrast(1.24)"}); K.vignette(.4); K.grain(t,.08);`,
+  },
+  {
+    id: "home-detail", name: "Earth light detail", start: 16.2, duration: 1.53, composition: "night-sky close-up", relevance: 0.92,
+    files: { sky: "PIA17936.jpg" }, technique: "html+canvas: tighter crop on Earth with a continuing push", params: [],
+    draw: `const c=K.ctx; const k=K.ease.inOut(t/D); const y=695+24*k;
+K.cover(img.sky,{scale:1.45+.14*k,fx:.335,fy:.3525,dy:-265+24*k,filter:"brightness(1.42) contrast(1.1)"});
+const g=c.createRadialGradient(540,y,0,540,y,64);
+g.addColorStop(0,"#ecf6fb"); g.addColorStop(.13,"rgba(220,237,255,.50)"); g.addColorStop(1,"rgba(220,237,255,0)");
+c.fillStyle=g; c.fillRect(476,y-64,128,128);
+c.strokeStyle="rgba(255,207,138,.65)"; c.lineWidth=3; c.beginPath();
+c.arc(540,y,72+8*k,-1,Math.PI*2*K.ease.out(K.prog(t,0,.66))); c.stroke();
+K.vignette(.48); K.grain(t,.07);`,
+  },
+  {
+    id: "closing-landscape", name: "Gale Crater closing landscape", start: 17.73, duration: 2.27, composition: "moving landscape end plate", relevance: 0.9,
+    files: { mountain: "PIA15292.jpg" }, technique: "html+canvas: moving wide landscape with a warm dusk grade", params: [],
+    draw: `const c=K.ctx; const k=K.ease.inOut(t/D);
+K.cover(img.mountain,{scale:1.06+.12*k,fx:.52,fy:.60,dx:20-60*k,filter:"saturate(.75) brightness(.62) contrast(1.1)"});
+const g=c.createLinearGradient(0,0,0,K.H); g.addColorStop(0,"rgba(20,10,14,.12)"); g.addColorStop(.58,"rgba(15,10,14,.22)"); g.addColorStop(1,"rgba(12,8,10,.82)");
+c.fillStyle=g; c.fillRect(0,0,K.W,K.H); K.vignette(.48); K.grain(t,.07);`,
+  },
+];
+
+export function paceMarsScenes(reference: { cuts_per_minute: number; shot_seconds: number[] }): SceneSpec[] {
+  const frame = (seconds: number) => Math.round(seconds * 30);
+  const inserts = chooseSubshots(
+    INSERTS.map((scene) => ({ ...scene, startFrame: frame(scene.start), endFrame: frame(scene.start + scene.duration) })),
+    SCENES.map((scene) => frame(scene.start)).concat(frame(12.2)),
+    frame(20), 30, reference,
+  );
+  return SCENES.flatMap((scene) => {
+    const start = frame(scene.start);
+    const end = frame(scene.start + scene.duration);
+    const within = inserts.filter((insert) => insert.startFrame >= start && insert.endFrame <= end);
+    let cursor = start;
+    const picture: SceneSpec[] = [];
+    const addOriginal = (to: number) => {
+      if (to <= cursor) return;
+      picture.push({ ...scene, id: cursor === start ? scene.id : `${scene.id}-${cursor}`, start: cursor / 30, duration: (to - cursor) / 30, sourceOffset: (cursor - start) / 30, sourceDuration: scene.duration });
+    };
+    for (const insert of within) {
+      addOriginal(insert.startFrame);
+      picture.push({ ...insert, start: insert.startFrame / 30, duration: (insert.endFrame - insert.startFrame) / 30 });
+      cursor = insert.endFrame;
+    }
+    addOriginal(end);
+    return picture;
+  });
 }

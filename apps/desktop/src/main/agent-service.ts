@@ -17,15 +17,19 @@ import {
   agentInstructions,
   clearProgramCache,
   connectionChecks,
+  checkSelection,
   isHttpServer,
   listAgents,
   probeMcpServer,
   resolveLaunch,
+  readSelection,
   which,
   type AgentEvent,
   type ExtraMcpServer,
   type AgentId,
   type AgentInfo,
+  type ModelCatalog,
+  type ModelSelection,
   type TurnRequest,
 } from "@layerstage/agents";
 import { isApiAgent, isCliAgent } from "@layerstage/agents/types";
@@ -36,15 +40,18 @@ import type { ProviderStore } from "./providers.ts";
 import type { SkillStore } from "./skills-store.ts";
 
 type ChatAgent = AgentSession | ApiAgent;
+type ProjectContext = { dir: string; name: string };
 
 const TEST_TIMEOUT_MS = 90_000;
 
 export class AgentService {
   private sessions = new Map<AgentId, { session: ChatAgent; dir: string }>();
+  private opening = new Map<AgentId, { dir: string; session: Promise<ChatAgent> }>();
+  private catalog?: { expires: number; result: Promise<ModelCatalog> };
 
   constructor(
-    private readonly project: () => { dir: string; name: string } | undefined,
-    private readonly emit: (event: AgentEvent & { agent: AgentId }) => void,
+    private readonly project: () => ProjectContext | undefined,
+    private readonly emit: (event: AgentEvent & { agent: AgentId; project_dir: string }) => void,
     private readonly providers: ProviderStore,
     private readonly skills: SkillStore,
     /** File the app rewrites with the open project's folder, for the follow-mode MCP server. */
@@ -63,6 +70,50 @@ export class AgentService {
     const cli = await listAgents();
     const apis = (await this.providers.list()).map((p): AgentInfo => ({ id: `api:${p.id}`, name: p.name, available: Boolean(p.model), detail: `${p.model} · ${new URL(p.base_url).host}` }));
     return [...cli, ...apis];
+  }
+
+  modelCatalog(agent: AgentId, refresh = false): Promise<ModelCatalog> {
+    if (agent !== "codex") return Promise.resolve({ status: "unsupported", message: "Model selection is unavailable for this connection." });
+    if (!refresh && this.catalog && this.catalog.expires > Date.now()) return this.catalog.result;
+    const result = this.discoverCodexModels();
+    const entry = { expires: Number.POSITIVE_INFINITY, result };
+    this.catalog = entry;
+    void result.then((catalog) => { entry.expires = Date.now() + (catalog.status === "ready" ? 300_000 : 5000); });
+    return result;
+  }
+
+  private async discoverCodexModels(): Promise<ModelCatalog> {
+    let session: AgentSession | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let detail = "";
+    try {
+      const launch = await resolveLaunch("codex");
+      if (!launch) return { status: "disconnected", message: "Codex is disconnected. Set it up in Settings → Connections and refresh." };
+      session = new AgentSession({
+        launch, cwd: os.homedir(), instructions: "",
+        onEvent: (event) => { if (event.type === "error") detail = event.message; },
+      });
+      return await Promise.race([
+        session.modelCatalog(),
+        new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("Codex model discovery timed out. Check the connection and refresh.")), TEST_TIMEOUT_MS); }),
+      ]);
+    } catch (error) {
+      const message = (error as Error).message;
+      if (/auth required|authenticat|unauthorized|sign in|log in|credential|401/i.test(`${message} ${detail}`)) {
+        return { status: "authentication", message: "Sign in with your ChatGPT account in Codex, then refresh models." };
+      }
+      if (/method not found|unsupported ACP version/i.test(message)) return { status: "unsupported", message: "This Codex adapter does not support session model configuration. Provider default is available." };
+      return { status: "error", message: /timed out/i.test(message) ? message : "Could not load the Codex model catalog. Check the connection and refresh. Provider default is available." };
+    } finally {
+      clearTimeout(timeout);
+      await session?.closeDiscovery();
+    }
+  }
+
+  async validateModel(agent: AgentId, input: unknown): Promise<ModelSelection> {
+    const model = readSelection(input);
+    if (model.model || model.effort) checkSelection(await this.modelCatalog(agent), model);
+    return model;
   }
 
   /** The open project's MCP server, as LayerStage's own agents start it. */
@@ -100,11 +151,11 @@ export class AgentService {
     return { agents, ...(mcp ? { mcp } : {}), follow: this.followLaunch(), claude_desktop_config, platform, keys_saved_securely: !this.providers.keysAreTemporary };
   }
 
-  private async create(agent: AgentId, open: { dir: string; name: string }, onEvent: (e: AgentEvent) => void): Promise<ChatAgent> {
+  private async create(agent: AgentId, open: ProjectContext, onEvent: (e: AgentEvent) => void): Promise<ChatAgent> {
     const extraMcp = await this.servers.enabled();
     const programs = await this.servers.runPrograms();
     const instructions = agentInstructions(open.name, [], await this.skills.enabled(), extraMcp.map((m) => m.name), isApiAgent(agent) ? "never" : programs);
-    const mcpBase = this.mcpLaunch()!;
+    const mcpBase = { command: process.execPath, args: [mcpServerPath, "--project", open.dir], env: { ELECTRON_RUN_AS_NODE: "1" } };
     // Agents pass only some environment variables on to MCP servers, so the ones Pro production needs are given explicitly.
     const passOn = Object.fromEntries(["LAYERSTAGE_SCENE_RENDERER", "LAYERSTAGE_FFMPEG", "LAYERSTAGE_IMPORT_DIRS"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])));
     const mcp = { name: "layerstage", ...mcpBase, env: { ...mcpBase.env, ...passOn, LAYERSTAGE_PROGRAMS: isApiAgent(agent) ? "never" : programs } };
@@ -127,6 +178,7 @@ export class AgentService {
     if (!launch) throw new Error(`${AGENTS[agent].name} is not set up on this computer. Open Settings → Connections for the steps.`);
     return new AgentSession({
       launch,
+      modelSelection: agent === "codex",
       cwd: open.dir,
       mcp,
       extraMcp: await Promise.all(extraMcp.map(forAgentProgram)),
@@ -137,30 +189,53 @@ export class AgentService {
     });
   }
 
-  private async sessionFor(agent: AgentId): Promise<ChatAgent> {
-    const open = this.project();
-    if (!open) throw new Error("Open a project first");
+  private async sessionFor(agent: AgentId, open: ProjectContext): Promise<ChatAgent> {
+    if (this.project()?.dir !== open.dir) throw new Error("The open project changed before the agent could start.");
     const existing = this.sessions.get(agent);
     if (existing && existing.dir === open.dir) return existing.session;
-    existing?.session.close();
-    const session = await this.create(agent, open, (event) => this.emit({ ...event, agent }));
-    this.sessions.set(agent, { session, dir: open.dir });
+    const opening = this.opening.get(agent);
+    if (opening?.dir === open.dir) return opening.session;
+    this.reset(agent);
+    const session = this.create(agent, open, (event) => {
+      this.emit({ ...event, agent, project_dir: open.dir });
+    }).then((created) => {
+      if (this.opening.get(agent)?.session !== session || this.project()?.dir !== open.dir) {
+        created.close();
+        throw new Error("The open project changed before the agent could start.");
+      }
+      this.sessions.set(agent, { session: created, dir: open.dir });
+      return created;
+    }).finally(() => {
+      if (this.opening.get(agent)?.session === session) this.opening.delete(agent);
+    });
+    this.opening.set(agent, { dir: open.dir, session });
     return session;
   }
 
-  async prompt(request: TurnRequest): Promise<{ ok: true } | { ok: false; error: string }> {
-    if (!(isCliAgent(request.agent) || isApiAgent(request.agent)) || typeof request.prompt !== "string" || !request.prompt.trim()) {
+  async prompt(request: TurnRequest, projectDir?: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!request || typeof request.agent !== "string" || !(isCliAgent(request.agent) || isApiAgent(request.agent)) || typeof request.prompt !== "string" || !request.prompt.trim()) {
       return { ok: false, error: "Invalid request" };
     }
+    const open = this.project();
+    if (!open || (projectDir && projectDir !== open.dir)) return { ok: false, error: "Open the project before starting the agent." };
     try {
-      const session = await this.sessionFor(request.agent);
+      const model = await this.validateModel(request.agent, request.model);
+      const session = await this.sessionFor(request.agent, open);
       const mentions = (request.mentions ?? []).filter((m) => typeof m === "string").slice(0, 20);
       const context = typeof request.context === "string" && request.context.trim() ? `\n\n(${request.context.trim().slice(0, 600)})` : "";
       const text = `${mentions.length ? `${request.prompt}\n\n(Pointed at: ${mentions.join(", ")})` : request.prompt}${context}`;
       // Runs in the background; progress arrives as events.
-      void session.prompt(text).catch((error: unknown) => this.emit({ type: "error", message: error instanceof Error ? error.message : String(error), agent: request.agent }));
+      const report = (error: unknown) => this.emit({ type: "error", message: error instanceof Error ? error.message : String(error), agent: request.agent, project_dir: open.dir });
+      if (session instanceof AgentSession) {
+        const { done } = await session.beginPrompt(text, model);
+        void done.catch(report);
+      } else {
+        void session.prompt(text).catch(report);
+      }
       return { ok: true };
     } catch (error) {
+      const existing = this.sessions.get(request.agent);
+      if (existing?.dir === open.dir && existing.session instanceof AgentSession && !existing.session.isReady) this.reset(request.agent);
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
@@ -216,12 +291,14 @@ export class AgentService {
   reset(agent: AgentId) {
     this.sessions.get(agent)?.session.close();
     this.sessions.delete(agent);
+    this.opening.delete(agent);
   }
 
   /** Forgets every conversation, for example after skills change. */
   resetAll() {
     for (const { session } of this.sessions.values()) session.close();
     this.sessions.clear();
+    this.opening.clear();
   }
 
   close() {

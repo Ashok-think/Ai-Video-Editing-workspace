@@ -38,6 +38,26 @@ export interface AgentInfo {
 }
 
 export type AgentStatus = "connecting" | "working" | "idle" | "error";
+export interface ModelSelection {
+  model?: string;
+  effort?: string;
+}
+
+export interface ModelOption {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export type ModelCatalog =
+  | { status: "ready"; models: (ModelOption & { efforts: ModelOption[] })[]; defaults: ModelSelection }
+  | { status: "unsupported" | "disconnected" | "authentication" | "error"; message: string };
+
+export interface TurnModel {
+  requested: ModelSelection;
+  active: ModelSelection;
+  session_id: string;
+}
 
 export type ToolStatus = "pending" | "in_progress" | "completed" | "failed";
 
@@ -49,6 +69,7 @@ export type ProgramMode = "never" | "ask" | "always";
 export const PROGRAM_MODES: readonly ProgramMode[] = ["never", "ask", "always"];
 
 export type AgentEvent =
+  | { type: "model"; model: TurnModel }
   | { type: "status"; status: AgentStatus; detail?: string }
   | { type: "message"; text: string }
   | { type: "thought"; text: string }
@@ -66,4 +87,5 @@ export interface TurnRequest {
   mentions?: string[];
   /** What the editor shows (the selected composition and its format), added under the message. */
   context?: string;
+  model?: ModelSelection;
 }

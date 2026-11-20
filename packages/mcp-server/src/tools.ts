@@ -188,6 +188,10 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
         await record(false, "refused: Pro production is running");
         return json({ ok: false, refused: true, error: message }, true);
       }
+      if (pro?.job.collaboration?.stage === "planning" && ["production_import", "production_render_scene", "production_write_file"].includes(name)) {
+        await record(false, "waiting for storyboard approval");
+        return json({ ok: false, error: "Present the storyboard and wait for approval in LayerStage before producing scenes." }, true);
+      }
       const result = await handler(...args);
       if (pro) {
         const text = result.content.find((c) => c.type === "text")?.text ?? "";
@@ -1035,7 +1039,7 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
     const p = path.resolve(dir);
     const rel = path.relative(root, p);
     if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error(`Use a folder made by production_workspace (inside ${root})`);
-    return p;
+    return resolveInside(root, rel);
   };
 
   server.registerTool(
@@ -1050,9 +1054,9 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
       guard(async () => {
         const store = await current();
         const project = await store.reload();
-        const dir = await productionWorkspace(store.dir);
-        const media = await Promise.all(Object.entries(project.assets).filter(([, a]) => a.kind !== "font").map(async ([id, a]) => ({ asset_id: id, kind: a.kind, file: await resolveInside(store.dir, a.path), ...(a.duration ? { seconds: Math.round((a.duration / TICKS_PER_SECOND) * 100) / 100 } : {}), ...(a.width ? { size: `${a.width}x${a.height}` } : {}), ...(a.license ? { license: a.license } : {}) })));
         const pro = await activeJob();
+        const dir = await productionWorkspace(store.dir, pro?.job.job_id);
+        const media = await Promise.all(Object.entries(project.assets).filter(([, a]) => a.kind !== "font").map(async ([id, a]) => ({ asset_id: id, kind: a.kind, file: await resolveInside(store.dir, a.path), ...(a.duration ? { seconds: Math.round((a.duration / TICKS_PER_SECOND) * 100) / 100 } : {}), ...(a.width ? { size: `${a.width}x${a.height}` } : {}), ...(a.license ? { license: a.license } : {}) })));
         const caps = await detectCapabilities(store);
         const have = new Set(caps.have as Capability[]);
         const category = pro?.job.target.category;
@@ -1124,12 +1128,13 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
     "production_add_media",
     {
       title: "Pro Mode: copy media into the workspace",
-      description: "Copies a project asset (asset_id) or a local file the person gave (full path in their Downloads, Desktop, Videos, Music or the project) into the workspace's media/ folder and returns its package path and provenance for the manifest's sources.",
+      description: "Copies an authorized project asset or local file into media/. Pass scene_id to place a real image, audio or video under scenes/<scene_id>/assets/ for sandboxed HTML scenes. Use scene_path in the scene and path in the manifest. Returns provenance. Reference-only assets cannot be copied.",
       inputSchema: z.object({
         workspace: z.string().min(1).max(1000),
         asset_id: z.string().max(64).optional(),
         file: z.string().max(1000).optional(),
         name: z.string().regex(/^[A-Za-z0-9._-]{1,80}$/).optional(),
+        scene_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/).optional(),
       }),
     },
     (input) =>
@@ -1151,10 +1156,18 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
           provenance = { usage: "user-supplied", origin: path.basename(input.file) };
         } else return json({ ok: false, error: "Give asset_id or file" }, true);
         const name = input.name ?? path.basename(from);
-        const rel = `media/${name}`;
-        await mkdir(path.join(ws, "media"), { recursive: true });
-        await copyFile(from, path.join(ws, "media", name));
-        return json({ ok: true, path: rel, bytes: (await stat(path.join(ws, rel))).size, provenance });
+        if (name === "." || name === "..") return json({ ok: false, error: "Choose a media filename." }, true);
+        const directory = input.scene_id ? `scenes/${input.scene_id}/assets` : "media";
+        const rel = `${directory}/${name}`;
+        if (input.scene_id) {
+          const scenes = await resolveInside(ws, "scenes");
+          const scene = await resolveInside(scenes, input.scene_id);
+          await mkdir(scene, { recursive: true });
+          await mkdir(await resolveInside(scene, "assets"), { recursive: true });
+        } else await mkdir(await resolveInside(ws, "media"), { recursive: true });
+        const target = await resolveInside(ws, rel);
+        await copyFile(from, target);
+        return json({ ok: true, path: rel, ...(input.scene_id ? { scene_path: `assets/${name}` } : {}), bytes: (await stat(target)).size, provenance });
       }),
   );
 
@@ -1196,13 +1209,13 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
       guard(async () => {
         const store = await current();
         const ws = await workspaceDir(store, input.workspace);
-        const root = path.resolve(ws, input.source_dir);
-        if (path.relative(ws, root).startsWith("..")) return json({ ok: false, error: "source_dir must be inside the workspace" }, true);
+        const root = await resolveInside(ws, input.source_dir);
+        await resolveInside(root, input.entry ?? "index.html");
         const out = path.join(ws, "renders", `${path.basename(root)}-check.mp4`);
         const r = await renderSceneProcess({ root, entry: input.entry ?? "index.html", params: input.params ?? {}, width: input.width, height: input.height, fps: input.fps ?? 30, duration: input.seconds, out });
         if (!r.ok) return json({ ok: false, error: r.error, blocked_requests: r.blocked }, true);
         // A full-length render is kept, so production_import reuses it for a scene with this source and these values.
-        await cacheSceneRender(store.dir, path.basename(root), root, input.params ?? {}, input.width, input.height, input.fps ?? 30, input.seconds, out).catch(() => undefined);
+        await cacheSceneRender(store.dir, path.basename(root), root, input.params ?? {}, input.width, input.height, input.fps ?? 30, input.seconds, out, input.entry).catch(() => undefined);
         const n = input.frames ?? 4;
         const images: string[] = [];
         for (let i = 0; i < n; i++) images.push((await extractFramePng(out, ((i + 0.5) * input.seconds) / n, 360)).toString("base64"));

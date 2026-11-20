@@ -50,7 +50,7 @@ test.beforeAll(async () => {
 test("Create with AI builds a saved, editable project that survives a restart", async () => {
   test.setTimeout(300_000);
   let { app, page } = await launch();
-  await expect(page.getByTestId("create-with-ai").locator(".ai-format-card")).toHaveCount(9);
+  await expect(page.getByTestId("create-with-ai").locator(".format-chip")).toHaveCount(9);
   await page.getByTestId("ai-format-reel_short").click();
   const brief = page.getByTestId("ai-brief");
   await expect(brief).toContainText("Instagram Reel / YouTube Short");

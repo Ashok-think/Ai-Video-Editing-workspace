@@ -17,7 +17,8 @@
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BrowserWindow, app, session } from "electron";
@@ -63,24 +64,28 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 export async function renderHtmlScene(req: SceneRenderRequest): Promise<SceneRenderResult> {
   const started = Date.now();
   const blocked: string[] = [];
-  const root = path.resolve(req.root);
-  const entry = path.resolve(root, req.entry);
+  const root = await realpath(req.root);
+  const entry = await realpath(path.resolve(root, req.entry));
   if (!inside(root, entry)) return { ok: false, frames: 0, ms: 0, error: "The entry page is outside the scene folder", blocked };
+  const ff = await resolveFfmpeg();
   const ses = session.fromPartition(`scene-${randomBytes(6).toString("hex")}`, { cache: false });
   ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   ses.setPermissionCheckHandler(() => false);
   ses.webRequest.onBeforeRequest((details, cb) => {
     const url = details.url;
-    if (url.startsWith("data:") || url.startsWith("blob:") || url.startsWith("devtools:")) return cb({});
+    if (url.startsWith("data:") || url.startsWith("blob:")) return cb({});
+    const deny = () => {
+      if (blocked.length < 20) blocked.push(url.slice(0, 200));
+      cb({ cancel: true });
+    };
     if (url.startsWith("file:")) {
       try {
-        if (inside(root, fileURLToPath(url.split("#")[0]!.split("?")[0]!))) return cb({});
+        if (inside(root, realpathSync(fileURLToPath(url)))) return cb({});
       } catch {
-        // fall through
+        // Requests for unavailable or out-of-scope files are denied.
       }
     }
-    if (blocked.length < 20) blocked.push(url.slice(0, 200));
-    cb({ cancel: true });
+    deny();
   });
   const win = new BrowserWindow({
     show: false,
@@ -95,7 +100,6 @@ export async function renderHtmlScene(req: SceneRenderRequest): Promise<SceneRen
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.webContents.setFrameRate(60);
-  const ff = await resolveFfmpeg();
   const enc = spawn(ff.path, ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", `${req.width}x${req.height}`, "-r", String(req.fps), "-i", "pipe:0", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart", req.out], { stdio: ["pipe", "ignore", "pipe"] });
   let encErr = "";
   enc.stderr.on("data", (d: Buffer) => (encErr = (encErr + d.toString()).slice(-2000)));
@@ -105,7 +109,7 @@ export async function renderHtmlScene(req: SceneRenderRequest): Promise<SceneRen
     const url = `${pathToFileURL(entry).href}#params=${encodeURIComponent(JSON.stringify(req.params))}`;
     // The stage is often taller than any screen: force the page size so the whole frame is laid out and captured.
     win.setContentSize(req.width, req.height);
-    await withTimeout(win.loadURL(url), 30_000, "Loading the scene");
+    await withTimeout(win.loadURL(url), 60_000, "Loading the scene");
     const timeout = req.frameTimeoutMs ?? 10_000;
     await withTimeout(
       win.webContents.executeJavaScript(`(async () => {

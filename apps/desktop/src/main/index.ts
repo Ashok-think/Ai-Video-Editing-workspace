@@ -55,7 +55,7 @@ const pointerFile = path.join(app.getPath("userData"), "current-project.json");
 const agents = new AgentService(
   () => (service.dir && service.projectName ? { dir: service.dir, name: service.projectName } : undefined),
   (event) => {
-    mainWindow?.webContents.send(IPC.agentEvent, event);
+    if (event.project_dir === service.dir) mainWindow?.webContents.send(IPC.agentEvent, event);
     void pro.onAgentEvent(event).catch((error: unknown) => console.error("Pro job update failed", error));
   },
   providers,
@@ -64,9 +64,12 @@ const agents = new AgentService(
   mcpServers,
 );
 const pro = new ProService(
-  (agent, text) => agents.prompt({ agent, prompt: text }),
+  (dir, agent, text, model) => service.dir === dir
+    ? agents.prompt({ agent, prompt: text, model }, dir)
+    : Promise.resolve({ ok: false, error: "Reopen the production project before continuing." }),
   (dir) => mainWindow?.webContents.send(IPC.proChanged, dir),
   () => mcpServers.runPrograms(),
+  (agent, model) => agents.validateModel(agent, model),
 );
 /**
  * LayerStage's version. Installed builds know it. Started from out/main (development,
@@ -165,6 +168,7 @@ function registerIpc() {
     return { ...open, ok: outcome.ok, ...(outcome.composition_id ? { composition_id: outcome.composition_id } : {}), ...(outcome.error ? { error: outcome.error } : {}) };
   });
   handle(IPC.sceneInfo, async (nodeId: string) => (typeof nodeId === "string" ? service.sceneInfo(nodeId) : null));
+  handle(IPC.sceneFrame, async (nodeId: string, values: Record<string, string | number | boolean>, seconds: number, resolution: 540 | 720) => service.sceneFrame(nodeId, values, seconds, resolution));
   handle(IPC.sceneRerender, async (nodeId: string, values: Record<string, string | number | boolean>) => {
     if (typeof nodeId !== "string" || !values || typeof values !== "object") throw new Error("Invalid scene change");
     return service.sceneRerender(nodeId, values);
@@ -179,11 +183,15 @@ function registerIpc() {
     if (!request || typeof request !== "object" || !["9:16", "16:9", "4:5", "1:1"].includes(request.aspect)) throw new Error("Invalid Create with AI request");
     const seconds = Number(request.duration_seconds);
     if (!Number.isFinite(seconds) || seconds < 1 || seconds > 600) throw new Error("The length must be 1 to 600 seconds");
+    if (request.agent) {
+      if (!validAgent(request.agent)) throw new Error("Choose a connected agent.");
+      await agents.validateModel(request.agent, request.model);
+    }
     const name = typeof request.name === "string" && request.name.trim() ? request.name.trim().slice(0, 80) : "AI production";
     const footage = creative.pathsOf(Array.isArray(request.footage) ? request.footage.slice(0, 200) : []);
     const music = request.music ? creative.pathsOf([request.music]) : [];
     const reference = request.reference ? creative.pathsOf([request.reference]) : [];
-    const dir = await service.scaffold({ kind: "video", format: request.aspect, name, seconds }, exampleSource(), projectsDir());
+    const dir = await service.scaffold({ kind: request.kind === "image" ? "image" : "video", format: request.aspect, name, seconds }, exampleSource(), projectsDir());
     await recent.touch(dir);
     const open = await opened(service.open(dir));
     const media = await service.importFiles([...footage, ...music]);
@@ -192,6 +200,8 @@ function registerIpc() {
     return { ...open, project: now, composition_id: now.compositions[0]!.composition_id, assets: media.imported, reference_assets: refs.imported, errors: [...media.errors, ...refs.errors] };
   });
   handle(IPC.proState, async () => (service.dir ? pro.state(service.dir) : null));
+  handle(IPC.proDraftFrame, (id: string, seconds: number, resolution: 540 | 720) => service.proDraftFrame(id, seconds, resolution));
+  handle(IPC.proApprove, async (direction: string) => service.dir ? pro.approve(service.dir, direction) : { ok: false, error: "Open a project first." });
   handle(IPC.proCancel, async () => {
     if (!service.dir) return;
     const state = await pro.state(service.dir);
@@ -235,6 +245,7 @@ function registerIpc() {
   // Frame comments: the review store validates the mark and resolves it against the open project.
   handle(IPC.addComment, async (request: unknown) => service.addComment(request));
   handle(IPC.listComments, () => service.listComments());
+  handle(IPC.reviewDecision, (id: string, action: "preview" | "accept" | "reject") => service.reviewDecision(id, action));
   handle(IPC.credits, async (compositionId: string) => {
     if (typeof compositionId !== "string") throw new Error("Invalid composition");
     return service.credits(compositionId);
@@ -351,12 +362,20 @@ function registerIpc() {
   handle(IPC.updateCheck, () => updates.check());
   handle(IPC.updateInstall, () => updates.install());
   handle(IPC.updateSetAuto, (auto: boolean) => updates.setAuto(Boolean(auto)));
-  handle(IPC.agentPrompt, async (request: TurnRequest) => agents.prompt(request));
+  handle(IPC.agentPrompt, async (request: TurnRequest) => request && pro.usesAgent(request.agent)
+    ? { ok: false, error: "This agent is working on a Studio production. Send the message when it finishes." }
+    : agents.prompt(request));
+  handle(IPC.agentModels, async (agent: AgentId, refresh?: boolean) => {
+    if (!validAgent(agent)) return { status: "disconnected", message: "Choose a connected agent." };
+    return agents.modelCatalog(agent, refresh === true);
+  });
   handle(IPC.agentCancel, async (agent: AgentId) => {
     if (validAgent(agent)) await agents.cancel(agent);
   });
   handle(IPC.agentReset, async (agent: AgentId) => {
-    if (validAgent(agent)) agents.reset(agent);
+    if (!validAgent(agent)) return;
+    if (service.dir && pro.usesAgent(agent)) await pro.cancel(service.dir);
+    agents.reset(agent);
   });
 }
 
@@ -389,6 +408,7 @@ function createWindow() {
   });
   mainWindow.on("closed", () => {
     mainWindow = undefined;
+    service.close();
   });
 
   const devUrl = process.env.ELECTRON_RENDERER_URL;

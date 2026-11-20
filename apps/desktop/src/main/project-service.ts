@@ -5,7 +5,10 @@ import { Readable } from "node:stream";
 import { utilityProcess, type UtilityProcess } from "electron";
 import { ReviewMark, creditsFor, parseProject, type Asset, type PatchResult, type Project } from "@layerstage/core";
 import { FORMAT_IDS, newProject, slugify } from "@layerstage/edits";
-import { LOCK_FILE, PROJECT_FILE, ProjectStore, ReviewStore, fontsDir, importLibraryFont, importLibrarySound, sfxDir, importMediaFile, rerenderScene, resolveInside, sceneInfo, serializeProject } from "@layerstage/engine";
+import { LOCK_FILE, PROJECT_FILE, LocalRenderer, ProjectStore, ReviewStore, applyReviewPatch, fontsDir, importLibraryFont, importLibrarySound, previewReviewPatch, sfxDir, importMediaFile, rerenderScene, resolveInside, sceneInfo, scenePreviewInput, serializeProject } from "@layerstage/engine";
+import { ScenePreview } from "./scene-preview.ts";
+import type { ReviewDecision, SceneFrameResult } from "../shared/api.ts";
+import { ProJobs, draftSceneSources } from "@layerstage/engine";
 import type { CommentOutcome, SceneInfoView, CreditsSummary, ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, NewProjectRequest, OpenedProject } from "../shared/api.ts";
 import type { ExportJob, WorkerMessage } from "./export-worker.ts";
 import { parseRange } from "./range.ts";
@@ -17,6 +20,7 @@ import exportWorkerPath from "./export-worker.ts?modulePath";
  * export jobs.
  */
 export class ProjectService {
+  private readonly preview = new ScenePreview();
   private store: ProjectStore | undefined;
   private watcher: FSWatcher | undefined;
   private lastRevision = -1;
@@ -126,6 +130,32 @@ export class ProjectService {
     return (await sceneInfo(this.store, nodeId)) ?? null;
   }
 
+  async sceneFrame(nodeId: string, values: Record<string, string | number | boolean>, seconds: number, resolution: 540 | 720): Promise<SceneFrameResult> {
+    const store = this.requireStore();
+    if (!Number.isFinite(seconds) || (resolution !== 540 && resolution !== 720) || !values || typeof values !== "object" || Array.isArray(values)) {
+      return { ok: false, error: "Invalid preview request." };
+    }
+    try {
+      const input = await scenePreviewInput(store, nodeId, values, seconds);
+      if (!input || this.store !== store) return { ok: false, error: "Live preview is unavailable for this clip." };
+      return this.preview.frame(input, resolution);
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    }
+  }
+
+  async proDraftFrame(id: string, seconds: number, resolution: 540 | 720): Promise<SceneFrameResult> {
+    const store = this.requireStore();
+    if (!Number.isFinite(seconds) || (resolution !== 540 && resolution !== 720)) return { ok: false, error: "Invalid preview request." };
+    const job = await new ProJobs(store.dir).latest();
+    if (job?.status !== "running") return { ok: false, error: "This draft is no longer active." };
+    const { fps, width, height, duration_seconds } = job.target;
+    const scene = (await draftSceneSources(store.dir, job.job_id, duration_seconds)).find((item) => item.id === id);
+    if (!scene || this.store !== store) return { ok: false, error: "The draft scene is unavailable." };
+    const frame = Math.min(Math.max(0, Math.round(scene.duration * fps) - 1), Math.max(0, Math.round(seconds * fps)));
+    return this.preview.frame({ root: scene.root, entry: scene.entry, params: scene.params, fps, frame, width, height }, resolution);
+  }
+
   /** Rerenders one creative scene in the sandboxed renderer and swaps its clip (one revision by desktop-editor). */
   async sceneRerender(nodeId: string, values: Record<string, string | number | boolean>): Promise<{ ok: boolean; project?: Project; cached?: boolean; ms?: number; error?: string }> {
     const store = this.requireStore();
@@ -141,10 +171,37 @@ export class ProjectService {
     if (typeof r.composition_id !== "string" || typeof r.tick !== "number" || !Number.isFinite(r.tick) || typeof r.text !== "string" || !r.text.trim()) throw new Error("Invalid comment");
     const targets = Array.isArray(r.targets) ? r.targets.filter((t): t is string => typeof t === "string").slice(0, 20) : undefined;
     const project = await store.reload();
-    return new ReviewStore(store.dir).add(project, { composition_id: r.composition_id, tick: r.tick, mark: ReviewMark.parse(r.mark), text: r.text.slice(0, 2000), author: { kind: "person", name: "You" }, ...(targets ? { targets } : {}) });
+    return new ReviewStore(store.dir).add(project, { composition_id: r.composition_id, tick: r.tick, mark: ReviewMark.parse(r.mark), text: r.text.slice(0, 2000), author: { kind: "person", name: "You" }, approval_required: r.approval_required === true, ...(targets ? { targets } : {}) });
   }
   async listComments() {
     return new ReviewStore(this.requireStore().dir).list();
+  }
+
+  async reviewDecision(commentId: string, action: "preview" | "accept" | "reject"): Promise<ReviewDecision> {
+    const store = this.requireStore();
+    if (typeof commentId !== "string" || !["preview", "accept", "reject"].includes(action)) return { ok: false, error: "Invalid review decision." };
+    const reviews = new ReviewStore(store.dir);
+    const comment = await reviews.get(commentId);
+    if (!comment.proposal || comment.status !== "open") return { ok: false, error: "This comment has no pending proposal." };
+    if (action === "reject") return { ok: true, comment: await reviews.setStatus(commentId, "rejected") };
+    const input = { comment_id: commentId, ...comment.proposal };
+    if (action === "accept") {
+      const result = await applyReviewPatch(store, reviews, input);
+      if (!result.ok) return { ok: false, error: "The project changed or the proposal is no longer in scope. Ask the agent to update it." };
+      if (this.store === store) this.lastRevision = result.result.revision;
+      return { ok: true, comment: result.comment, patch: result.result };
+    }
+    const draft = previewReviewPatch(await store.reload(), comment, input);
+    if (!draft.ok) return { ok: false, error: "The proposal needs an update for the current project revision." };
+    const renderer = new LocalRenderer(store.dir);
+    try {
+      const { project } = draft.result;
+      await renderer.prepare(project);
+      const frame = await renderer.renderFrame(project, comment.composition_id, comment.tick);
+      return { ok: true, comment, preview: `data:image/jpeg;base64,${(await frame.encode("jpeg", 80)).toString("base64")}` };
+    } finally {
+      renderer.dispose();
+    }
   }
   /** What exports of a composition will say about AI involvement. */
   async credits(compositionId: string): Promise<CreditsSummary> {
@@ -155,6 +212,7 @@ export class ProjectService {
 
   async open(dir: string): Promise<OpenedProject> {
     const store = await ProjectStore.open(dir);
+    this.preview.close();
     this.watcher?.close();
     this.store = store;
     this.lastRevision = store.project.revision;
@@ -337,6 +395,7 @@ export class ProjectService {
 
   /** Stops the watcher and any running export so the app can exit promptly. */
   close() {
+    this.preview.close();
     clearTimeout(this.debounce);
     this.watcher?.close();
     this.watcher = undefined;

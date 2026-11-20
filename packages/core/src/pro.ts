@@ -32,7 +32,7 @@ export const PRO_OUTPUTS = ["instagram_reel", "youtube_short", "tiktok", "youtub
 export type ProOutput = (typeof PRO_OUTPUTS)[number];
 
 /** Creative strategies (the Create with AI formats an agent can produce). */
-export const PRO_CATEGORIES = ["reel_short", "cinematic_montage", "kinetic_typography", "talking_head", "faceless_explainer", "product_ad", "youtube_long", "edit_from_reference"] as const;
+export const PRO_CATEGORIES = ["reel_short", "cinematic_montage", "kinetic_typography", "talking_head", "faceless_explainer", "product_ad", "youtube_long", "edit_from_reference", "creative_brief"] as const;
 export type ProCategory = (typeof PRO_CATEGORIES)[number];
 
 export const ProTarget = z.strictObject({
@@ -63,14 +63,32 @@ export const ProBrief = z.strictObject({
 });
 export type ProBrief = z.infer<typeof ProBrief>;
 
+const ModelSelection = z.strictObject({ model: z.string().max(200).optional(), effort: z.string().max(200).optional() });
+const ProModel = z.strictObject({
+  requested: ModelSelection,
+  active: ModelSelection.optional(),
+  session_id: z.string().max(240).optional(),
+});
+
 export const ProJob = z.strictObject({
   format: z.literal(PRO_JOB_FORMAT),
   version: z.literal(1),
   job_id: z.string().regex(/^pro-[a-z0-9-]{4,60}$/),
   mode: z.literal("pro"),
-  status: z.enum(["running", "succeeded", "failed", "cancelled"]),
+  status: z.enum(["running", "paused", "succeeded", "failed", "cancelled"]),
   /** The agent that produces it ("codex", "claude", ...). */
   agent: z.string().max(80),
+  model: ProModel.optional(),
+  collaboration: z.strictObject({
+    stage: z.enum(["planning", "approved"]),
+    storyboard: z.string().max(12000).optional(),
+    direction: z.string().max(2000).optional(),
+  }).optional(),
+  variant: z.strictObject({
+    group: z.string().max(80),
+    index: z.number().int().min(1).max(3),
+    count: z.number().int().min(2).max(3),
+  }).optional(),
   created_at: z.string(),
   updated_at: z.string(),
   target: ProTarget,
@@ -101,8 +119,8 @@ export interface ProTraceEntry {
 }
 
 /** Tools that build a whole video natively. During a Pro job they refuse, so the native pipeline is never passed off as Pro. */
-export const NATIVE_BUILDERS = ["video_build", "storyboard_create", "director_create", "director_replan", "cinematic_edit", "composition_animate"] as const;
-export const PRO_TOOLS = ["production_workspace", "production_write_file", "production_add_media", "production_render_scene", "production_import", "production_techniques", "reference_analyze", "audio_review", "preview_sheet"] as const;
+export const NATIVE_BUILDERS = ["video_build", "video_from_reference", "storyboard_create", "director_create", "director_replan", "cinematic_edit", "composition_animate"] as const;
+export const PRO_TOOLS = ["production_workspace", "production_write_file", "production_add_media", "production_render_scene", "production_import", "production_techniques", "reference_analyze", "reference_profile", "reference_interpret", "audio_review", "preview_sheet", "visual_review"] as const;
 
 /** Builds the target for an aspect ratio; the size follows the ratio. */
 export function proTarget(input: { composition_id: string; new_composition?: boolean; aspect: ProAspect; duration_seconds: number; fps?: number; category: ProCategory; output?: ProOutput }): ProTarget {

@@ -31,7 +31,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { Interpretation, ReferenceStyleProfile, parseProject, type Asset } from "@layerstage/core";
 import { newProject } from "@layerstage/edits";
 import { ProjectStore } from "@layerstage/engine";
-import { FONTS, SCENES, sceneHtml } from "./scenes.ts";
+import { FONTS, SCENES, paceMarsScenes, sceneHtml } from "./scenes.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
@@ -41,7 +41,7 @@ const electron = path.join(desktop, "node_modules/electron/dist", process.platfo
 const log = (s: string) => process.stdout.write(`- ${s}\n`);
 const LONG = { timeout: 30 * 60_000 };
 
-const { values: args } = parseArgs({ options: { images: { type: "string" }, audio: { type: "string" }, profile: { type: "string" }, interpretation: { type: "string" }, out: { type: "string" } } });
+const { values: args } = parseArgs({ options: { images: { type: "string" }, audio: { type: "string" }, profile: { type: "string" }, interpretation: { type: "string" }, out: { type: "string" }, "original-cut": { type: "boolean" } } });
 for (const k of ["images", "audio", "profile", "out"] as const) if (!args[k]) throw new Error(`--${k} is required`);
 
 type Content = { type: string; text?: string; data?: string };
@@ -57,9 +57,9 @@ const TEXTS = [
   { id: "t-crossed", role: "subtitle", text: "have crossed Mars.", start: 3.47, duration: 1.22, box: [8, 75, 84, 7], size: 88, font: "DM Serif Display", enter: "fade" },
   { id: "t-sojourner", role: "title", text: "Sojourner", start: 4.69, duration: 0.94, box: [6, 69, 88, 10], size: 168, font: "DM Serif Display", enter: "rise" },
   { id: "t-spirit", role: "title", text: "Spirit", start: 5.63, duration: 0.95, box: [6, 9, 88, 11], size: 190, font: "DM Serif Display", color: "#2b2118", enter: "drop" },
-  { id: "t-opportunity", role: "title", text: "Opportunity", start: 6.58, duration: 1.11, box: [4, 83, 92, 8], size: 140, font: "DM Serif Display", color: "#2b2118", enter: "fade" },
-  { id: "t-curiosity", role: "title", text: "Curiosity", start: 7.69, duration: 1.08, box: [6, 13, 88, 10], size: 172, font: "DM Serif Display", enter: "zoom-out" },
-  { id: "t-perseverance", role: "title", text: "Perseverance", start: 8.77, duration: 2.03, box: [4, 12, 92, 9], size: 150, font: "DM Serif Display", enter: "rise" },
+  { id: "t-opportunity", role: "title", text: "Opportunity", start: 6.58, duration: 1.11, box: [9, 78, 82, 8], size: 131, font: "DM Serif Display", color: "#2b2118", enter: "fade" },
+  { id: "t-curiosity", role: "title", text: "Curiosity · 2012", start: 7.69, duration: 1.08, box: [9, 14, 82, 10], size: 118, font: "DM Serif Display", enter: "zoom-out" },
+  { id: "t-perseverance", role: "title", text: "Perseverance", start: 8.77, duration: 2.03, box: [9, 14, 82, 9], size: 128, font: "DM Serif Display", enter: "rise" },
   { id: "t-planned", role: "subtitle", text: "Every track was planned", start: 10.83, duration: 2.73, box: [7, 13, 86, 6], size: 76, font: "DM Serif Display", align: "left", enter: "fade" },
   { id: "t-away", role: "subtitle", text: "from a world away.", start: 12.05, duration: 1.51, box: [7, 19, 86, 6], size: 76, font: "DM Serif Display", align: "left", enter: "fade" },
   { id: "t-upthere", role: "subtitle", text: "And from up there…", start: 13.59, duration: 1.1, box: [8, 72, 84, 7], size: 84, font: "DM Serif Display", enter: "fade" },
@@ -70,7 +70,7 @@ const TEXTS = [
   { id: "t-oflight", role: "subtitle", text: "of light.", start: 15.92, duration: 2.0, box: [58, 39, 32, 5], size: 78, font: "DM Serif Display", enter: "fade" },
   { id: "t-end", role: "title", text: "Mars, by rover", start: 18.0, duration: 2.0, box: [8, 55, 84, 7], size: 112, font: "DM Serif Display", enter: "fade" },
   { id: "t-years", role: "kicker", text: "Five rovers · 1997 – 2021", start: 18.25, duration: 1.75, box: [8, 63, 84, 3], size: 34, font: "Space Grotesk Bold", enter: "fade" },
-  { id: "t-credit", role: "label", text: "Images: NASA/JPL-Caltech · MSSS · Cornell · USGS · Univ. of Arizona · TAMU", start: 18.25, duration: 1.75, box: [6, 92, 88, 2.4], size: 22, font: "Space Grotesk Bold", align: "center", enter: "fade" },
+  { id: "t-credit", role: "label", text: "Images: NASA/JPL-Caltech · MSSS · Cornell · USGS · Univ. of Arizona · TAMU", start: 16.4, duration: 3.6, box: [10, 79, 80, 8], size: 35, font: "Space Grotesk Bold", align: "center", enter: "fade" },
 ];
 
 const SFX = [
@@ -111,6 +111,7 @@ async function main() {
   if (existsSync(path.join(args.profile!, "frames"))) await cp(path.join(args.profile!, "frames"), path.join(refDir, "frames"), { recursive: true });
   if (profile.measured.contact_sheet) await copyFile(path.join(args.profile!, profile.measured.contact_sheet), path.join(refDir, profile.measured.contact_sheet));
   log(`Reference profile: ${profile.measured.shots.length} shots, ${profile.measured.cuts_per_minute} cuts/min${profile.interpretation ? `, ${profile.interpretation.observations.length} interpreted observations` : ", no interpretation"}`);
+  const scenes = args["original-cut"] ? SCENES : paceMarsScenes({ cuts_per_minute: profile.measured.cuts_per_minute, shot_seconds: profile.measured.shots.map((shot) => shot.seconds) });
 
   // 2. MCP connection with LayerStage's sandboxed scene renderer available.
   const env = { ...(process.env as Record<string, string>), LAYERSTAGE_SCENE_RENDERER: JSON.stringify([electron, desktop]) };
@@ -129,7 +130,7 @@ async function main() {
 
   // Scenes: source + kit + fonts + only the images each scene uses.
   const usedImages = new Set<string>();
-  for (const s of SCENES) {
+  for (const s of scenes) {
     const sd = path.join(dir, "scenes", s.id);
     await mkdir(sd, { recursive: true });
     await writeFile(path.join(sd, "index.html"), sceneHtml(s));
@@ -160,7 +161,7 @@ async function main() {
     stage: { width: 1080, height: 1920, fps: 30 },
     duration: 20,
     category: "edit_from_reference",
-    producer: { agent: "kiro + codex (gpt-6-sol)", tools: ["layerstage-mcp", "html+canvas", "ffmpeg", "elevenlabs"] },
+    producer: { agent: "LayerStage Mars reel", tools: ["layerstage-mcp", "html+canvas", "ffmpeg"] },
     techniques: ["reference-pace-match", "cut-before-word", "photo-card-stack", "display-word-tiers", "posterized-type-motion", "flash-cut-hits", "film-grain-bloom", "density-falls-with-meaning", "music-bed-under-voice", "purposeful-sfx", "loudness-master"],
     sources: [
       { id: "narration", kind: "audio", path: "media/narration.mp3", role: "narration", origin: "ElevenLabs eleven_v3, voice Ryan - American Documentary Narrator (GQQpeRnV5mCWTgxKhGo5), generated with the person's account; loudness normalised with FFmpeg loudnorm", license: "ElevenLabs output, generated on the person's plan", usage: "generated" },
@@ -171,7 +172,7 @@ async function main() {
         return { id: id.toLowerCase(), kind: "image", path: `media/${id}.jpg`, role: "image", origin: `NASA Image and Video Library ${id}: ${p.title}`.slice(0, 400), license: "NASA imagery: not copyrighted in the US (NASA media usage guidelines); credit given", source_url: p.page, author: p.secondary_creator ?? "NASA", usage: "public-domain" };
       }),
     ],
-    scenes: SCENES.map((s) => ({ id: s.id, name: s.name, start: s.start, duration: s.duration, type: "creative", renderer: "html", source_dir: `scenes/${s.id}`, entry: "index.html", params: s.params, technique: s.technique.slice(0, 80) })),
+    scenes: scenes.map((s) => ({ id: s.id, name: s.name, start: s.start, duration: s.duration, type: "creative", renderer: "html", source_dir: `scenes/${s.id}`, entry: "index.html", params: s.params, technique: s.technique.slice(0, 80) })),
     texts: TEXTS,
     audio: [
       { id: "voice", source: "narration", role: "narration", start: 0, duration: 16.48, volume: 1 },
@@ -179,7 +180,7 @@ async function main() {
       ...SFX.map((s) => ({ id: s.id, source: `${s.id}-src`, role: "sfx", start: s.start, duration: 0.8, volume: s.volume, cue: s.cue })),
     ],
     soundtrack: {
-      narration: "One narrator; every cut lands on or just before the word it shows.",
+      narration: "One continuous, approved voice track. Picture cuts and inserts have their own timing.",
       music: "Ambient bed about 10 dB under the voice, rising toward the end card.",
       sfx: "Only two physical events: the print landing and the flash cut.",
       silences: [{ start: 9.75, duration: 1.05, reason: "Narration pause after the roll call; Perseverance holds before the planning section." }],
@@ -187,7 +188,7 @@ async function main() {
     build: "Scenes: scenes/<id>/index.html (kit.js, Canvas 2D, deterministic seek(t)); LayerStage renders them. Source generator: scripts/mars-reel/scenes.ts in the LayerStage repository.",
   };
   await writeFile(path.join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
-  log(`Package: ${SCENES.length} scenes, ${TEXTS.length} texts, ${manifest.audio.length} audio entries, ${usedImages.size} NASA images`);
+  log(`Package: ${scenes.length} scenes, ${TEXTS.length} texts, ${manifest.audio.length} audio entries, ${usedImages.size} NASA images`);
 
   // 3. Import (LayerStage renders every scene), typography, sound check, export.
   const t0 = Date.now();
@@ -203,7 +204,7 @@ async function main() {
   const ops = texts.map((n: { node_id: string; name: string }) => {
     const ink = /Spirit|Opportunity/.test(n.name);
     const small = /Kicker|Label/.test(n.name);
-    return { op: "update_node", node_id: n.node_id, set: { style: { ...(ink ? {} : { shadow: { paint: "#ffffff73", blur: small ? 6 : 22, x: 0, y: 0 } }), ...(small ? { letter_spacing: 4 } : {}) } } };
+    return { op: "update_node", node_id: n.node_id, set: { style: { ...(ink ? {} : { shadow: { paint: "#ffffff73", blur: small ? 6 : 22, x: 0, y: 0 } }), ...(small ? { letter_spacing: /Images:/.test(n.name) ? 1 : 4 } : {}) } } };
   });
   const typo = await call("project_apply_patch", { base_revision: summary.revision, ops });
   log(`Typography patch: revision ${typo.revision}, ${ops.length} text layers`);

@@ -1,9 +1,10 @@
 /** Chat state for the agent panel. Events come from the backend (ACP in the desktop app, demo assistant in the browser). */
 import { create } from "zustand";
-import type { AgentId, AgentInfo, AgentStatus, ToolStatus } from "@layerstage/agents/types";
+import type { AgentId, AgentInfo, AgentStatus, ToolStatus, TurnModel } from "@layerstage/agents/types";
 import { TICKS_PER_SECOND, aspectOf, type ProAspect, type ProCategory, type Project } from "@layerstage/core";
 import type { AgentEventEnvelope, ProStartRequest } from "../../shared/api.ts";
 import { setAgentTurn, useEditor } from "./store.ts";
+import { modelPreference, rememberProjectModelPreference } from "./model-preferences.ts";
 
 /** What one turn changed in the project, so the person can see and click it. */
 export interface TurnChanges {
@@ -77,6 +78,7 @@ export interface ChatTurn {
   state: "working" | "done" | "error" | "cancelled";
   error?: string;
   elapsed_ms?: number;
+  model?: TurnModel;
   started_at: number;
   before?: Snapshot;
   changes?: TurnChanges;
@@ -201,6 +203,7 @@ export const useAgent = create<AgentState>((set, get) => ({
   openProjectChats(dir) {
     const s = get();
     if (s.dir === dir) return;
+    rememberProjectModelPreference(dir);
     if (s.status === "working") void s.cancel();
     if (s.dir) writeProject(s.dir, s.chatId, withTurns(s));
     const stored = readAll()[dir];
@@ -278,7 +281,8 @@ export const useAgent = create<AgentState>((set, get) => ({
     setAgentTurn(true);
     const turn: ChatTurn = { id: nextId++, agent, prompt, mentions: [], reply: "", thought: "", steps: [], plan: [], state: "working", started_at: Date.now(), pro: { target }, ...(before ? { before } : {}) };
     set((s) => ({ turns: [...s.turns, turn], status: "working" }));
-    const result = await backend.proStart({ ...request, agent: agent as AgentId, prompt });
+    const model = agent === "codex" ? request.model ?? modelPreference(get().dir) : undefined;
+    const result = await backend.proStart({ ...request, agent: agent as AgentId, prompt, model });
     if (!result.ok) {
       setAgentTurn(false);
       set((s) => ({ status: "idle", turns: s.turns.map((t) => (t.id === turn.id ? { ...t, state: "error", error: result.error } : t)) }));
@@ -297,7 +301,7 @@ export const useAgent = create<AgentState>((set, get) => ({
     set((s) => ({ turns: [...s.turns, turn], status: "working" }));
     const editor = useEditor.getState();
     const context = compositionContext(editor.project, editor.compositionId);
-    const result = await backend.agentPrompt({ agent: get().agent as AgentId, prompt, mentions, ...(context ? { context } : {}) });
+    const result = await backend.agentPrompt({ agent: turn.agent as AgentId, prompt, mentions, ...(context ? { context } : {}), ...(turn.agent === "codex" ? { model: modelPreference(get().dir) } : {}) });
     if (!result.ok) {
       setAgentTurn(false);
       set((s) => ({ status: "idle", turns: s.turns.map((t) => (t.id === turn.id ? { ...t, state: "error", error: result.error } : t)) }));
@@ -338,12 +342,14 @@ export const useAgent = create<AgentState>((set, get) => ({
     }
     set((s) => {
       const last = s.turns.at(-1);
-      if (event.type === "status") return { status: event.status };
+      if (event.type === "status") return event.status === "idle" && last?.state === "working" ? {} : { status: event.status };
       // A Pro job can continue after the turn ended (LayerStage asks the agent to fix an unfinished import).
-      const continuing = last?.pro && last.state === "done" && (event.type === "message" || event.type === "tool" || event.type === "done");
+      const continuing = last?.pro && last.state === "done" && (event.type === "message" || event.type === "tool" || event.type === "done" || event.type === "model");
       if (!last || (last.state !== "working" && !continuing)) return {};
       const update = (patch: Partial<ChatTurn>) => ({ turns: [...s.turns.slice(0, -1), { ...last, ...patch }] });
       switch (event.type) {
+        case "model":
+          return last.agent === event.agent ? update({ model: event.model }) : {};
         case "message":
           return update({ reply: last.reply + event.text });
         case "thought":

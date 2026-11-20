@@ -12,13 +12,15 @@ export interface CommentRequest {
   text: string;
   /** Layers the person confirmed; default: what the mark resolves to. */
   targets?: string[];
+  approval_required?: boolean;
 }
 export interface CommentOutcome {
   comment: ReviewComment;
   candidates: MarkCandidate[];
 }
+export type ReviewDecision = { ok: true; comment: ReviewComment; preview?: string; patch?: Extract<PatchResult, { ok: true }> } | { ok: false; error: string };
 import type { BriefInput } from "@layerstage/edits";
-import type { AgentEvent, AgentId, AgentInfo, ApiProviderInfo, ProgramMode, TurnRequest } from "@layerstage/agents/types";
+import type { AgentEvent, AgentId, AgentInfo, ApiProviderInfo, ModelCatalog, ModelSelection, ProgramMode, TurnRequest } from "@layerstage/agents/types";
 
 export interface OpenedProject {
   project: Project;
@@ -76,6 +78,9 @@ export interface NewProjectRequest {
 /** A Pro production request: the person's brief and the target the agent must produce. */
 export interface ProStartRequest {
   agent: AgentId;
+  model?: ModelSelection;
+  collaborative?: boolean;
+  variants?: number;
   prompt: string;
   topic?: string;
   mood?: string;
@@ -98,6 +103,9 @@ export interface ProStartRequest {
 /** Home → Create with AI with a coding agent: a new project with an empty composition of the target size and the picked files. The renderer then starts the Pro job. */
 export interface ProCreateRequest {
   name: string;
+  kind?: "video" | "image";
+  agent?: AgentId;
+  model?: ModelSelection;
   aspect: ProAspect;
   duration_seconds: number;
   /** Tokens from pickCreativeMedia. */
@@ -116,6 +124,8 @@ export interface ProState {
   /** The imported production's source files with their declared origin, licence and usage. */
   sources?: { id: string; role: string; origin?: string; license?: string; source_url?: string; author?: string; usage?: string }[];
   running: boolean;
+  variants?: NonNullable<ProJob["result"]>[];
+  draftScenes?: { id: string; name: string; duration: number }[];
 }
 
 /** A file the person picked for Create with AI. The renderer only ever holds the token. */
@@ -159,6 +169,12 @@ export interface SceneInfoView {
   rerenderable: boolean;
   source_files: string[];
 }
+export interface SceneElement {
+  id: string;
+  label: string;
+  parameter?: string;
+}
+export type SceneFrameResult = { ok: true; url: string; frame: number; cached: boolean; ms: number; elements?: SceneElement[] } | { ok: false; error: string };
 
 /** What the Production panel shows for a project made with Create with AI. */
 export interface CreativeState {
@@ -320,6 +336,7 @@ export interface WorkspaceBridge {
   /** Shows a file picker for images and fonts and copies the chosen files into the project. */
   importAssets(): Promise<ImportOutcome>;
   listAgents(): Promise<AgentInfo[]>;
+  agentModels(agent: AgentId, refresh?: boolean): Promise<ModelCatalog>;
   /** Starts or continues a conversation with the person's own agent. Events arrive through onAgentEvent. */
   agentPrompt(request: TurnRequest): Promise<{ ok: true } | { ok: false; error: string }>;
   agentCancel(agent: AgentId): Promise<void>;
@@ -351,6 +368,7 @@ export interface WorkspaceBridge {
   onDirectorProgress(listener: (progress: DirectorProgress) => void): () => void;
   /** The source-backed creative scene a clip shows, or null. */
   sceneInfo(nodeId: string): Promise<SceneInfoView | null>;
+  sceneFrame(nodeId: string, values: Record<string, string | number | boolean>, seconds: number, resolution: 540 | 720): Promise<SceneFrameResult>;
   /** Rerenders that scene with new parameter values and points the clip at it (one undoable revision). */
   sceneRerender(nodeId: string, values: Record<string, string | number | boolean>): Promise<{ ok: boolean; project?: Project; cached?: boolean; ms?: number; error?: string }>;
   /** Starts a Pro production on the open project with the chosen coding agent. */
@@ -359,6 +377,8 @@ export interface WorkspaceBridge {
   proCreate(request: ProCreateRequest): Promise<OpenedProject & { composition_id: string; assets: string[]; reference_assets: string[]; errors: string[] }>;
   proState(): Promise<ProState | null>;
   proCancel(): Promise<void>;
+  proApprove(direction: string): Promise<{ ok: true } | { ok: false; error: string }>;
+  proDraftFrame(scene: string, seconds: number, resolution: 540 | 720): Promise<SceneFrameResult>;
   /** A Pro job of the open project changed (tool call, finish). */
   onProChanged(listener: (dir: string) => void): () => void;
   /** Stops the running export. */
@@ -370,6 +390,7 @@ export interface WorkspaceBridge {
   /** Saves a frame comment in reviews/comments.json next to the project (never changes the project). */
   addComment(request: CommentRequest): Promise<CommentOutcome>;
   listComments(): Promise<ReviewComment[]>;
+  reviewDecision(commentId: string, action: "preview" | "accept" | "reject"): Promise<ReviewDecision>;
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
   /** Starts the agent for real (no message is sent) and reports whether it connected. */
   testAgent(agent: AgentId): Promise<AgentTestResult>;
@@ -483,6 +504,7 @@ export const IPC = {
   reveal: "layerstage:reveal",
   importAssets: "layerstage:import-assets",
   listAgents: "layerstage:list-agents",
+  agentModels: "layerstage:agent-models",
   agentPrompt: "layerstage:agent-prompt",
   agentCancel: "layerstage:agent-cancel",
   agentReset: "layerstage:agent-reset",
@@ -498,6 +520,7 @@ export const IPC = {
   credits: "layerstage:credits",
   addComment: "layerstage:add-comment",
   listComments: "layerstage:list-comments",
+  reviewDecision: "layerstage:review-decision",
   menuCommand: "layerstage:menu-command",
   testAgent: "layerstage:test-agent",
   listProviders: "layerstage:list-providers",
@@ -533,11 +556,14 @@ export const IPC = {
   directorAction: "layerstage:director-action",
   directorProgress: "layerstage:director-progress",
   sceneInfo: "layerstage:scene-info",
+  sceneFrame: "layerstage:scene-frame",
   sceneRerender: "layerstage:scene-rerender",
   proStart: "layerstage:pro-start",
   proCreate: "layerstage:pro-create",
   proState: "layerstage:pro-state",
   proCancel: "layerstage:pro-cancel",
+  proApprove: "layerstage:pro-approve",
+  proDraftFrame: "layerstage:pro-draft-frame",
   proChanged: "layerstage:pro-changed",
   exportCancel: "layerstage:export-cancel",
 } as const;

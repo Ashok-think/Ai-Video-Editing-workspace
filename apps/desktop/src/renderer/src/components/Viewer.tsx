@@ -508,13 +508,13 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
         className={`stage-meta comment-toggle${commenting ? " on" : ""}`}
         data-testid="comment-tool"
         aria-pressed={commenting}
-        title={commenting ? "Stop commenting (Esc)" : "Comment: circle something on this frame and say what should change"}
+        title={commenting ? "Stop commenting (Esc)" : "Annotate the current frame"}
         onClick={() => {
           setPlaying(false);
           setCommenting(!commenting);
         }}
       >
-        {commenting ? "Drawing: circle it" : "Comment"}
+        {commenting ? "Annotating" : "Comment"}
       </button>
     </div>
   );

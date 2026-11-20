@@ -4,12 +4,15 @@
  * words), the techniques it declared and what this computer can make.
  * When a job succeeds, its composition opens and fits the viewer.
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { Check, CircleAlert, Clapperboard, Square, X } from "lucide-react";
-import type { ProState } from "../../../shared/api.ts";
+import type { ProState, SceneFrameResult } from "../../../shared/api.ts";
 import { useEditor } from "../store.ts";
 import { Modal } from "./common.tsx";
+import { ModelReceipt } from "./ModelControls.tsx";
+import { Markdown } from "./Markdown.tsx";
+import { useAgent } from "../agent-store.ts";
 
 interface ProUi {
   open: boolean;
@@ -93,12 +96,18 @@ export function ProPanel() {
               {job.agent} → “{t.composition_id}”{t.new_composition ? " (new)" : ""} · {t.width}×{t.height} ({t.aspect}) · {t.fps} fps · {t.duration_seconds} s · {state.strategy}
             </span>
             <div className="tl-spacer" />
-            {job.status === "running" && (
+            {(job.status === "running" || job.status === "paused") && (
               <button className="btn small ghost" data-testid="pro-cancel" onClick={() => void backend.proCancel().then(() => usePro.getState().refresh())}>
                 <Square size={13} /> Cancel
               </button>
             )}
           </div>
+          {job.model && <ModelReceipt model={job.model} />}
+          {job.status === "paused" && job.collaboration?.storyboard && <StoryboardApproval key={job.job_id} job={job} storyboard={job.collaboration.storyboard} />}
+          {Boolean(state.draftScenes?.length) && <DraftScenePreview key={job.job_id} scenes={state.draftScenes!} fps={t.fps} />}
+          {Boolean(state.variants?.length) && <div className="row-actions" aria-label="Finished variants">
+            {state.variants?.map((variant, i) => <button key={variant.composition_id} className="btn small ghost" onClick={() => { useEditor.getState().selectComposition(variant.composition_id); hide(); }}>Open variant {i + 1}</button>)}
+          </div>}
           <p className="small">
             <strong>Brief:</strong> {job.brief.prompt.slice(0, 400)}
             {job.brief.prompt.length > 400 ? "…" : ""}
@@ -180,4 +189,81 @@ export function ProPanel() {
       )}
     </Modal>
   );
+}
+
+function DraftScenePreview({ scenes, fps }: { scenes: NonNullable<ProState["draftScenes"]>; fps: number }) {
+  const backend = useEditor((state) => state.backend);
+  const [open, setOpen] = useState(false);
+  const [id, setId] = useState("");
+  const [resolution, setResolution] = useState<540 | 720>(540);
+  const [position, setPosition] = useState(0);
+  const [frame, setFrame] = useState<SceneFrameResult>();
+  const selected = scenes.find((scene) => scene.id === id) ?? scenes[0]!;
+  const last = Math.max(0, Math.round(selected.duration * fps) - 1);
+  const seek = Math.min(position, last);
+  useEffect(() => {
+    if (!backend || !open) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const update = async () => {
+      try {
+        const result = await backend.proDraftFrame(selected.id, seek / fps, resolution);
+        if (active) setFrame(result);
+      } catch (error) {
+        if (active) setFrame({ ok: false, error: (error as Error).message });
+      } finally {
+        if (active) timer = setTimeout(() => void update(), 900);
+      }
+    };
+    timer = setTimeout(() => void update(), 75);
+    return () => { active = false; clearTimeout(timer); };
+  }, [backend, selected.id, seek, fps, resolution, open]);
+  return <details className="live-scene-preview" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>Live draft preview</summary>
+    <div className="ai-row">
+      <label className="field"><span className="field-label">Draft scene</span>
+        <select value={selected.id} onChange={(event) => { setId(event.target.value); setPosition(0); setFrame(undefined); }}>
+          {scenes.map((scene) => <option key={scene.id} value={scene.id}>{scene.name}</option>)}
+        </select>
+      </label>
+      <label className="field"><span className="field-label">Resolution</span>
+        <select value={resolution} onChange={(event) => setResolution(Number(event.target.value) === 720 ? 720 : 540)}>
+          <option value={540}>540p</option><option value={720}>720p</option>
+        </select>
+      </label>
+    </div>
+    {frame?.ok && <img src={frame.url} alt="Live draft scene" data-testid="draft-scene-frame" />}
+    <input aria-label="Draft scene frame" type="range" min={0} max={last} step={1} value={seek} onChange={(event) => setPosition(Number(event.target.value))} />
+    <p className="muted small" role="status">{!frame ? "Loading scene source…" : frame.ok ? `Frame ${frame.frame} · ${Math.round(frame.ms)} ms` : frame.error}</p>
+  </details>;
+}
+
+function StoryboardApproval({ job, storyboard }: { job: NonNullable<ProState["job"]>; storyboard: string }) {
+  const [direction, setDirection] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const approve = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await useEditor.getState().backend!.proApprove(direction);
+      if (!result.ok) setError(result.error);
+      await usePro.getState().refresh();
+    } catch (problem) {
+      setError((problem as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <section className="storyboard-approval" data-testid="storyboard-approval">
+    <h3>Review storyboard</h3>
+    <Markdown text={storyboard} />
+    <label className="field"><span className="field-label">Direction or notes for {job.agent}</span>
+      <textarea value={direction} onChange={(event) => setDirection(event.target.value)} maxLength={2000} rows={2} />
+    </label>
+    {error && <p className="warning" role="alert">{error}</p>}
+    <button className="btn" data-testid="storyboard-approve" disabled={busy} onClick={() => { useAgent.getState().choose(job.agent as Parameters<ReturnType<typeof useAgent.getState>["choose"]>[0]); void approve(); }}>
+      {busy ? "Resuming…" : "Approve and produce"}
+    </button>
+  </section>;
 }

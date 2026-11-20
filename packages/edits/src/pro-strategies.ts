@@ -26,6 +26,19 @@ export interface ProStrategy {
 }
 
 export const PRO_STRATEGIES: Record<ProCategory, ProStrategy> = {
+  creative_brief: {
+    category: "creative_brief",
+    name: "Creative brief",
+    structure: ["Opening image with a clear subject", "Development shaped by the brief", "Visual payoff"],
+    pacing: "Choose an editorial rhythm for the subject and platform. Place meaningful cut-ins and reveals within narration phrases. Use the measured reference rhythm where appropriate.",
+    picture: "Choose a distinct arrangement and relevant licensed material or original graphics for each scene. Plan the subject, framing, foreground and background before writing source.",
+    typography: "Use a deliberate hierarchy and keep legible text inside the platform's safe area.",
+    motion: "Use camera movement, reveal or animation where it clarifies an idea or controls attention.",
+    sound: "Keep narration, music and sound cues editable and time them independently of the pictures.",
+    techniques: ["reference-pace-match", "photo-card-stack", "camera-move-transitions", "purposeful-sfx"],
+    avoid: ["unrelated stock imagery", "packaged template backgrounds", "cuts at every sentence boundary", "long static title screens"],
+    checks: { min_creative_scenes: 1 },
+  },
   reel_short: {
     category: "reel_short",
     name: "Instagram Reel / Short",

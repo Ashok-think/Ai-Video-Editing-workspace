@@ -33,7 +33,7 @@ import { decodeAudioMono, extractFramePng, probeMedia } from "./media.ts";
 import { resolveInside } from "./paths.ts";
 import { sceneRendererCommand, sceneBindings } from "./production.ts";
 import { fingerprintFrom, realShots } from "./reference.ts";
-import type { ProjectStore } from "./store.ts";
+import { writeAtomic, type ProjectStore } from "./store.ts";
 
 // ------------------------------------------------------------------ jobs and trace
 
@@ -46,14 +46,15 @@ export class ProJobs {
     if (!/^pro-[a-z0-9-]{4,60}$/.test(id)) throw new Error("Invalid Pro job id");
     return path.join(this.root, `${id}.json`);
   }
-  async create(input: { agent: string; target: ProTarget; brief: ProBrief; assets: string[] }): Promise<ProJob> {
+  async create(input: Pick<ProJob, "agent" | "model" | "target" | "brief" | "assets" | "collaboration" | "variant">): Promise<ProJob> {
     await mkdir(this.root, { recursive: true });
     const now = nowIso();
     // Only one Pro job runs per project: an earlier unfinished one is closed as cancelled.
-    for (const j of await this.list()) if (j.status === "running") await this.finish(j.job_id, "cancelled", { error: "A newer Pro production was started" });
-    const job = ProJob.parse({ format: PRO_JOB_FORMAT, version: 1, job_id: `pro-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`, mode: "pro", status: "running", agent: input.agent.slice(0, 80), created_at: now, updated_at: now, target: input.target, brief: input.brief, assets: input.assets.slice(0, 400) });
-    await writeFile(this.file(job.job_id), JSON.stringify(job, null, 2));
-    return job;
+    for (const job of await this.list()) if (job.status === "running") await this.finish(job.job_id, "cancelled", { error: "A newer Pro production was started" });
+    return this.write({
+      ...input, format: PRO_JOB_FORMAT, version: 1, job_id: `pro-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`,
+      mode: "pro", status: "running", agent: input.agent.slice(0, 80), created_at: now, updated_at: now, assets: input.assets.slice(0, 400),
+    });
   }
   async read(id: string): Promise<ProJob | undefined> {
     const raw = await readFile(this.file(id), "utf8").catch(() => undefined);
@@ -80,12 +81,20 @@ export class ProJobs {
     const j = await this.latest();
     return j?.status === "running" ? j : undefined;
   }
-  async finish(id: string, status: Exclude<ProJob["status"], "running">, extra: { result?: ProJob["result"]; error?: string } = {}): Promise<ProJob | undefined> {
+  async finish(id: string, status: Exclude<ProJob["status"], "running">, extra: { result?: ProJob["result"]; error?: string; model?: ProJob["model"] } = {}): Promise<ProJob | undefined> {
     const j = await this.read(id);
     if (!j) return undefined;
-    const next = ProJob.parse({ ...j, status, updated_at: nowIso(), ...(extra.result ? { result: extra.result } : {}), ...(extra.error ? { error: extra.error.slice(0, 2000) } : {}) });
-    await writeFile(this.file(id), JSON.stringify(next, null, 2));
-    return next;
+    return this.write({ ...j, status, updated_at: nowIso(), ...(extra.result ? { result: extra.result } : {}), ...(extra.error ? { error: extra.error.slice(0, 2000) } : {}), ...(extra.model ? { model: extra.model } : {}) });
+  }
+
+  async saveCheckpoint(job: ProJob, status: "paused" | "running", collaboration: NonNullable<ProJob["collaboration"]>, model = job.model) {
+    return this.write({ ...job, status, collaboration, model, updated_at: nowIso() });
+  }
+
+  private async write(value: ProJob) {
+    const job = ProJob.parse(value);
+    await writeAtomic(this.file(job.job_id), JSON.stringify(job, null, 2));
+    return job;
   }
   async appendTrace(id: string, entry: ProTraceEntry): Promise<void> {
     await mkdir(this.root, { recursive: true });
@@ -186,7 +195,13 @@ export async function detectCapabilities(store: ProjectStore, programs: string =
       missing.python = "Python not found on PATH";
       missing["person-matte"] = "Needs Python with OpenCV and MediaPipe, and program permission";
     }
-    missing.hyperframes = "Not installed. With program permission an agent can run `npx hyperframes` (downloads it; Apache-2.0).";
+    const hyperframes = await findProgram("hyperframes");
+    if (hyperframes && programs !== "never") {
+      have.add("hyperframes");
+      details.hyperframes = `Detected an external HyperFrames CLI at ${hyperframes}. Use its own version-compatible runtime in a production workspace.`;
+    } else missing.hyperframes = hyperframes
+      ? "HyperFrames CLI is installed. Enable program access to use it in the workspace."
+      : "HyperFrames CLI was not found on PATH. LayerStage's sandboxed HTML renderer is available without it.";
     missing.remotion = "Not installed. Remotion is free only for individuals and companies of up to 3 people; others need a company licence. Use only if the person is licensed.";
     missing.gsap = "Not bundled. Scenes cannot load it from the network; copy a licensed local copy into the scene folder if the person approves.";
     missing["three.js"] = "Not bundled. Scenes cannot load it from the network; write WebGL directly, or copy an MIT-licensed local three.module.js into the scene folder.";

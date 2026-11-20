@@ -9,6 +9,8 @@ import { FORMAT_SPECS, completeBrief, type BriefInput, type FormatSpec } from "@
 import { ASPECT_SIZES, type CreativeFormat, type ProCategory } from "@layerstage/core";
 import type { AgentId } from "@layerstage/agents/types";
 import { useAgent } from "../agent-store.ts";
+import { modelPreference, saveModelPreference } from "../model-preferences.ts";
+import { ModelControls } from "./ModelControls.tsx";
 import { usePro } from "./ProPanel.tsx";
 import type { DirectorProgress, PickedMedia } from "../../../shared/api.ts";
 import { CREATE_WITH_AI_DESKTOP_ONLY } from "../backend.ts";
@@ -35,23 +37,18 @@ export function CreateWithAiSection({ busy, onError }: { busy: boolean; onError(
   const [format, setFormat] = useState<FormatSpec>();
   if (!backend) return null;
   return (
-    <section className="home-ai" data-testid="create-with-ai">
-      <div className="home-projects-head">
-        <h2>
-          <Sparkles size={15} /> Create with AI
-        </h2>
-        <span className="muted small">Give a topic and your footage. LayerStage analyses it, plans the story and builds an editable timeline.</span>
-      </div>
+    <section className="home-ai legacy-creation" data-testid="create-with-ai">
+      <h2>Guided creation templates</h2>
       {backend.kind === "web" && (
         <p className="pill warn" data-testid="ai-preview-label">
           Browser preview: projects are kept in memory only and are not saved to disk.
         </p>
       )}
-      <div className="ai-format-row">
+      <div className="format-row">
         {FORMAT_SPECS.map((f) => (
           <button
             key={f.id}
-            className={`ai-format-card f-${f.id}`}
+            className="format-chip"
             data-testid={`ai-format-${f.id}`}
             disabled={busy}
             onClick={() => {
@@ -59,9 +56,8 @@ export function CreateWithAiSection({ busy, onError }: { busy: boolean; onError(
               void backend.createProject({ kind: "video", format: "9:16" }).then(openProject, (e: Error) => onError(e.message));
             }}
           >
-            <span className="ai-format-icon">{ICONS[f.id]}</span>
+            {ICONS[f.id]}
             <strong>{f.name}</strong>
-            <span className="muted small">{f.description}</span>
           </button>
         ))}
       </div>
@@ -71,6 +67,158 @@ export function CreateWithAiSection({ busy, onError }: { busy: boolean; onError(
 }
 
 const RATIOS = ["9:16", "4:5", "1:1", "16:9"] as const;
+
+export function CreativeStudio({ busy }: { busy: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="studio-entry">
+      <div className="studio-entry-copy">
+        <h2><Sparkles size={19} /> AI Creative Studio</h2>
+        <p className="muted">Create a source-backed video or editable poster from a brief and your media.</p>
+      </div>
+      <button className="btn" data-testid="creative-studio" disabled={busy} onClick={() => setOpen(true)}>Open Creative Studio</button>
+      {open && <StudioForm onClose={() => setOpen(false)} />}
+    </section>
+  );
+}
+
+function StudioForm({ onClose }: { onClose(): void }) {
+  const backend = useEditor((state) => state.backend)!;
+  const agents = useAgent((state) => state.agents);
+  const openSettings = useSettings((state) => state.openSettings);
+  const [agent, setAgent] = useState<AgentId>("codex");
+  const [kind, setKind] = useState<"video" | "image">("video");
+  const [prompt, setPrompt] = useState("");
+  const [aspect, setAspect] = useState<(typeof RATIOS)[number]>("9:16");
+  const [seconds, setSeconds] = useState("20");
+  const [media, setMedia] = useState<PickedMedia[]>([]);
+  const [reference, setReference] = useState<PickedMedia>();
+  const [referenceUrl, setReferenceUrl] = useState("");
+  const [name, setName] = useState("");
+  const [workflow, setWorkflow] = useState<"auto" | "collaborative">("auto");
+  const [variants, setVariants] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => { void useAgent.getState().load(); }, []);
+  const connected = agents.some((item) => item.id === agent && item.available);
+  const size = ASPECT_SIZES[aspect];
+  const pick = async (type: "footage" | "reference" | "music") => {
+    setError("");
+    try {
+      const files = await backend.pickCreativeMedia(type);
+      if (type === "reference") {
+        if (files[0]) setReference(files[0]);
+      } else setMedia((current) => [...current, ...files].slice(0, 200));
+    } catch (problem) { setError((problem as Error).message); }
+  };
+
+  const start = async () => {
+    setBusy(true);
+    setError("");
+    const model = agent === "codex" ? modelPreference() : undefined;
+    try {
+      const opened = await backend.proCreate({
+        name: name.trim() || (kind === "video" ? "Studio video" : "Studio poster"),
+        kind, agent, model, aspect, duration_seconds: kind === "video" ? Number(seconds) : 1,
+        footage: media.map((file) => file.token), ...(reference ? { reference: reference.token } : {}),
+      });
+      const editor = useEditor.getState();
+      editor.openProject(opened);
+      editor.selectComposition(opened.composition_id);
+      editor.setLayout({ showAgent: true });
+      const chat = useAgent.getState();
+      chat.openProjectChats(opened.dir);
+      chat.choose(agent);
+      if (model) saveModelPreference(model, opened.dir);
+      if (kind === "image") {
+        chat.setMode("native");
+        void chat.send(`Create an editable poster in the selected image composition, using native image, shape and text layers. Brief: ${prompt.trim()}${opened.reference_assets.length ? `\nAnalyze reference assets ${opened.reference_assets.join(", ")} for visual direction only.` : ""}`, opened.assets);
+      } else {
+        const category = reference || referenceUrl.trim() ? "edit_from_reference" : "creative_brief";
+        chat.setMode("pro");
+        chat.setPro({ aspect, duration_seconds: Number(seconds), category });
+        void chat.sendPro(prompt.trim(), {
+          aspect, category, duration_seconds: Number(seconds), model, output: "general",
+          collaborative: workflow === "collaborative", variants,
+          composition_id: opened.composition_id, assets: opened.assets, reference_assets: opened.reference_assets,
+          ...(referenceUrl.trim() ? { reference_urls: [referenceUrl.trim()] } : {}),
+        });
+        usePro.getState().show();
+      }
+      if (opened.errors.length) useEditor.getState().setNotice({ kind: "error", text: opened.errors.join(" · ") });
+      onClose();
+    } catch (problem) {
+      setError((problem as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <Modal title="AI Creative Studio" onClose={() => { if (!busy) onClose(); }} testId="ai-brief" wide>
+    <fieldset className="studio-form" disabled={busy}>
+      <div className="ai-row">
+        <label className="field"><span className="field-label">Output</span>
+          <select data-testid="studio-kind" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
+            <option value="video">Video</option><option value="image">Image / Poster</option>
+          </select>
+        </label>
+        <label className="field"><span className="field-label">Aspect ratio</span>
+          <select value={aspect} onChange={(event) => setAspect(event.target.value as typeof aspect)}>
+            {RATIOS.map((ratio) => <option key={ratio}>{ratio}</option>)}
+          </select>
+        </label>
+        {kind === "video" && <label className="field"><span className="field-label">Duration in seconds</span>
+          <input type="number" data-testid="ai-duration" min={1} max={600} value={seconds} onChange={(event) => setSeconds(event.target.value)} />
+        </label>}
+      </div>
+      <label className="field"><span className="field-label">Creative brief</span>
+        <textarea data-testid="ai-prompt" rows={5} maxLength={20_000} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="What should the audience see, hear and take away?" />
+      </label>
+      <div className="row-actions studio-media">
+        <button className="btn small ghost" disabled={backend.kind !== "desktop"} onClick={() => void pick("footage")}><Clapperboard size={14} /> Media</button>
+        {kind === "video" && <button className="btn small ghost" disabled={backend.kind !== "desktop"} onClick={() => void pick("music")}><Music size={14} /> Audio</button>}
+        <button className="btn small ghost" disabled={backend.kind !== "desktop"} onClick={() => void pick("reference")}><Repeat size={14} /> Reference video</button>
+      </div>
+      {(media.length > 0 || reference) && <ul className="ai-files">
+        {media.map((file, index) => <li key={`${file.token}-${index}`}><span className="pill">{file.kind}</span><span className="ai-file-name">{file.name}</span><button className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => setMedia((files) => files.filter((_, i) => i !== index))}><X size={13} /></button></li>)}
+        {reference && <li><span className="pill">Reference</span><span className="ai-file-name">{reference.name}</span><button className="icon-button" aria-label="Remove reference" onClick={() => setReference(undefined)}><X size={13} /></button></li>}
+      </ul>}
+      <label className="field"><span className="field-label">Agent</span>
+        <select data-testid="ai-maker" value={agent} onChange={(event) => setAgent(event.target.value as AgentId)}>
+          <option value="codex">Codex{agents.length && !connected && agent === "codex" ? " (disconnected)" : ""}</option>
+          {agents.filter((item) => item.id !== "demo" && item.id !== "codex").map((item) => <option value={item.id} key={item.id}>{item.name}{item.available ? "" : " (disconnected)"}</option>)}
+        </select>
+      </label>
+      {agent === "codex" && <ModelControls scope="create" />}
+      {kind === "video" && <div className="ai-row">
+        <label className="field"><span className="field-label">Workflow</span>
+          <select data-testid="studio-workflow" value={workflow} onChange={(event) => setWorkflow(event.target.value as typeof workflow)}>
+            <option value="auto">Auto Create</option><option value="collaborative">Collaborative Create</option>
+          </select>
+        </label>
+        <label className="field"><span className="field-label">Variants</span>
+          <select data-testid="studio-variants" value={variants} onChange={(event) => setVariants(Number(event.target.value))}>
+            {[1, 2, 3].map((count) => <option key={count}>{count}</option>)}
+          </select>
+        </label>
+      </div>}
+      {backend.kind === "web" && <p className="pill warn">{CREATE_WITH_AI_DESKTOP_ONLY}</p>}
+      {backend.kind === "desktop" && agents.length > 0 && !connected && <p className="warning small">Connect this agent in <button className="link" onClick={() => openSettings("connections")}>Settings</button>.</p>}
+      <details className="studio-advanced">
+        <summary>More settings</summary>
+        <label className="field"><span className="field-label">Project name</span><input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} /></label>
+        {kind === "video" && <label className="field"><span className="field-label">Reference link</span><input type="url" value={referenceUrl} maxLength={1000} onChange={(event) => setReferenceUrl(event.target.value)} /></label>}
+        <p className="muted small">Optional connected media services may charge separately.</p>
+      </details>
+      {error && <p className="warning" role="alert">{error}</p>}
+      <div className="row-actions studio-start">
+        <button className="btn" data-testid="ai-start" disabled={!connected || !prompt.trim() || (kind === "video" && !(Number(seconds) >= 1 && Number(seconds) <= 600))} onClick={() => void start()}><Sparkles size={14} />{busy ? "Starting…" : kind === "video" && workflow === "collaborative" ? "Plan storyboard" : "Auto Create"}</button>
+        <span className="muted small">{size.width} × {size.height}{kind === "video" ? ` · ${seconds || "—"} s · 30 fps` : ""}</span>
+      </div>
+    </fieldset>
+  </Modal>;
+}
 
 function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
   const backend = useEditor((s) => s.backend)!;
@@ -124,8 +272,11 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
     try {
       const aspect = input.aspect ?? spec.aspect;
       const seconds = input.duration_seconds ?? spec.duration.default;
+      const model = maker === "codex" ? modelPreference() : undefined;
       const r = await backend.proCreate({
         name: (input.topic ?? "").trim() || spec.name,
+        agent: maker as AgentId,
+        model,
         aspect,
         duration_seconds: seconds,
         footage: footage.map((f) => f.token),
@@ -136,6 +287,7 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
       useEditor.getState().selectComposition(r.composition_id);
       const chat = useAgent.getState();
       chat.openProjectChats(r.dir);
+      if (model) saveModelPreference(model, r.dir);
       chat.choose(maker as AgentId);
       chat.setMode("pro");
       chat.setPro({ aspect, duration_seconds: seconds, category: spec.id as ProCategory });
@@ -144,6 +296,7 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
         aspect,
         duration_seconds: seconds,
         category: spec.id as ProCategory,
+        model,
         composition_id: r.composition_id,
         assets: r.assets,
         reference_assets: r.reference_assets,
@@ -383,6 +536,7 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
           </label>
         )}
       </div>
+      {maker === "codex" && <ModelControls scope="create" />}
       <p className="muted small" data-testid="ai-destination">
         {size.width}×{size.height} ({input.aspect ?? spec.aspect}) · 30 fps · {input.duration_seconds ?? spec.duration.default} s · {spec.name} → a new project “{(input.topic ?? "").trim() || spec.name}”, composition “video”
       </p>

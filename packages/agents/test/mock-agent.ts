@@ -15,6 +15,15 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const sessions = new Map<string, { mcp: Client; servers: string[] }>();
+const models = new Map<string, { model: string; effort: string }>();
+const mockModel = process.env.MOCK_AGENT_MODELS === "1";
+const option = (id: string, name: string, currentValue: string, values: string[], category: string): acp.SessionConfigOption => ({
+  id, name, type: "select", category, currentValue, options: values.map((value) => ({ value, name: value })),
+});
+const config = ({ model, effort }: { model: string; effort: string }) => [
+  option("mockModel", "Model", model, ["test-fast", "test-deep"], "model"),
+  option("mockEffort", "Reasoning", effort, model === "test-fast" ? ["low"] : ["low", "high"], "thought_level"),
+];
 
 async function update(cx: acp.AgentContext, sessionId: string, u: acp.SessionNotification["update"]) {
   await cx.notify(acp.methods.client.session.update, { sessionId, update: u });
@@ -26,7 +35,12 @@ acp
   .agent({ name: "mock-agent" })
   .onRequest("initialize", async () => ({ protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: { loadSession: false, mcpCapabilities: { http: process.env.MOCK_AGENT_HTTP === "1" } } }))
   .onRequest("session/new", async (ctx) => {
+    if (process.env.MOCK_AGENT_AUTH === "1") throw acp.RequestError.authRequired();
+    const sessionId = `s${sessions.size + models.size + 1}`;
+    const settings = { model: "test-fast", effort: "low" };
+    if (mockModel) models.set(sessionId, settings);
     const server = ctx.params.mcpServers.find((s) => "command" in s && s.name === "layerstage");
+    if (!server) return { sessionId, ...(mockModel ? { configOptions: config(settings) } : {}) };
     if (!server || !("command" in server)) throw acp.RequestError.invalidParams({}, "layerstage MCP server missing");
     const mcp = new Client({ name: "mock-agent", version: "0" });
     await mcp.connect(
@@ -36,9 +50,19 @@ acp
         env: { ...(process.env as Record<string, string>), ...Object.fromEntries(server.env.map((e) => [e.name, e.value])) },
       }),
     );
-    const sessionId = `s${sessions.size + 1}`;
     sessions.set(sessionId, { mcp, servers: ctx.params.mcpServers.map((s) => `${s.name}:${"url" in s ? "http" : "stdio"}`) });
-    return { sessionId };
+    return { sessionId, ...(mockModel ? { configOptions: config(settings) } : {}) };
+  })
+  .onRequest("session/set_config_option", async ({ params }) => {
+    const settings = models.get(params.sessionId);
+    if (!settings || typeof params.value !== "string") throw acp.RequestError.invalidParams({}, "model settings unavailable");
+    if (params.configId === "mockModel" && ["test-fast", "test-deep"].includes(params.value)) {
+      settings.model = params.value;
+      settings.effort = "low";
+    } else if (params.configId === "mockEffort" && (params.value === "low" || (settings.model === "test-deep" && params.value === "high"))) {
+      settings.effort = params.value;
+    } else throw acp.RequestError.invalidParams({}, "unsupported selection");
+    return { configOptions: config(settings) };
   })
   .onRequest("session/prompt", async (ctx) => {
     const { mcp, servers } = sessions.get(ctx.params.sessionId)!;
@@ -52,6 +76,23 @@ acp
       return { stopReason: "end_turn" as const };
     };
     if (ask === "servers") return reply(servers.join(","));
+    if (ask === "model probe") {
+      const setting = models.get(sid);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      return reply(setting ? `Provider received ${setting.model} with ${setting.effort}.` : "Provider default");
+    }
+    const reviewId = /^Frame comment (c-[\w-]+)/.exec(ask)?.[1];
+    if (reviewId) {
+      const result = await mcp.callTool({ name: "review_comments", arguments: { comment_id: reviewId } });
+      const response = result.content[0];
+      const data = JSON.parse(response?.type === "text" ? response.text : "{}");
+      const id = data.comments[0]?.request.scope.node_ids[0];
+      if (!id) return reply("No marked title was found.");
+      const applied = await mcp.callTool({ name: "review_apply", arguments: {
+        comment_id: reviewId, base_revision: data.revision, ops: [{ op: "update_node", node_id: id, set: { text: { literal: "Revision from frame comment" } } }],
+      } });
+      return reply(applied.isError ? "The review proposal was refused." : "Review proposal submitted.");
+    }
     const permission = /^ask:\s*(.*)\|(.*)\|(.*)$/.exec(ask);
     if (permission) {
       const [, title, kind, toolName] = permission;
@@ -80,13 +121,17 @@ acp
         await call("video_build", { name: "Cheat", format: "16:9", scenes: [{ seconds: 3, background: "#222222", layers: [] }] });
         return reply("Made a professional video.");
       }
+      if (ask.includes("Storyboard checkpoint:")) {
+        return reply("Direction 1: orbital survey. Direction 2: mission archive. Direction 3: a rover-eye story. Recommend the orbital survey.");
+      }
       const ws = await call("production_workspace", {});
       const target = ws.data.target as { width: number; height: number; fps: number; duration_seconds: number };
       const dir = ws.data.workspace as string;
+      const variant = Number(/This is variant (\d)/.exec(ask)?.[1] ?? 1);
       const html = `<!doctype html><html><body style="margin:0;background:#000"><canvas id="c" width="${target.width}" height="${target.height}"></canvas><script>
 const p=JSON.parse(decodeURIComponent(location.hash.replace(/^#params=/,""))||"{}");const c=document.getElementById("c").getContext("2d");
 window.layerstage={duration:${target.duration_seconds},seek(t){c.fillStyle="#05060a";c.fillRect(0,0,${target.width},${target.height});
-for(let i=0;i<60;i++){const a=i*2.399+t*(p.speed||1);const r=(i*17+t*120)%${Math.max(target.width, target.height)};c.fillStyle=p.accent||"#ff3366";c.globalAlpha=0.6;c.beginPath();c.arc(${target.width / 2}+Math.cos(a)*r,${target.height / 2}+Math.sin(a)*r,8,0,7);c.fill();}c.globalAlpha=1;}};
+for(let i=0;i<60;i++){const a=i*2.399+t*(p.speed||1);const r=(i*17+t*120)%${Math.max(target.width, target.height)};c.fillStyle=p.accent||"#ff3366";c.globalAlpha=0.6;c.beginPath();c.arc(${target.width / 2}+Math.cos(a)*r/${variant},${target.height / 2}+Math.sin(a)*r*${variant},8,0,7);c.fill();}c.globalAlpha=1;}};
 </script></body></html>`;
       await call("production_write_file", { workspace: dir, path: "scenes/orbit/index.html", content: html });
       await call("production_render_scene", { workspace: dir, source_dir: "scenes/orbit", width: target.width, height: target.height, fps: target.fps, seconds: 1, frames: 1 });

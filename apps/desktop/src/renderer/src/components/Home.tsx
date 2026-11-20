@@ -11,7 +11,7 @@ import { useSettings } from "../settings.ts";
 import { useEditor } from "../store.ts";
 import { AppMark, MenuButton, Modal } from "./common.tsx";
 import { UpdateChip } from "./UpdateNotice.tsx";
-import { CreateWithAiSection } from "./CreateWithAi.tsx";
+import { CreativeStudio, CreateWithAiSection } from "./CreateWithAi.tsx";
 
 const VIDEO_FORMATS: { format: NewProjectFormat; label: string; hint: string }[] = [
   { format: "9:16", label: "9:16", hint: "Reels, Shorts, TikTok" },
@@ -103,13 +103,15 @@ export function Home() {
         </button>
         <div className="home-side-foot">
           <UpdateChip />
-          <span className="muted small">Editable AI video and images. Everything runs on this computer.</span>
+          <span className="muted small">Projects and exports are saved on this computer.</span>
           {backend.kind === "web" && <span className="pill warn">Browser preview · projects are not saved</span>}
         </div>
       </nav>
 
       <main className="home-main">
-        <section className="home-create">
+        <CreativeStudio busy={Boolean(busy)} />
+        <h2 className="layer-editor-heading" id="layer-editor-heading"><Layers size={18} /> Layer Editor</h2>
+        <section className="home-create" aria-labelledby="layer-editor-heading">
           <div className="create-card video" data-testid="new-video-card">
             <button className="create-main" data-testid="new-video" disabled={Boolean(busy)} onClick={() => void create({ kind: "video", format: "9:16" })}>
               <span className="create-icon">
@@ -163,8 +165,8 @@ export function Home() {
             <button className="side-card" data-testid="home-agents" onClick={() => openSettings("connections")}>
               <Sparkles size={18} />
               <span>
-                <strong>Connect Claude</strong>
-                <span className="muted small">Or Codex, Gemini, Copilot, or an API key</span>
+                <strong>Connect an agent</strong>
+                <span className="muted small">Codex, Claude Code, Gemini or Copilot</span>
               </span>
             </button>
           </div>
@@ -175,29 +177,9 @@ export function Home() {
           </p>
         )}
 
-        <CreateWithAiSection busy={Boolean(busy)} onError={setError} />
-
-        <section className="home-templates">
-          <div className="home-projects-head">
-            <h2>Start from a template</h2>
-            <span className="muted small">A finished 9:16 video with real layers. Change the words, the look or anything else.</span>
-          </div>
-          <div className="template-row" data-testid="home-templates">
-            {STYLES.map((s) => (
-              <button key={s.id} className={`template-card tpl-${s.id}`} data-testid={`home-template-${s.id}`} disabled={Boolean(busy)} onClick={() => void (setBusy(s.id), createFromTemplate(s.id).finally(() => setBusy(undefined)))}>
-                <span className="template-art">
-                  <span>{TEMPLATE_COPY[s.id].title}</span>
-                </span>
-                <strong>{s.name}</strong>
-                <span className="muted small">{s.description}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-
         <section className="home-projects">
           <div className="home-projects-head">
-            <h2>Projects</h2>
+            <h2>Recent Projects</h2>
             <span className="muted small">{projects ? `${projects.length}` : ""}</span>
             <div className="tl-spacer" />
             <div className="search">
@@ -234,6 +216,21 @@ export function Home() {
             {projects && shown.length === 0 && <p className="empty">{query ? `No project matches “${query}”.` : "No projects yet. Start a new video or poster above."}</p>}
           </div>
         </section>
+        <section className="home-templates">
+          <div className="home-projects-head">
+            <h2>Start from a template</h2>
+          </div>
+          <div className="template-row" data-testid="home-templates">
+            {STYLES.map((s) => (
+              <button key={s.id} className={`template-card tpl-${s.id}`} data-testid={`home-template-${s.id}`} disabled={Boolean(busy)} onClick={() => void (setBusy(s.id), createFromTemplate(s.id).finally(() => setBusy(undefined)))}>
+                <span className="template-art"><span>{TEMPLATE_COPY[s.id].title}</span></span>
+                <strong>{s.name}</strong>
+                <span className="muted small">{s.description}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+        <CreateWithAiSection busy={Boolean(busy)} onError={setError} />
       </main>
       {deleting && (
         <Modal title={`Delete “${deleting.name}”?`} onClose={() => setDeleting(undefined)} testId="delete-project">

@@ -7,7 +7,7 @@
  */
 import { TICKS_PER_SECOND, ReviewMark, applyPatch, creditsFor, findComposition, parseProject, pickTargets, resolveMarkTargets, ticksPerFrame, ticksToSeconds, type Asset, type HistoryEntry, type Patch, type PatchOp, type PatchResult, type ProJob, type Project, type ReviewComment } from "@layerstage/core";
 import { newProject, slugify } from "@layerstage/edits";
-import type { AgentId, AgentInfo, ApiProviderInfo, ProgramMode, TurnRequest } from "@layerstage/agents/types";
+import type { AgentId, AgentInfo, ApiProviderInfo, ModelCatalog, ProgramMode, TurnRequest } from "@layerstage/agents/types";
 import { parseSkill } from "@layerstage/agents/skills";
 import {
   assetUrl,
@@ -44,6 +44,7 @@ import {
   type PickKind,
   type PickedMedia,
   type SceneInfoView,
+  type WorkspaceBridge,
 } from "../../shared/api.ts";
 import { runDemoTurn } from "./demo-agent.ts";
 import { libraryFontUrl, librarySoundUrl } from "./font-library.ts";
@@ -64,6 +65,7 @@ export interface Backend {
   addLibraryFont(fontId: string): Promise<{ asset_id: string; project: Project }>;
   addLibrarySound(soundId: string): Promise<{ asset_id: string; project: Project }>;
   listAgents(): Promise<AgentInfo[]>;
+  agentModels(agent: AgentId, refresh?: boolean): Promise<ModelCatalog>;
   agentPrompt(request: TurnRequest | (Omit<TurnRequest, "agent"> & { agent: "demo" })): Promise<{ ok: true } | { ok: false; error: string }>;
   agentCancel(agent: AgentId | "demo"): Promise<void>;
   agentReset(agent: AgentId | "demo"): Promise<void>;
@@ -82,6 +84,7 @@ export interface Backend {
   credits(compositionId: string): Promise<CreditsSummary>;
   addComment(request: CommentRequest): Promise<CommentOutcome>;
   listComments(): Promise<ReviewComment[]>;
+  reviewDecision: WorkspaceBridge["reviewDecision"];
   onMenuCommand(listener: (command: MenuCommand) => void): () => void;
   testAgent(agent: AgentId): Promise<AgentTestResult>;
   listProviders(): Promise<ApiProviderInfo[]>;
@@ -112,11 +115,14 @@ export interface Backend {
   directorAction(action: DirectorAction, arg?: unknown): Promise<void>;
   onDirectorProgress(listener: (progress: DirectorProgress) => void): () => void;
   sceneInfo(nodeId: string): Promise<SceneInfoView | null>;
+  sceneFrame: WorkspaceBridge["sceneFrame"];
   sceneRerender(nodeId: string, values: Record<string, string | number | boolean>): Promise<{ ok: boolean; project?: Project; cached?: boolean; ms?: number; error?: string }>;
   proStart(request: ProStartRequest): Promise<{ ok: true; job: ProJob } | { ok: false; error: string }>;
   proCreate(request: ProCreateRequest): Promise<{ project: Project; dir: string; composition_id: string; assets: string[]; reference_assets: string[]; errors: string[] }>;
   proState(): Promise<ProState | null>;
   proCancel(): Promise<void>;
+  proApprove: WorkspaceBridge["proApprove"];
+  proDraftFrame: WorkspaceBridge["proDraftFrame"];
   onProChanged(listener: (dir: string) => void): () => void;
   exportCancel(): Promise<void>;
 }
@@ -146,6 +152,7 @@ export function desktopBackend(): Backend | undefined {
     addLibraryFont: (fontId) => bridge.addLibraryFont(fontId),
     addLibrarySound: (soundId) => bridge.addLibrarySound(soundId),
     listAgents: () => bridge.listAgents(),
+    agentModels: (agent, refresh) => bridge.agentModels(agent, refresh),
     agentPrompt: (request) => (request.agent === "demo" ? Promise.resolve({ ok: false as const, error: "The demo assistant runs only in the browser preview" }) : bridge.agentPrompt(request as TurnRequest)),
     agentCancel: (agent) => (agent === "demo" ? Promise.resolve() : bridge.agentCancel(agent)),
     agentReset: (agent) => (agent === "demo" ? Promise.resolve() : bridge.agentReset(agent)),
@@ -161,11 +168,14 @@ export function desktopBackend(): Backend | undefined {
     directorAction: (action, arg) => bridge.directorAction(action, arg),
     onDirectorProgress: (listener) => bridge.onDirectorProgress(listener),
     sceneInfo: (nodeId) => bridge.sceneInfo(nodeId),
+    sceneFrame: (node, values, seconds, resolution) => bridge.sceneFrame(node, values, seconds, resolution),
     sceneRerender: (nodeId, values) => bridge.sceneRerender(nodeId, values),
     proStart: (request) => bridge.proStart(request),
     proCreate: (request) => bridge.proCreate(request),
     proState: () => bridge.proState(),
     proCancel: () => bridge.proCancel(),
+    proApprove: (direction) => bridge.proApprove(direction),
+    proDraftFrame: (id, seconds, resolution) => bridge.proDraftFrame(id, seconds, resolution),
     onProChanged: (listener) => bridge.onProChanged(listener),
     exportCancel: () => bridge.exportCancel(),
     removeRecent: (dir) => bridge.removeRecent(dir),
@@ -177,6 +187,7 @@ export function desktopBackend(): Backend | undefined {
     credits: (compositionId) => bridge.credits(compositionId),
     addComment: (request) => bridge.addComment(request),
     listComments: () => bridge.listComments(),
+    reviewDecision: (id, action) => bridge.reviewDecision(id, action),
     onMenuCommand: (listener) => bridge.onMenuCommand(listener),
     testAgent: (agent) => bridge.testAgent(agent),
     listProviders: () => bridge.listProviders(),
@@ -430,6 +441,9 @@ export function webBackend(): Backend {
     async sceneInfo() {
       return null;
     },
+    async sceneFrame() {
+      return { ok: false, error: "Live scenes are available in the desktop app." };
+    },
     async sceneRerender() {
       return { ok: false, error: "Rerendering a creative scene needs the desktop app." };
     },
@@ -443,6 +457,8 @@ export function webBackend(): Backend {
       return null;
     },
     async proCancel() {},
+    async proApprove() { return { ok: false, error: CREATE_WITH_AI_DESKTOP_ONLY }; },
+    async proDraftFrame() { return { ok: false, error: CREATE_WITH_AI_DESKTOP_ONLY }; },
     onProChanged() {
       return () => undefined;
     },
@@ -508,6 +524,7 @@ export function webBackend(): Backend {
       entry.comments = [...(entry.comments ?? []), comment];
       return { comment, candidates };
     },
+    async reviewDecision() { return { ok: false, error: "Proposal review is available in the desktop app." }; },
     async listComments() {
       return memory.get(activeDir)?.comments ?? [];
     },
@@ -630,6 +647,9 @@ export function webBackend(): Backend {
         }
       }
       return { imported, errors, ...(project ? { project } : {}) };
+    },
+    async agentModels() {
+      return { status: "unsupported", message: "Codex model discovery is available in the desktop app." };
     },
     async listAgents() {
       return [
