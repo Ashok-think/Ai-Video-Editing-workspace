@@ -15,3 +15,5 @@ export * from "./director.ts";
 export * from "./production.ts";
 export * from "./pro.ts";
 export * from "./reviews.ts";
+export * from "./reference-profile.ts";
+export * from "./visual-review.ts";

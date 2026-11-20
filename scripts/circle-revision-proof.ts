@@ -80,7 +80,7 @@ async function makeNarration(file: string, words: string): Promise<string | unde
 
 async function connect(dir: string, name: string): Promise<Client> {
   const client = new Client({ name, version: "0.1.0" }, { versionNegotiation: { mode: "auto" } });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverJs, "--project", dir], env: process.env as Record<string, string>, stderr: "pipe" }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverJs, "--project", dir], env: process.env as Record<string, string>, stderr: "inherit" }));
   return client;
 }
 async function call(client: Client, name: string, a: Record<string, unknown>) {

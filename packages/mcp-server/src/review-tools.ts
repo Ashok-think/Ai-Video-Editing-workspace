@@ -12,12 +12,14 @@
  * the target layers hidden and reports whether every other pixel and sound
  * stayed the same.
  */
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { Canvas } from "@napi-rs/canvas";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { Id, PatchOp, ReviewMark, buildEditRequest, findComposition, secondsToTicks, ticksToSeconds, type PatchResult } from "@layerstage/core";
+import { Id, Interpretation, PatchOp, ReferenceStyleProfile, ReviewMark, buildEditRequest, findComposition, secondsToTicks, ticksToSeconds, type PatchResult } from "@layerstage/core";
 import { planFromReference } from "@layerstage/edits";
-import { LocalRenderer, ProjectStore, ReviewStore, analyzeVideo, applyReviewPatch, buildDirectedInStore, extractPalette, fingerprintFrom, realShots, verifyPreserved } from "@layerstage/engine";
+import { LocalRenderer, ProjectStore, ReviewStore, analyzeVideo, applyReviewPatch, buildDirectedInStore, extractPalette, fingerprintFrom, measureReferenceProfile, realShots, saveReferenceProfile, verifyPreserved, visualReview } from "@layerstage/engine";
 
 type ToolResult = { content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[]; isError?: boolean };
 const json = (value: unknown, isError = false): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }], ...(isError ? { isError: true } : {}) });
@@ -35,7 +37,7 @@ Frame comments (the person circles something at a frame and writes what to chang
 - review_comments lists open comments. Each is an edit request: the words, the frame (seconds and timecode), the circled area, the target layers with their stored JSON, everything else on screen, and the scope you may change. review_frame shows that frame with the person's mark drawn on it.
 - Make the change with review_apply (comment_id, base_revision, ops). Ops use the patch engine's shape, for example {"op":"update_node","node_id":"<target>","set":{"text":{"literal":"New words"},"style":{"color":"#ff6a2b"}}}; each request includes example_ops with the target's current values. Only the target layers may change: update_node, set_animations, add_asset, and set_variable for shared copy no other layer uses. Brand tokens, other layers, music and composition settings are rejected and nothing is written. To change words of a text layer that uses shared copy that is also used elsewhere, set the target's text to {"literal": "..."} instead.
 - review_apply answers with the revision and a preservation check: every frame rendered with the target hidden, compared with the previous revision. Report it to the person.
-References: video_from_reference measures a reference video asset (rhythm, colour, main colours; nothing of it is copied) and builds an editable video in that style from your copy, with varied layouts and a list of the choices it made and why.`;
+References: reference_profile measures a reference video asset into a Reference Style Profile (shots, camera, energy, hook, ending, frames); look at its frames and save your reading with reference_interpret. visual_review renders a video and reports technical problems, repeated compositions, differences from the reference and editorial suggestions. video_from_reference measures a reference video asset (rhythm, colour, main colours; nothing of it is copied) and builds an editable video in that style from your copy, with varied layouts and a list of the choices it made and why.`;
 
 export interface ReviewToolContext {
   current: () => Promise<ProjectStore>;
@@ -86,6 +88,81 @@ export function registerReviewTools(server: McpServer, ctx: ReviewToolContext): 
         const { result, built, notes } = await buildDirectedInStore(store, plan.input, { actor: actor(), tool: "video_from_reference", message: `Video in the style of ${input.asset_id}` });
         if (!result.ok) return patchFailure(result);
         return json({ ok: true, revision: result.revision, composition_id: built?.composition_id, seconds: built?.seconds, scenes: built?.scenes.map((s, i) => ({ ...s, layout: plan.layouts[i] })), palette_roles: plan.roles, choices: plan.choices, variety_audit: plan.audit, notes: [...notes, ...(built?.notes ?? [])] });
+      }),
+  );
+
+  server.registerTool(
+    "reference_profile",
+    {
+      title: "Reference Style Profile",
+      description:
+        "Measures an authorised reference video asset into a Reference Style Profile saved in creative/references/<name>/: every shot with its times, camera movement (push-in, pull-out, pan, tilt, handheld, static, subject motion) with confidence, where detail and empty space sit, black-and-white share, flashes and black frames, energy per quarter, the hook and the ending, audio beats when present, one frame per shot and a contact sheet. These are deterministic measurements. Then look at the frames yourself and add what cannot be measured (typography, collage, cut-outs, depth, devices) with reference_interpret. Nothing of the reference goes into a video.",
+      inputSchema: z.object({ asset_id: Id, rights: z.string().max(300).optional().describe("Who may use the reference and how, as the person said") }),
+    },
+    ({ asset_id, rights }) =>
+      guard(async () => {
+        const store = await current();
+        const project = await store.reload();
+        const asset = project.assets[asset_id];
+        if (!asset || asset.kind !== "video") return json({ ok: false, error: `"${asset_id}" is not a video asset` }, true);
+        const outDir = path.join(store.dir, "creative", "references", asset_id);
+        const profile = await measureReferenceProfile(await store.assetPath(asset_id), { outDir, rights: rights ?? "Reference only (as stated by the person)" });
+        const file = await saveReferenceProfile(profile, outDir);
+        const m = profile.measured;
+        return json({ ok: true, saved: file, frames_folder: path.join(outDir, "frames"), contact_sheet: m.contact_sheet ? path.join(outDir, m.contact_sheet) : null, summary: { shots: m.shots.length, cuts_per_minute: m.cuts_per_minute, shot_seconds: m.shot_seconds, camera_mix: m.camera_mix, energy: m.energy, hook: m.hook, ending: m.ending, events: m.events.filter((e) => e.kind !== "hard-cut"), audio: m.audio }, shots: m.shots.map((s) => ({ index: s.index, start: s.start, end: s.end, camera: s.camera, confidence: s.camera_confidence, frame: s.frame })) });
+      }),
+  );
+
+  server.registerTool(
+    "reference_interpret",
+    {
+      title: "Add an interpretation to a Reference Style Profile",
+      description:
+        "Saves what you judged from a reference's frames (typography, hierarchy, composition, collage, cut-outs, masks, depth, transitions, treatment, hook, ending) next to its measurements. Every observation names the frame times it was judged from and a confidence, and says how to adapt it with original material. Kept separate from the measured part.",
+      inputSchema: z.object({ asset_id: Id, interpretation: Interpretation }),
+    },
+    ({ asset_id, interpretation }) =>
+      guard(async () => {
+        const store = await current();
+        const file = path.join(store.dir, "creative", "references", asset_id, "profile.json");
+        const profile = ReferenceStyleProfile.parse(JSON.parse(await readFile(file, "utf8")));
+        profile.interpretation = interpretation;
+        await saveReferenceProfile(profile, path.dirname(file));
+        return json({ ok: true, saved: file, observations: interpretation.observations.length, devices: interpretation.devices.length });
+      }),
+  );
+
+  server.registerTool(
+    "visual_review",
+    {
+      title: "Review a rendered video",
+      description:
+        "Renders a video composition and reviews the pictures. technical: blank or frozen stretches, text outside the safe zone, too small, too brief to read or low in contrast against the pixels behind it (deterministic). repeated_compositions: scenes that share nearly the same composition. reference: plain differences from a Reference Style Profile (cut rate, shot length, movement, energy shape, first cut). editorial: suggestions with the measurement behind each. No quality or virality scores. Scenes default to the composition's scene clips.",
+      inputSchema: z.object({ composition_id: Id, reference_asset_id: Id.optional().describe("A reference whose profile is saved in creative/references/<asset_id>/ (reference_profile)") }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ composition_id, reference_asset_id }) =>
+      guard(async () => {
+        const store = await current();
+        const project = await store.reload();
+        const comp = findComposition(project, composition_id);
+        if (!comp || comp.kind !== "video") return json({ ok: false, error: `Unknown video composition "${composition_id}"` }, true);
+        const T = 705_600_000;
+        const scenes = comp.nodes
+          .filter((n) => n.type === "video" && n.timing && n.transform.width >= comp.stage.width * 0.9)
+          .map((n) => ({ id: n.node_id, start: n.timing!.start / T, end: (n.timing!.start + n.timing!.duration) / T, name: n.name }))
+          .sort((a, b) => a.start - b.start);
+        let profile: ReferenceStyleProfile | undefined;
+        const pfile = reference_asset_id ? path.join(store.dir, "creative", "references", reference_asset_id, "profile.json") : undefined;
+        if (pfile) profile = ReferenceStyleProfile.parse(JSON.parse(await readFile(pfile, "utf8")));
+        const review = await visualReview(store.dir, project, composition_id, { scenes, ...(profile ? { profile } : {}), outDir: path.join(store.dir, "creative", "reviews", composition_id) });
+        const image = review.contact_sheet ? await readFile(review.contact_sheet) : undefined;
+        return {
+          content: [
+            { type: "text", text: JSON.stringify({ ok: true, ...review }, null, 2) },
+            ...(image ? [{ type: "image" as const, data: image.toString("base64"), mimeType: "image/jpeg" }] : []),
+          ],
+        };
       }),
   );
 

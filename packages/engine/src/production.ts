@@ -351,7 +351,9 @@ export async function importProduction(store: ProjectStore, packageDir: string, 
     } else {
       const a = sceneAsset.get(s.id)!;
       const asset = project.assets[a.asset_id]!;
-      if (asset.duration && len > asset.duration) len = Math.max(tpf, Math.floor(asset.duration / tpf) * tpf);
+      // A scene render has exactly duration x fps frames, but its probed length can read a frame short; a clip that runs
+      // past its file holds the last frame, so only shorten when the render is really shorter (more than a frame and a half).
+      if (asset.duration && len > asset.duration + Math.round(tpf * 1.5)) len = Math.max(tpf, Math.floor(asset.duration / tpf) * tpf);
       nodes.push(withMotion({ node_id: id, name: `Scene: ${s.name}`, type: "video", asset_id: a.asset_id, source_start: 0, volume: 0, fit: "cover", transform, timing: { start, duration: len }, provenance: provenance(`creative_scene:${s.id}`) }, motion));
       bindings.push({ scene_id: s.id, node_id: id, composition_id: compId, name: s.name, renderer: s.renderer, technique: s.technique, root: path.posix.join(PRODUCTIONS_DIR, pid, s.source_dir), ...(s.entry ? { entry: s.entry } : {}), params: s.params, renders: { [a.asset_id]: a.params }, origin: { [a.asset_id]: a.by }, width: W, height: H, fps: m.stage.fps, duration: s.duration });
       const sc = scenes.find((x) => x.id === s.id);
@@ -579,6 +581,8 @@ HTML scene contract (LayerStage renders these itself, so the person can change t
 - Read parameters from location.hash: JSON.parse(decodeURIComponent(location.hash.replace(/^#params=/, ""))).
 - Define window.layerstage = { duration, seek(t) } where seek(t) draws the frame at t seconds (may return a Promise).
   Without seek, CSS animations and Web Animations are paused and set to t.
+- If the page loads images, fonts or data first, set window.layerstage at once with ready: a Promise that resolves when it
+  can draw; LayerStage waits for it before the first frame (otherwise the first frame can come out empty).
 - No network: only files inside the scene folder load. Bundle any library (GSAP, Three.js, ...) you use as a local file
   whose licence allows it.
 - Deterministic: no Math.random() without a fixed seed, no Date.now() for animation.

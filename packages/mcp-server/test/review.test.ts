@@ -47,7 +47,7 @@ describe("reference video and frame comments over MCP", () => {
     expect(imported.result.ok).toBe(true);
 
     const client = new Client({ name: "review-test-agent", version: "0.0.0" });
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverJs, "--project", dir], env: process.env as Record<string, string>, stderr: "pipe" }));
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverJs, "--project", dir], env: process.env as Record<string, string>, stderr: "inherit" }));
     clients.push(client);
 
     // The existing Pro reference tool measures the same file.
@@ -74,11 +74,11 @@ describe("reference video and frame comments over MCP", () => {
     const { comment } = await new ReviewStore(dir).add(store.project, { composition_id: made.composition_id, tick, mark: { kind: "circle", points: pts }, text: "Make this number say 3 and make it white", author: { kind: "person", name: "You" } });
     expect(comment.targets[0]).toBe(stat.node_id);
 
-    const listed = data(await client.callTool({ name: "review_comments", arguments: {} }));
+    const listed = data(await client.callTool({ name: "review_comments", arguments: {} }, LONG));
     const request = listed.comments[0].request;
     expect(request.targets[0].node_id).toBe(stat.node_id);
     expect(request.at.seconds).toBeCloseTo(t, 1);
-    const frame = (await client.callTool({ name: "review_frame", arguments: { comment_id: comment.comment_id } })) as { content: Content[] };
+    const frame = (await client.callTool({ name: "review_frame", arguments: { comment_id: comment.comment_id } }, LONG)) as { content: Content[] };
     expect(frame.content.some((c) => c.type === "image")).toBe(true);
 
     // Out of scope: rejected, nothing written.
@@ -88,7 +88,7 @@ describe("reference video and frame comments over MCP", () => {
     expect(data(refused).reason).toBe("out_of_scope");
     expect((await ProjectStore.open(dir)).project.revision).toBe(rev);
 
-    const applied = data(await client.callTool({ name: "review_apply", arguments: { comment_id: comment.comment_id, base_revision: rev, ops: [{ op: "update_node", node_id: stat.node_id, set: { text: { literal: "3" }, style: { color: "#ffffff" } } }], summary: "Number now 3, white" } }));
+    const applied = data(await client.callTool({ name: "review_apply", arguments: { comment_id: comment.comment_id, base_revision: rev, ops: [{ op: "update_node", node_id: stat.node_id, set: { text: { literal: "3" }, style: { color: "#ffffff" } } }], summary: "Number now 3, white" } }, LONG));
     expect(applied.ok).toBe(true);
     expect(applied.diff.nodes.changed).toEqual([stat.node_id]);
     expect(applied.preservation.frames_identical).toBe(applied.preservation.frames_checked);
