@@ -208,6 +208,10 @@ export function planAudioMix(clips: (AudioClip & { file: string })[], durationTi
     const parts = ["aformat=sample_rates=48000:channel_layouts=stereo", `volume=${clip.volume.toFixed(4)}`];
     if (clip.fade_in > 0) parts.push(`afade=t=in:st=0:d=${seconds(clip.fade_in)}`);
     if (clip.fade_out > 0) parts.push(`afade=t=out:st=${seconds(clip.duration - clip.fade_out)}:d=${seconds(clip.fade_out)}`);
+    for (const window of clip.duckWindows ?? []) {
+      const start = seconds(window.start), end = seconds(window.end), ramp = Math.max(0.000001, window.ramp / TICKS_PER_SECOND);
+      parts.push(`volume='1-0.6*clip(min((t-${start})/${ramp},(${end}-t)/${ramp}),0,1)':eval=frame`);
+    }
     parts.push(`adelay=${delayMs}|${delayMs}`);
     chains.push(`[${i + 1}:a]${parts.join(",")}[a${i}]`);
   });

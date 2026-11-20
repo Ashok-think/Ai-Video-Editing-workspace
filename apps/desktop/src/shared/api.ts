@@ -377,6 +377,7 @@ export interface WorkspaceBridge {
   proCreate(request: ProCreateRequest): Promise<OpenedProject & { composition_id: string; assets: string[]; reference_assets: string[]; errors: string[] }>;
   proState(): Promise<ProState | null>;
   proCancel(): Promise<void>;
+  proResume(): Promise<{ ok: true } | { ok: false; error: string }>;
   proApprove(direction: string): Promise<{ ok: true } | { ok: false; error: string }>;
   proDraftFrame(scene: string, seconds: number, resolution: 540 | 720): Promise<SceneFrameResult>;
   /** A Pro job of the open project changed (tool call, finish). */
@@ -562,6 +563,7 @@ export const IPC = {
   proCreate: "layerstage:pro-create",
   proState: "layerstage:pro-state",
   proCancel: "layerstage:pro-cancel",
+  proResume: "layerstage:pro-resume",
   proApprove: "layerstage:pro-approve",
   proDraftFrame: "layerstage:pro-draft-frame",
   proChanged: "layerstage:pro-changed",

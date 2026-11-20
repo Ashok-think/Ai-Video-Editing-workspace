@@ -76,6 +76,7 @@ const bridge: WorkspaceBridge = {
   proCreate: (request: ProCreateRequest) => ipcRenderer.invoke(IPC.proCreate, request),
   proState: () => ipcRenderer.invoke(IPC.proState),
   proCancel: () => ipcRenderer.invoke(IPC.proCancel),
+  proResume: () => ipcRenderer.invoke(IPC.proResume),
   proApprove: (direction) => ipcRenderer.invoke(IPC.proApprove, direction),
   proDraftFrame: (id, seconds, resolution) => ipcRenderer.invoke(IPC.proDraftFrame, id, seconds, resolution),
   onProChanged: (listener: (dir: string) => void) => subscribe(IPC.proChanged, listener),

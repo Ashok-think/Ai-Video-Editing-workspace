@@ -405,6 +405,7 @@ function MediaSection({ project, comp, node, update, part = "all" }: { project: 
             <span className="field-label">Role</span>
             <Segmented value={node.role} onChange={(role) => void update("Audio role", { role })} options={[{ value: "music", label: "Music" }, { value: "sfx", label: "Effect" }, { value: "voice", label: "Voice" }]} />
           </div>
+          {node.role === "music" && <label className="field"><input type="checkbox" checked={Boolean(node.duck_under_voice)} onChange={(event) => void update("Duck music under narration", { duck_under_voice: event.target.checked })} />Lower music during narration</label>}
           <div className="grid2">
             <NumberField
               testId="media-fade-in"

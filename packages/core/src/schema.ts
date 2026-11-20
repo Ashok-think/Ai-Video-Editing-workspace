@@ -293,6 +293,7 @@ export const AudioNode = z.strictObject({
   ...mediaFields,
   type: z.literal("audio"),
   role: AudioRole,
+  duck_under_voice: z.boolean().optional(),
   /** Fade in and fade out lengths in ticks. */
   fade_in: Ticks,
   fade_out: Ticks,

@@ -121,6 +121,7 @@ export interface Backend {
   proCreate(request: ProCreateRequest): Promise<{ project: Project; dir: string; composition_id: string; assets: string[]; reference_assets: string[]; errors: string[] }>;
   proState(): Promise<ProState | null>;
   proCancel(): Promise<void>;
+  proResume: WorkspaceBridge["proResume"];
   proApprove: WorkspaceBridge["proApprove"];
   proDraftFrame: WorkspaceBridge["proDraftFrame"];
   onProChanged(listener: (dir: string) => void): () => void;
@@ -174,6 +175,7 @@ export function desktopBackend(): Backend | undefined {
     proCreate: (request) => bridge.proCreate(request),
     proState: () => bridge.proState(),
     proCancel: () => bridge.proCancel(),
+    proResume: () => bridge.proResume(),
     proApprove: (direction) => bridge.proApprove(direction),
     proDraftFrame: (id, seconds, resolution) => bridge.proDraftFrame(id, seconds, resolution),
     onProChanged: (listener) => bridge.onProChanged(listener),
@@ -457,6 +459,7 @@ export function webBackend(): Backend {
       return null;
     },
     async proCancel() {},
+    async proResume() { return { ok: false, error: CREATE_WITH_AI_DESKTOP_ONLY }; },
     async proApprove() { return { ok: false, error: CREATE_WITH_AI_DESKTOP_ONLY }; },
     async proDraftFrame() { return { ok: false, error: CREATE_WITH_AI_DESKTOP_ONLY }; },
     onProChanged() {

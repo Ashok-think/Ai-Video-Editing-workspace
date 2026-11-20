@@ -87,6 +87,34 @@ test("approval survives a restart, keeps the requested model and builds three va
   }
 });
 
+test("a saved production interrupted before its next turn can resume after reopening", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "layerstage-resume-production-"));
+  let { app, page } = await launch(dir);
+  try {
+    await page.getByTestId("creative-studio").click();
+    await page.getByTestId("ai-prompt").fill("Create a short orbital survey.");
+    await page.getByTestId("ai-duration").fill("2");
+    await page.getByTestId("studio-workflow").selectOption("collaborative");
+    await page.getByTestId("ai-start").click();
+    await expect(page.getByTestId("pro-status")).toHaveText("paused", { timeout: 45_000 });
+    await app.close();
+    const jobs = path.join(dir, "projects", "studio-video", "creative", "pro");
+    const filename = (await readdir(jobs)).find((file) => file.endsWith(".json"))!;
+    const saved = path.join(jobs, filename);
+    const job = JSON.parse(await readFile(saved, "utf8")) as ProJob;
+    // Simulate process exit immediately after the approved checkpoint was saved.
+    await writeFile(saved, JSON.stringify({ ...job, status: "running", collaboration: { ...job.collaboration, stage: "approved" } }));
+    ({ app, page } = await launch(dir));
+    await page.getByTestId("project-Studio video").getByRole("button").first().click();
+    await page.getByTestId("open-pro").click();
+    await page.getByRole("button", { name: "Resume saved production" }).click();
+    await expect(page.getByTestId("pro-status")).toHaveText("succeeded", { timeout: 90_000 });
+    expect((await readdir(jobs)).filter((file) => file.endsWith(".json"))).toEqual([filename]);
+  } finally {
+    await app.close();
+  }
+});
+
 test("Layer Editor manually edits, undoes, reopens and exports the example poster and video", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "layerstage-manual-"));
   const { app, page } = await launch(dir);

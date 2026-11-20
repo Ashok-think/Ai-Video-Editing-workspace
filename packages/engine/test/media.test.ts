@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { applyPatch, audioClips, secondsToTicks, TICKS_PER_SECOND } from "@layerstage/core";
+import { applyPatch, audioClips, clipGain, secondsToTicks, TICKS_PER_SECOND } from "@layerstage/core";
 import { decodeVideoFrames, exportVideo, importMediaFile, LocalRenderer, parseProbeOutput, planAudioMix, probeMedia, ProjectStore } from "../src/index.ts";
 import { tempProject } from "./helpers.ts";
 
@@ -59,6 +59,23 @@ describe("media import", () => {
 });
 
 describe("audio mix plan", () => {
+  it("ducks only opted-in music across the audible narration interval", async () => {
+    const store = await ProjectStore.open(await tempProject());
+    const reel = store.project.compositions.find((c) => c.kind === "video")!;
+    const music = reel.nodes.find((n) => n.type === "audio" && n.role === "music");
+    if (music?.type !== "audio") throw new Error("Expected example music");
+    const voice = { ...music, node_id: "speech-test", role: "voice" as const, timing: { start: s(2), duration: s(1) } };
+    reel.nodes.push(voice);
+    const bed = () => audioClips(store.project, reel.composition_id).find((c) => c.node_id === music.node_id)!;
+    expect(bed().duckWindows).toBeUndefined();
+    music.duck_under_voice = true;
+    const clip = bed();
+    const local = s(2.5) - clip.start;
+    expect(clipGain(clip, local)).toBeCloseTo(clipGain({ ...clip, duckWindows: [] }, local) * 0.4);
+    expect(planAudioMix([{ ...clip, file: "music.ogg" }], s(8))?.filter).toContain("eval=frame");
+    voice.hidden = true;
+    expect(bed().duckWindows).toEqual([]);
+  });
   it("trims, fades, places and sums every clip to the composition length", () => {
     const plan = planAudioMix(
       [

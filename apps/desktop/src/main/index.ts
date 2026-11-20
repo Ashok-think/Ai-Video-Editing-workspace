@@ -201,6 +201,7 @@ function registerIpc() {
   });
   handle(IPC.proState, async () => (service.dir ? pro.state(service.dir) : null));
   handle(IPC.proDraftFrame, (id: string, seconds: number, resolution: 540 | 720) => service.proDraftFrame(id, seconds, resolution));
+  handle(IPC.proResume, async () => service.dir ? pro.resume(service.dir) : { ok: false, error: "Open a project first." });
   handle(IPC.proApprove, async (direction: string) => service.dir ? pro.approve(service.dir, direction) : { ok: false, error: "Open a project first." });
   handle(IPC.proCancel, async () => {
     if (!service.dir) return;

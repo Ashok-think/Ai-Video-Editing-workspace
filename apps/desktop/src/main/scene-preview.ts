@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { watch, type FSWatcher } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BrowserWindow, screen, session } from "electron";
@@ -16,6 +15,17 @@ function inside(root: string, target: string) {
   return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
+async function sourceVersion(root: string): Promise<string> {
+  const entries = await readdir(root, { withFileTypes: true });
+  const versions = await Promise.all(entries.map(async (entry) => {
+    const file = path.join(root, entry.name);
+    if (entry.isDirectory()) return [entry.name, await sourceVersion(file)];
+    const info = await stat(file, { bigint: true });
+    return [entry.name, String(info.size), String(info.mtimeNs), String(info.ctimeNs)];
+  }));
+  return JSON.stringify(versions.sort(([a], [b]) => a!.localeCompare(b!)));
+}
+
 function timed<T>(task: Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("The live scene stopped responding.")), 5000);
@@ -28,8 +38,6 @@ export class ScenePreview {
   private key = "";
   private window?: BrowserWindow;
   private partition?: ReturnType<typeof session.fromPartition>;
-  private sourceWatcher?: FSWatcher;
-  private invalidated = false;
   private generation = 0;
   private readonly partitionId = `preview-${randomUUID()}`;
   private busy = false;
@@ -40,8 +48,9 @@ export class ScenePreview {
     this.busy = true;
     const started = performance.now();
     try {
-      const key = JSON.stringify([input.entry, input.width, input.height, input.fps, input.params, resolution, process.versions.chrome]);
-      if (this.invalidated || key !== this.key || !this.window) await this.open(input, resolution, key);
+      const source = await sourceVersion(input.root);
+      const key = JSON.stringify([source, input.entry, input.width, input.height, input.fps, input.params, resolution, process.versions.chrome]);
+      if (key !== this.key || !this.window) await this.open(input, resolution, key);
       const saved = this.frames.get(input.frame);
       if (saved) return { ok: true, ...saved, frame: input.frame, cached: true, ms: performance.now() - started };
       const contents = this.window!.webContents;
@@ -92,9 +101,6 @@ export class ScenePreview {
     const entry = await realpath(input.entry);
     if (generation !== this.generation) throw new Error("The preview was closed.");
     if (!inside(root, entry)) throw new Error("The preview entry is outside its scene.");
-    this.sourceWatcher = watch(root, { recursive: true }, () => { this.invalidated = true; });
-    this.sourceWatcher.unref();
-    this.sourceWatcher.on("error", () => { this.invalidated = true; });
     const part = session.fromPartition(this.partitionId, { cache: false });
     this.partition = part;
     await part.clearStorageData();
@@ -145,9 +151,6 @@ export class ScenePreview {
     this.window = undefined;
     this.partition?.webRequest.onBeforeRequest(null);
     this.partition = undefined;
-    this.sourceWatcher?.close();
-    this.sourceWatcher = undefined;
-    this.invalidated = false;
     this.frames.clear();
     this.key = "";
   }

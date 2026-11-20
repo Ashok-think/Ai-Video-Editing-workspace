@@ -31,6 +31,7 @@ function fakeBackend() {
     },
     listAgents: async () => [],
     sceneFrame: async () => ({ ok: false, error: "Unavailable" }),
+    proResume: async () => ({ ok: true }),
     proApprove: async () => ({ ok: false, error: "Unavailable" }),
     proDraftFrame: async () => ({ ok: false, error: "Unavailable" }),
     agentModels: async () => ({ status: "unsupported", message: "Provider default" }),

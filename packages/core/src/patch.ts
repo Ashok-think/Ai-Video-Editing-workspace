@@ -64,6 +64,7 @@ const NodeSet = z.strictObject({
   // audio
   role: AudioRole.optional(),
   fade_in: z.number().int().nonnegative().max(MAX_DURATION_TICKS).optional(),
+  duck_under_voice: z.boolean().optional(),
   fade_out: z.number().int().nonnegative().max(MAX_DURATION_TICKS).optional(),
   // visual layers in videos: which In, Out and Loop presets made the keyframes
   motion: Motion.optional(),
@@ -147,7 +148,7 @@ const TYPE_KEYS: Record<NodeT["type"], readonly string[]> = {
   image: ["asset_id", "fit", "transform", "adjust"],
   rect: ["fill", "radius", "stroke", "transform"],
   video: ["asset_id", "fit", "source_start", "volume", "transform", "adjust"],
-  audio: ["asset_id", "source_start", "volume", "role", "fade_in", "fade_out"],
+  audio: ["asset_id", "source_start", "volume", "role", "fade_in", "fade_out", "duck_under_voice"],
 };
 const TYPE_SPECIFIC = new Set(Object.values(TYPE_KEYS).flat());
 

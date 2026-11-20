@@ -111,6 +111,37 @@ export class ProService {
     return sent;
   }
 
+  async resume(dir: string): Promise<SendResult> {
+    if (this.starting.has(dir) || this.running.has(dir)) return { ok: false, error: "A production is already working." };
+    this.starting.add(dir);
+    try {
+      const jobs = new ProJobs(dir);
+      const job = await jobs.latest();
+      if (!job || this.usesAgent(job.agent as AgentId)) return { ok: false, error: "No production is available to resume." };
+      const selection = job.model?.active ?? job.model?.requested;
+      await this.validateModel(job.agent as AgentId, selection);
+      if (job.status === "running") {
+        const trace = summarizeTrace(await jobs.trace(job.job_id));
+        if (trace.imported?.composition_id === job.target.composition_id) {
+          await this.settle(dir, job.job_id, undefined);
+        } else {
+          const store = await ProjectStore.open(dir);
+          const caps = await detectCapabilities(store, await this.programs());
+          return await this.runJob(dir, job, proTurnText(job, store.project, caps) + "\nResume this saved job. Inspect its existing workspace and reuse completed scenes and approved decisions.");
+        }
+      } else if (job.status !== "succeeded" || !job.variant || job.variant.index >= job.variant.count) {
+        return { ok: false, error: "This production has no unfinished work." };
+      }
+      if (job.variant && job.variant.index < job.variant.count) await this.nextVariant(dir, job, job.variant);
+      this.notify(dir);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    } finally {
+      this.starting.delete(dir);
+    }
+  }
+
   async approve(dir: string, direction: unknown): Promise<SendResult> {
     if (this.starting.has(dir) || this.running.has(dir)) return { ok: false, error: "A production is already working." };
     if (typeof direction !== "string" || direction.length > 2000) return { ok: false, error: "Enter up to 2,000 characters of direction." };

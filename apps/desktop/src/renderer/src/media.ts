@@ -475,7 +475,8 @@ function scheduleClip(context: AudioContext, clip: AudioClip, buffer: AudioBuffe
   const gain = context.createGain();
   const t0 = at + wait;
   // Gain envelope: the same linear fades the exporter applies, as automation points.
-  const points = [local, clip.fade_in, clip.duration - clip.fade_out, clip.duration].filter((p, i) => i === 0 || p > local);
+  const duckPoints = (clip.duckWindows ?? []).flatMap(({ start, end, ramp }) => [start, start + ramp, end - ramp, end]);
+  const points = [...new Set([local, clip.fade_in, clip.duration - clip.fade_out, clip.duration, ...duckPoints])].filter((p) => p >= local).sort((a, b) => a - b);
   gain.gain.setValueAtTime(clipGain(clip, local), t0);
   for (const p of points.slice(1)) gain.gain.linearRampToValueAtTime(clipGain(clip, Math.min(p, clip.duration - 1)), t0 + (p - local) / TICKS_PER_SECOND);
   source.connect(gain).connect(context.destination);

@@ -73,6 +73,8 @@ export function useProUpdates() {
 
 export function ProPanel() {
   const backend = useEditor((s) => s.backend);
+  const project = useEditor((s) => s.project);
+  const [resumeError, setResumeError] = useState("");
   const open = usePro((s) => s.open);
   const state = usePro((s) => s.state);
   const hide = usePro((s) => s.hide);
@@ -102,11 +104,21 @@ export function ProPanel() {
               </button>
             )}
           </div>
+          {!state.running && (job.status === "running" || (job.status === "succeeded" && job.variant && job.variant.index < job.variant.count)) && <button className="btn small" onClick={() => { setResumeError(""); void backend.proResume().then(async (result) => { if (!result.ok) setResumeError(result.error); await usePro.getState().refresh(); }).catch((error: Error) => setResumeError(error.message)); }}>Resume saved production</button>}
+          {resumeError && <p role="alert" className="warning">{resumeError}</p>}
           {job.model && <ModelReceipt model={job.model} />}
           {job.status === "paused" && job.collaboration?.storyboard && <StoryboardApproval key={job.job_id} job={job} storyboard={job.collaboration.storyboard} />}
           {Boolean(state.draftScenes?.length) && <DraftScenePreview key={job.job_id} scenes={state.draftScenes!} fps={t.fps} />}
           {Boolean(state.variants?.length) && <div className="row-actions" aria-label="Finished variants">
-            {state.variants?.map((variant, i) => <button key={variant.composition_id} className="btn small ghost" onClick={() => { useEditor.getState().selectComposition(variant.composition_id); hide(); }}>Open variant {i + 1}</button>)}
+            {state.variants?.map((variant, i) => {
+              const composition = project?.compositions.find((item) => item.composition_id === variant.composition_id);
+              const clip = composition?.nodes.find((node) => node.type === "video" && !node.hidden);
+              const url = project && clip?.type === "video" ? backend.assetUrl(project, clip.asset_id) : undefined;
+              return <div className="variant-preview" key={variant.composition_id}>
+                {url && <video src={url} muted preload="metadata" controls aria-label={`Opening scene of variant ${i + 1}`} />}
+                <button className="btn small ghost" onClick={() => { useEditor.getState().selectComposition(variant.composition_id); hide(); }}>Open variant {i + 1}</button>
+              </div>;
+            })}
           </div>}
           <p className="small">
             <strong>Brief:</strong> {job.brief.prompt.slice(0, 400)}
