@@ -1,3 +1,4 @@
+import { useMusicBeats } from "../music-beats.ts";
 import { dropMediaFiles } from "../drop-media.ts";
 import { addAudio as dropAudio, addVideo as dropVideo, addImage as dropImage } from "@layerstage/edits";
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
@@ -345,6 +346,9 @@ function ClipWaveform({ project, node, sourceStart, duration, width, height }: {
 
 function VideoTimeline({ comp }: { comp: VideoComp }) {
   const project = useEditor((s) => s.project)!;
+  const [showBeats, setShowBeats] = useState(false);
+  const selectedMusic = useEditor((s) => s.selectedNodeId);
+  const beats = useMusicBeats(project, comp, selectedMusic, showBeats);
   const tick = useEditor((s) => s.tick);
   const selectedNodeId = useEditor((s) => s.selectedNodeId);
   const selectedIds = useEditor((s) => s.selectedNodeIds);
@@ -578,6 +582,7 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
         } catch (error) { useEditor.getState().setNotice({ kind: "error", text: (error as Error).message }); }
       }}>
       <div className="tl-toolbar">
+        <IconButton icon={<Music size={14}/>} label="Show music beat markers" testId="beat-guide" active={showBeats} onClick={() => setShowBeats((value) => !value)}/>
         <IconButton icon={<MousePointer2 size={14} />} label="Select tool" shortcut="A" testId="tool-select" active={tool === "select"} onClick={() => setTool("select")} />
         <IconButton icon={<SquareSplitHorizontal size={14} />} label="Split tool: click a clip to cut it there" shortcut="B" testId="tool-blade" active={tool === "blade"} onClick={() => setTool(tool === "blade" ? "select" : "blade")} />
         <span className="vsep" />
@@ -648,6 +653,7 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
                   {rulerLabel(s, comp.fps)}
                 </span>
               ))}
+              {beats.map((beat, index) => <span key={index} className={beat.strong ? "beat-marker strong" : "beat-marker"} data-testid="music-beat" style={{ left:x(beat.tick) }} title={formatTimecode(beat.tick, comp.fps)} />)}
               <span className="comp-end" style={{ left: x(comp.duration) }} />
             </div>
           </div>

@@ -1,3 +1,4 @@
+import { readStyles, styleDirection } from "../saved-styles.ts";
 import { targetSeconds } from "../studio-target.ts";
 /**
  * Home → Create with AI: nine creation formats and the creative brief.
@@ -90,6 +91,9 @@ function StudioForm({ onClose }: { onClose(): void }) {
   const [agent, setAgent] = useState<AgentId>("codex");
   const [kind, setKind] = useState<"video" | "image">("video");
   const [prompt, setPrompt] = useState("");
+  const [styles] = useState(readStyles);
+  const [styleId, setStyleId] = useState("");
+  const style = styles.find((item) => item.id === styleId);
   const [chosenAspect, setChosenAspect] = useState<(typeof RATIOS)[number]>();
   const explicit = prompt.match(/\b(16:9|9:16|1:1|4:5)\b/)?.[1];
   const inferred = explicit ?? (/\b(landscape|widescreen)\b/i.test(prompt) ? "16:9" : /\bsquare\b/i.test(prompt) ? "1:1" : /\b(vertical|reel|shorts)\b/i.test(prompt) ? "9:16" : undefined);
@@ -124,10 +128,11 @@ function StudioForm({ onClose }: { onClose(): void }) {
     setBusy(true);
     setError("");
     const model = agent === "codex" ? modelPreference() : undefined;
+    const brief = [prompt.trim(), styleDirection(style)].filter(Boolean).join("\n\n");
     try {
       const opened = await backend.proCreate({
         name: name.trim() || (kind === "video" ? "Studio video" : "Studio poster"),
-        kind, agent, model, aspect, duration_seconds: kind === "video" ? Number(seconds) : 1,
+        kind, agent, model, aspect, style_reference_ids: style?.references, duration_seconds: kind === "video" ? Number(seconds) : 1,
         footage: media.map((file) => file.token), ...(reference ? { reference: reference.token } : {}),
       });
       const editor = useEditor.getState();
@@ -140,12 +145,12 @@ function StudioForm({ onClose }: { onClose(): void }) {
       if (model) saveModelPreference(model, opened.dir);
       if (kind === "image") {
         chat.setMode("native");
-        void chat.send(`Create an editable poster in the selected image composition, using native image, shape and text layers. Brief: ${prompt.trim()}${opened.reference_assets.length ? `\nAnalyze reference assets ${opened.reference_assets.join(", ")} for visual direction only.` : ""}`, opened.assets);
+        void chat.send(`Create an editable poster in the selected image composition, using native image, shape and text layers. Brief: ${brief}${opened.reference_assets.length ? `\nAnalyze reference assets ${opened.reference_assets.join(", ")} for visual direction only.` : ""}`, opened.assets);
       } else {
-        const category = reference || referenceUrl.trim() ? "edit_from_reference" : "creative_brief";
+        const category = opened.reference_assets.length || referenceUrl.trim() ? "edit_from_reference" : "creative_brief";
         chat.setMode("pro");
         chat.setPro({ aspect, duration_seconds: Number(seconds), category });
-        void chat.sendPro(prompt.trim(), {
+        void chat.sendPro(brief, {
           aspect, category, duration_seconds: Number(seconds), model, output: "general",
           collaborative: workflow === "collaborative", variants,
           composition_id: opened.composition_id, assets: opened.assets, reference_assets: opened.reference_assets,
@@ -217,6 +222,9 @@ function StudioForm({ onClose }: { onClose(): void }) {
       {backend.kind === "desktop" && agents.length > 0 && !connected && <p className="warning small">Connect this agent in <button className="link" onClick={() => openSettings("connections")}>Settings</button>.</p>}
       <details className="studio-advanced">
         <summary>Advanced settings</summary>
+        {styles.length > 0 && <label className="field">Saved style<select value={styleId} onChange={(e) => setStyleId(e.currentTarget.value)}>
+          <option value="">Adapt to this brief</option>{styles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>{style?.thumbnail && <img className="studio-style-thumb" src={style.thumbnail} alt={style.name}/>}</label>}
         {kind === "video" && <label className="field"><span className="field-label">Target duration (seconds)</span>
           <input type="number" data-testid="ai-duration" min={1} max={600} value={override} placeholder={String(targetSeconds(prompt))} onChange={(event) => setSeconds(event.target.value)} />
         </label>}

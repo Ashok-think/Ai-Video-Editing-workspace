@@ -12,6 +12,7 @@ import type { CreditsSummary, ExportFormat } from "../../../shared/api.ts";
 import { AppMark, IconButton, MenuButton } from "./common.tsx";
 import { UpdateChip } from "./UpdateNotice.tsx";
 import { useDirectorUi } from "./DirectorPanel.tsx";
+import { StylePresets } from "./StylePresets.tsx";
 import { usePro } from "./ProPanel.tsx";
 
 /** In the export menu: what the file will say about AI involvement, and the visible label choice. */
@@ -62,6 +63,7 @@ export function TitleBar() {
   const setProject = useEditor((s) => s.setProject);
   const layout = useEditor((s) => s.layout);
   const setLayout = useEditor((s) => s.setLayout);
+  const [stylesOpen, setStylesOpen] = useState(false);
   const [focus, setFocus] = useState<"split" | "chat" | "canvas">("split");
   const [split, setSplit] = useState(layout);
   const changeFocus = (mode: typeof focus) => {
@@ -108,7 +110,7 @@ export function TitleBar() {
   const isVideo = comp.kind === "video";
 
   return (
-    <header className="titlebar">
+    <><header className="titlebar">
       <div className="tb-left">
         <AppMark />
         <span className="app-name">LayerStage</span>
@@ -148,6 +150,7 @@ export function TitleBar() {
         <IconButton icon={<MessageSquare size={15} />} label="Toggle agent chat" testId="toggle-agent" active={layout.showAgent} onClick={() => setLayout({ showAgent: !layout.showAgent, ...(window.innerWidth < 1400 && !layout.showAgent ? { showInspector:false } : {}) })} />
         <DirectorButton />
         <ProButton />
+        <IconButton icon={<Sparkles size={15} />} label="Style library" onClick={() => setStylesOpen(true)} />
         {isVideo && <IconButton icon={<PanelBottom size={15} />} label="Timeline" active onClick={() => setLayout({ timeline: layout.timeline < 120 ? 260 : 96 })} />}
         <span className="tb-sep" />
         <IconButton icon={fullscreen === "app" ? <Minimize2 size={15} /> : <Maximize2 size={15} />} label={fullscreen === "app" ? "Exit full screen (Esc)" : "Full screen"} shortcut="F11" testId="app-fullscreen" active={fullscreen === "app"} onClick={() => void toggleFullscreen("app")} />
@@ -221,7 +224,7 @@ export function TitleBar() {
           )}
         </MenuButton>
       </div>
-    </header>
+    </header>{stylesOpen && <StylePresets onClose={() => setStylesOpen(false)} />}</>
   );
 }
 

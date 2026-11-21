@@ -110,7 +110,7 @@ test.describe("chat", () => {
     });
     await page.getByTestId("attach-input").setInputFiles({ name: "my-capcut-ref.png", mimeType: "image/png", buffer: Buffer.from(png) });
     await expect(page.locator(".composer .mention").first()).toContainText("@my-capcut-ref");
-    await expect(page.getByTestId("composer")).toHaveValue(/Recreate this reference as editable layers/);
+    await expect(page.getByTestId("composer")).toHaveValue(/reference for an original edit/);
     expect((await project(page)).assets["my-capcut-ref"]?.kind).toBe("image");
   });
 });

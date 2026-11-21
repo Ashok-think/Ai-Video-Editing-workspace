@@ -353,7 +353,10 @@ export function decodeAudio(project: Project, assetId: string): Promise<AudioBuf
   const asset = project.assets[assetId];
   const url = urlOf(project, assetId);
   if (!asset || !url) return Promise.resolve(undefined);
-  const k = assetKey(assetId, asset.sha256);
+  return decodeAudioSource(assetKey(assetId, asset.sha256), url);
+}
+
+export function decodeAudioSource(k: string, url: string): Promise<AudioBuffer | undefined> {
   const ready = buffers.get(k);
   if (ready) return Promise.resolve(ready);
   if (failed.has(k)) return Promise.resolve(undefined);
@@ -407,7 +410,13 @@ export function waveformOf(project: Project, assetId: string): Waveform | undefi
     void decodeAudio(project, assetId);
     return undefined;
   }
-  const per = Math.max(1, Math.floor(buffer.sampleRate / PEAK_RATE));
+  const wave = measureWaveform(buffer, PEAK_RATE);
+  waveforms.set(k, wave);
+  return wave;
+}
+
+export function measureWaveform(buffer: AudioBuffer, requestedRate: number): Waveform {
+  const per = Math.max(1, Math.floor(buffer.sampleRate / requestedRate));
   const count = Math.ceil(buffer.length / per);
   const peaks = new Float32Array(count);
   for (let c = 0; c < buffer.numberOfChannels; c++) {
@@ -426,9 +435,7 @@ export function waveformOf(project: Project, assetId: string): Waveform | undefi
   let loudest = 0;
   for (const p of peaks) loudest = Math.max(loudest, p);
   if (loudest > 0.02) for (let b = 0; b < count; b++) peaks[b] = peaks[b]! / loudest;
-  const wave = { peaks, rate: buffer.sampleRate / per };
-  waveforms.set(k, wave);
-  return wave;
+  return { peaks, rate: buffer.sampleRate / per };
 }
 
 interface Playing {

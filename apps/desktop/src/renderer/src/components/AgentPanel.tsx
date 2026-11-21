@@ -224,9 +224,11 @@ export function AgentPanel() {
         onSend={(text, mentions) => {
           if (mode !== "pro") return void send(text, mentions);
           const pro = useAgent.getState().pro;
+          const project = useEditor.getState().project;
+          const attachments = mentions.filter((id) => project?.assets[id]);
           void useAgent
             .getState()
-            .sendPro(text, { ...pro, ...(useEditor.getState().compositionId ? { composition_id: useEditor.getState().compositionId! } : {}) })
+            .sendPro(text, { ...pro, assets: attachments, ...(useEditor.getState().compositionId ? { composition_id: useEditor.getState().compositionId! } : {}) })
             .then((r) => {
               if (r.ok) void usePro.getState().refresh();
             });
@@ -526,7 +528,7 @@ function Composer({ disabled, working, onSend, onStop, agentLabel }: { disabled:
     const refs = r.imported.filter((id) => ["image", "video"].includes(r.project?.assets[id]?.kind ?? ""));
     if (!refs.length) return;
     setMentions((m) => [...new Set([...m, ...refs])]);
-    setText((t) => t || "Recreate this reference as editable layers: same layout, colours, fonts and motion.");
+    setText((t) => t || "Use the attached image or video as reference for an original edit.");
     ref.current?.focus();
   };
 

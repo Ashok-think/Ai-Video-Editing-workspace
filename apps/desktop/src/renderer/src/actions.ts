@@ -34,7 +34,7 @@ function busiestFrame(project: Project, compositionId: string, duration: number)
 }
 
 /** A small PNG of the composition open in the editor, for the home screen's project card. */
-function thumbnailOf(project: Project, compositionId: string, tick: number): string | undefined {
+export function thumbnailOf(project: Project, compositionId: string, tick: number): string | undefined {
   const comp = findComposition(project, compositionId);
   if (!comp) return undefined;
   const k = 320 / Math.max(comp.stage.width, comp.stage.height);

@@ -60,6 +60,8 @@ export interface Backend {
   assetUrl(project: Project, assetId: string): string | undefined;
   exportComposition(request: ExportRequest, renderPng?: () => Promise<Blob>): Promise<ExportOutcome>;
   revealInFolder?(file: string): Promise<void>;
+  savedSounds?: WorkspaceBridge["savedSounds"];
+  addSavedSound?: WorkspaceBridge["addSavedSound"];
   importSoundPack?: WorkspaceBridge["importSoundPack"];
   importAssets(files?: File[]): Promise<ImportOutcome>;
   /** Adds a font from the bundled library to the open project, once. */
@@ -110,6 +112,7 @@ export interface Backend {
   installUpdate(): Promise<void>;
   setAutoUpdate(auto: boolean): Promise<UpdateState>;
   onUpdateChange(listener: (state: UpdateState) => void): () => void;
+  styleReferences?: WorkspaceBridge["styleReferences"];
   pickCreativeMedia(kind: PickKind): Promise<PickedMedia[]>;
   createWithAi(request: CreateWithAiRequest): Promise<{ project: Project; dir: string; ok: boolean; composition_id?: string; error?: string }>;
   creativeState(): Promise<CreativeState | null>;
@@ -150,6 +153,8 @@ export function desktopBackend(): Backend | undefined {
     },
     exportComposition: (request) => bridge.exportComposition(request),
     revealInFolder: (file) => bridge.revealInFolder(file),
+    savedSounds: () => bridge.savedSounds(),
+    addSavedSound: (id) => bridge.addSavedSound(id),
     importSoundPack: (kind) => bridge.importSoundPack(kind),
     importAssets: (files) => bridge.importAssets(files),
     addLibraryFont: (fontId) => bridge.addLibraryFont(fontId),
@@ -165,6 +170,7 @@ export function desktopBackend(): Backend | undefined {
     listRecent: () => bridge.listRecent(),
     openRecent: (dir) => bridge.openRecent(dir),
     createProject: (request) => bridge.createProject(request),
+    styleReferences: (pick) => bridge.styleReferences(pick),
     pickCreativeMedia: (kind) => bridge.pickCreativeMedia(kind),
     createWithAi: (request) => bridge.createWithAi(request),
     creativeState: () => bridge.creativeState(),

@@ -1,8 +1,11 @@
+import { pathToFileURL } from "node:url";
+import { retainSoundPack, savedSoundPath, savedSounds } from "./saved-sounds.ts";
 import { withSoundPack } from "./sound-pack.ts";
+import { addStyleReferences, styleReferencePaths, styleReferences } from "./style-references.ts";
 import path from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell, type IpcMainInvokeEvent } from "electron";
 import { readFileSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { lstat, writeFile } from "node:fs/promises";
 import { isApiAgent, isCliAgent, type AgentId, type ProgramMode, type TurnRequest } from "@layerstage/agents/types";
 import { AUDIO_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_EXTENSIONS, VIDEO_EXTENSIONS } from "@layerstage/engine";
 import { ASSET_SCHEME, IPC, type CreateWithAiRequest, type DirectorAction, type PickKind, type ProStartRequest, type ProCreateRequest, type ExportRequest, type ExternalApp, type McpServerInput, type NewProjectRequest, type OpenedProject, type ProviderCheck, type ProviderInput } from "../shared/api.ts";
@@ -151,6 +154,16 @@ function registerIpc() {
   // New projects go to Documents/LayerStage (LAYERSTAGE_PROJECTS_DIR overrides it, for tests and portable setups).
   const projectsDir = () => (process.env.LAYERSTAGE_PROJECTS_DIR ? path.resolve(process.env.LAYERSTAGE_PROJECTS_DIR) : path.join(app.getPath("documents"), "LayerStage"));
   handle(IPC.createProject, (request: NewProjectRequest) => opened(service.create(request, exampleSource(), projectsDir())));
+  const styleRoot = () => path.join(app.getPath("userData"), "style-references");
+  handle(IPC.styleReferences, async (pick?: boolean) => {
+    if (pick !== true) return styleReferences(styleRoot());
+    const selected = await dialog.showOpenDialog(mainWindow!, {
+      title: "Import visual style references",
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "Images and video", extensions: [...IMAGE_EXTENSIONS, ...VIDEO_EXTENSIONS].map((ext) => ext.slice(1)) }],
+    });
+    return selected.canceled ? styleReferences(styleRoot()) : addStyleReferences(styleRoot(), selected.filePaths);
+  });
   handle(IPC.pickCreativeMedia, async (kind: PickKind) => {
     if (!["footage", "music", "reference"].includes(kind)) throw new Error("Invalid media kind");
     const exts = creative.extensions(kind).map((e) => e.slice(1));
@@ -192,13 +205,15 @@ function registerIpc() {
     const footage = creative.pathsOf(Array.isArray(request.footage) ? request.footage.slice(0, 200) : []);
     const music = request.music ? creative.pathsOf([request.music]) : [];
     const reference = request.reference ? creative.pathsOf([request.reference]) : [];
+    const styleFiles = await styleReferencePaths(styleRoot(), request.style_reference_ids);
     const dir = await service.scaffold({ kind: request.kind === "image" ? "image" : "video", format: request.aspect, name, seconds }, exampleSource(), projectsDir());
     await recent.touch(dir);
     const open = await opened(service.open(dir));
     const media = await service.importFiles([...footage, ...music]);
     const refs = reference.length ? await service.importFiles(reference) : { imported: [] as string[], errors: [] as string[] };
+    const saved = styleFiles.length ? await service.importFiles(styleFiles) : { imported: [] as string[], errors: [] as string[] };
     const now = await service.reload();
-    return { ...open, project: now, composition_id: now.compositions[0]!.composition_id, assets: media.imported, reference_assets: refs.imported, errors: [...media.errors, ...refs.errors] };
+    return { ...open, project: now, composition_id: now.compositions[0]!.composition_id, assets: media.imported, reference_assets: [...new Set([...refs.imported, ...saved.imported])], errors: [...media.errors, ...refs.errors, ...saved.errors] };
   });
   handle(IPC.proState, async () => (service.dir ? pro.state(service.dir) : null));
   handle(IPC.proDraftFrame, (id: string, seconds: number, resolution: 540 | 720) => service.proDraftFrame(id, seconds, resolution));
@@ -264,16 +279,38 @@ function registerIpc() {
     const dir = service.dir;
     if (dir && typeof file === "string" && !path.relative(dir, file).startsWith("..")) shell.showItemInFolder(file);
   });
+  const soundsRoot = () => path.join(app.getPath("userData"), "saved-sounds");
+  handle(IPC.savedSounds, () => savedSounds(soundsRoot()));
+  handle(IPC.addSavedSound, async (id: string) => {
+    const file = await savedSoundPath(soundsRoot(), id);
+    return file ? service.importFiles([file]) : { imported:[], errors:["That sound is unavailable."] };
+  });
   handle(IPC.importSoundPack, async (kind: "folder" | "zip") => {
     if (kind !== "folder" && kind !== "zip") throw new Error("Choose a folder or ZIP");
     const result = await dialog.showOpenDialog({title:"Import local sound pack",properties:[kind === "folder" ? "openDirectory" : "openFile"],...(kind === "zip" ? {filters:[{name:"Sound pack ZIP",extensions:["zip"]}]} : {})});
     if (result.canceled || !result.filePaths[0]) return { imported:[],errors:[] };
-    return withSoundPack(result.filePaths[0],kind,(files) => files.length ? service.importFiles(files) : Promise.resolve({ imported:[],errors:["No supported audio files found."] }));
+    return withSoundPack(result.filePaths[0], kind, async (files) => {
+      if (!files.length) return { imported:[], errors:["No supported audio files found."] };
+      await retainSoundPack(soundsRoot(), files);
+      return service.importFiles(files);
+    });
   });
   handle(IPC.importAssets, async (paths?: string[]) => {
     if (paths !== undefined) {
       if (!Array.isArray(paths) || paths.length > 200 || paths.some((file) => typeof file !== "string")) throw new Error("Invalid dropped files");
-      return service.importFiles(paths);
+      const valid: string[] = [];
+      const errors: string[] = [];
+      for (const file of new Set(paths)) {
+        if (!path.isAbsolute(file) || file.includes("\0") || /^\\\\[.?]\\/.test(file)) {
+          errors.push("Dropped media must be a regular file with an absolute path.");
+          continue;
+        }
+        const info = await lstat(file).catch(() => undefined);
+        if (!info?.isFile()) { errors.push(path.basename(file) + ": choose a readable regular file."); continue; }
+        valid.push(file);
+      }
+      const result = await service.importFiles(valid);
+      return { ...result, errors: [...errors, ...result.errors] };
     }
     const result = await dialog.showOpenDialog(mainWindow!, {
       title: "Import media",
@@ -431,7 +468,19 @@ function createWindow() {
 if (renderMode) void app.whenReady().then(() => runSceneRenderCli(process.argv[renderSceneArg + 1]!));
 else app.whenReady().then(() => {
   recent = new RecentProjects(app.getPath("userData"), exampleTarget());
-  protocol.handle(ASSET_SCHEME, (request) => service.serveAsset(request));
+  protocol.handle(ASSET_SCHEME, async (request) => {
+    const url = new URL(request.url);
+    if (url.host !== "saved-sound") return service.serveAsset(request);
+    try {
+      const file = await savedSoundPath(path.join(app.getPath("userData"), "saved-sounds"), url.pathname.slice(1));
+      if (!file) return new Response(null, { status: 404 });
+      const response = await net.fetch(pathToFileURL(file).href, { method:request.method, headers:request.headers });
+      const headers = new Headers(response.headers);
+      headers.set("Access-Control-Allow-Origin", "*");
+      headers.set("Cache-Control", "max-age=31536000, immutable");
+      return new Response(response.body, { status:response.status, headers });
+    } catch { return new Response(null, { status:404 }); }
+  });
   registerIpc();
   buildMenu(() => mainWindow);
   createWindow();

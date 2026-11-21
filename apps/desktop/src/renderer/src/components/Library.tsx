@@ -1,3 +1,4 @@
+import { ASSET_SCHEME, type SavedSound } from "../../../shared/api.ts";
 /**
  * CapCut-style library pages for videos: a list of categories on the left and
  * the items on the right. Effects, filters and text styles apply to the
@@ -10,6 +11,7 @@ import { DEFAULT_SECONDS, LOOKS, addAudio, applyLook, applyStyleToText, detectBe
 import { adjustFilter } from "@layerstage/render";
 import { SFX_LIBRARY, soundAssetId, type LibrarySound } from "@layerstage/sfx";
 import { WEB_IMPORT_ACCEPT } from "../backend.ts";
+import { SoundWave } from "./SoundWave.tsx";
 import { librarySoundUrl } from "../font-library.ts";
 import { decodeAudio } from "../media.ts";
 import { useComposition, useEditor } from "../store.ts";
@@ -227,6 +229,7 @@ export function SoundsLibrary() {
   const setNotice = useEditor((s) => s.setNotice);
   const audio = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState<string>();
+  const [saved, setSaved] = useState<SavedSound[]>([]);
   const [search, setSearch] = useState("");
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [favorites, setFavorites] = useState<string[]>(() => { try { const ids = JSON.parse(localStorage.getItem("layerstage.sound-favorites") ?? "[]"); return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : []; } catch { return []; } });
@@ -237,26 +240,44 @@ export function SoundsLibrary() {
   }}>{favorites.includes(id) ? "?" : "?"}</button>;
   const [purpose, setPurpose] = useState<(typeof SOUND_PURPOSES)[number][0]>("all");
   useEffect(() => () => audio.current?.pause(), []);
+  useEffect(() => {
+    let live = true;
+    void backend?.savedSounds?.().then((items) => { if (live) setSaved(items); }, () => undefined);
+    return () => {live = false;};
+  }, [backend]);
   if (!comp || !backend || !project) return null;
-  const preview = (id: string, url: string | undefined) => {
+  const preview = (id: string, url: string | undefined, position?: number) => {
     if (!url) return;
-    audio.current?.pause();
-    if (playing === id) { setPlaying(undefined); return; }
-    audio.current = new Audio(url);
+    const previous = audio.current;
+    if (previous && playing === id && position === undefined) { previous.pause(); setPlaying(undefined); return; }
+    previous?.pause();
+    const player = previous?.getAttribute("src") === url ? previous : new Audio(url);
+    audio.current = player;
+    const seek = () => {
+      if (audio.current === player && Number.isFinite(player.duration)) player.currentTime = player.duration * (position ?? 0);
+    };
+    if (Number.isFinite(player.duration)) seek(); else player.onloadedmetadata = seek;
     setPlaying(id);
-    audio.current.onended = () => setPlaying(undefined);
-    void audio.current.play().catch(() => setPlaying(undefined));
+    const ended = () => { if (audio.current === player) setPlaying(undefined); };
+    player.onended = ended;
+    void player.play().catch(ended);
   };
-  const add = async (id: string, label: string, role: AudioRole, library?: LibrarySound) => {
+  const add = async (id: string, label: string, role: AudioRole, library?: LibrarySound, reusable = false) => {
     if (comp.kind !== "video") return setNotice({ kind: "info", text: "Audio goes in video compositions." });
     try {
+      const dir = useEditor.getState().dir;
       const added = library ? await backend.addLibrarySound(id) : undefined;
-      if (added) useEditor.getState().adopt(added.project);
+      const imported = reusable ? await backend.addSavedSound?.(id) : undefined;
       const state = useEditor.getState();
-      const c = findComposition(state.project!, comp.composition_id);
+      if (state.dir !== dir || state.compositionId !== comp.composition_id) return;
+      if (added) state.adopt(added.project);
+      if (imported?.project) state.adopt(imported.project);
+      if (imported && !imported.imported.length) throw new Error(imported.errors[0] ?? "Sound unavailable.");
+      const updated = useEditor.getState();
+      const c = findComposition(updated.project!, comp.composition_id);
       if (!c || c.kind !== "video") return;
       const tpf = ticksPerFrame(c.fps);
-      const built = addAudio(state.project!, c, added?.asset_id ?? id, Math.round(state.tick / tpf) * tpf, role);
+      const built = addAudio(updated.project!, c, added?.asset_id ?? imported?.imported[0] ?? id, Math.round(updated.tick / tpf) * tpf, role);
       const op = built.ops[0];
       if (op?.op === "add_node" && op.node.type === "audio") {
         if (role === "sfx") { op.node.fade_in = 0; op.node.fade_out = 0; }
@@ -280,6 +301,7 @@ export function SoundsLibrary() {
       {backend.importSoundPack && <div className="row-actions">{(["folder","zip"] as const).map((kind) => <button key={kind} className="btn small" onClick={() => {
         void backend.importSoundPack!(kind).then((result) => {
           const store = useEditor.getState(); if (result.project) store.externalChange(result.project);
+          void backend.savedSounds?.().then(setSaved, () => undefined);
           if (result.errors.length || result.imported.length) store.setNotice({kind:result.errors.length ? "error" : "info",text:result.errors.join(", ") || "Imported " + result.imported.length + " sounds"});
         }).catch((e: Error) => useEditor.getState().setNotice({kind:"error",text:e.message}));
       }}>Import {kind === "zip" ? "ZIP" : "folder"}</button>)}</div>}
@@ -298,6 +320,7 @@ export function SoundsLibrary() {
           <span className="sound-name">
             <span>{s.label}</span>{star(s.id)}
             <span className="muted">{s.seconds.toFixed(1)} s</span>
+            <SoundWave source={{ assetId:s.id, url:librarySoundUrl(s) }} label={s.label} onSeek={(position) => preview(s.id, librarySoundUrl(s), position)} />
           </span>
           <button className="btn small" data-testid={`sound-add-${s.id}`} title="Add at the playhead" onClick={() => void add(s.id, s.label, "sfx", s)}>
             <Plus size={12} /> Add
@@ -308,10 +331,27 @@ export function SoundsLibrary() {
         <button className="icon-button" aria-label={`Listen to ${item.label}`} onClick={() => preview(item.id, backend.assetUrl(project, item.id))}>
           {playing === item.id ? <Square size={12} /> : <Play size={13} />}
         </button>
-        <span className="sound-name">{item.label}</span>{star(item.id)}
+        <span className="sound-name">{item.label}
+          <SoundWave source={{ project, assetId:item.id }} label={item.label} onSeek={(position) => preview(item.id, backend.assetUrl(project, item.id), position)} />
+        </span>{star(item.id)}
         <button className="btn small" onClick={() => void add(item.id, item.label, item.role)}><Plus size={12} /> Add</button>
       </div>)}
-      {!local.length && !library.length && <p className="panel-foot">Import audio from the Media panel to use it here.</p>}
+      {saved.filter((sound) => !Object.values(project.assets).some((asset) => asset.sha256 === sound.id) &&
+        matches(sound.id, sound.name + " " + sound.purpose) && (purpose === "all" || purpose === sound.purpose)
+      ).map((sound) => {
+        const url = ASSET_SCHEME + "://saved-sound/" + sound.id;
+        const role = sound.purpose === "music" || sound.purpose === "voice" ? sound.purpose : "sfx";
+        return <div className="sound-row" key={sound.id} data-testid="saved-sound">
+          <button className="icon-button" aria-label={"Listen to " + sound.name} onClick={() => preview(sound.id, url)}>
+            {playing === sound.id ? <Square size={12}/> : <Play size={13}/>}
+          </button>
+          <span className="sound-name">{sound.name}<span className="muted">Saved pack ? {sound.purpose}</span>
+            <SoundWave source={{assetId:sound.id, url}} label={sound.name} onSeek={(position) => preview(sound.id, url, position)}/>
+          </span>{star(sound.id)}
+          <button className="btn small" onClick={() => void add(sound.id, sound.name, role, undefined, true)}><Plus size={12}/> Add</button>
+        </div>;
+      })}
+      {!local.length && !library.length && !saved.length && <p className="panel-foot">Import audio from the Media panel to use it here.</p>}
       {library.length > 0 && <p className="panel-foot">Bundled effects are CC0. Sounds are added at the playhead as separate clips.</p>}
     </div>
   );

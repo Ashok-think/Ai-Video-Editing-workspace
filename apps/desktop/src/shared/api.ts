@@ -102,6 +102,7 @@ export interface ProStartRequest {
 
 /** Home → Create with AI with a coding agent: a new project with an empty composition of the target size and the picked files. The renderer then starts the Pro job. */
 export interface ProCreateRequest {
+  style_reference_ids?: string[];
   name: string;
   kind?: "video" | "image";
   agent?: AgentId;
@@ -135,6 +136,10 @@ export interface PickedMedia {
   kind: "video" | "audio" | "image";
   bytes: number;
 }
+
+export interface SavedSound { id: string; name: string; purpose: "voice" | "music" | "ambient" | "whoosh" | "impact" | "riser" | "sfx" }
+
+export interface StyleReference { id: string; name: string }
 
 export type PickKind = "footage" | "music" | "reference";
 
@@ -174,7 +179,7 @@ export interface SceneElement {
   label: string;
   parameter?: string;
 }
-export type SceneFrameResult = { ok: true; url: string; frame: number; cached: boolean; ms: number; elements?: SceneElement[] } | { ok: false; error: string };
+export type SceneFrameResult = { ok: true; url: string; frame: number; cached: boolean; ms: number; timing?: Record<string, number>; elements?: SceneElement[] } | { ok: false; error: string };
 
 /** What the Production panel shows for a project made with Create with AI. */
 export interface CreativeState {
@@ -334,6 +339,8 @@ export interface WorkspaceBridge {
   /** Adds a bundled sound effect to the open project (once). */
   addLibrarySound(soundId: string): Promise<{ asset_id: string; project: Project }>;
   /** Shows a file picker for images and fonts and copies the chosen files into the project. */
+  savedSounds(): Promise<SavedSound[]>;
+  addSavedSound(id: string): Promise<ImportOutcome>;
   importSoundPack(kind: "folder" | "zip"): Promise<ImportOutcome>;
   importAssets(files?: File[]): Promise<ImportOutcome>;
   listAgents(): Promise<AgentInfo[]>;
@@ -360,6 +367,7 @@ export interface WorkspaceBridge {
   /** Moves a project folder to the Recycle Bin or Trash, where it can be restored. */
   deleteProject(dir: string): Promise<void>;
   /** Shows a file picker for Create with AI. Resolves to tokens for the chosen files. */
+  styleReferences(pick?: boolean): Promise<StyleReference[]>;
   pickCreativeMedia(kind: PickKind): Promise<PickedMedia[]>;
   /** Creates the project, saves the brief and runs the AI Director. Resolves when the job ends; progress arrives through onDirectorProgress. */
   createWithAi(request: CreateWithAiRequest): Promise<OpenedProject & { ok: boolean; composition_id?: string; error?: string }>;
@@ -504,6 +512,8 @@ export const IPC = {
   reload: "layerstage:reload",
   export: "layerstage:export",
   reveal: "layerstage:reveal",
+  savedSounds: "layerstage:saved-sounds",
+  addSavedSound: "layerstage:add-saved-sound",
   importSoundPack: "layerstage:import-sound-pack",
   importAssets: "layerstage:import-assets",
   listAgents: "layerstage:list-agents",
@@ -553,6 +563,7 @@ export const IPC = {
   updateInstall: "layerstage:update-install",
   updateSetAuto: "layerstage:update-set-auto",
   updateChanged: "layerstage:update-changed",
+  styleReferences: "layerstage:style-references",
   pickCreativeMedia: "layerstage:pick-creative-media",
   createWithAi: "layerstage:create-with-ai",
   creativeState: "layerstage:creative-state",

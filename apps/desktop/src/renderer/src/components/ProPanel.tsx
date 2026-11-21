@@ -82,6 +82,7 @@ export function ProPanel() {
   if (!open || !backend) return null;
   const job = state?.job;
   const t = job?.target;
+  const canRetry = job?.status === "failed" && state?.summary?.pro_tools_used.includes("production_workspace");
   return (
     <aside className="activity-drawer" aria-label="Production activity" data-testid="pro-panel"><header><h2>Production activity</h2><button aria-label="Close activity" data-testid="modal-close" className="icon-btn" onClick={hide}><X size={18}/></button></header>
       {!job && <p className="muted">No Pro production in this project yet. Choose Pro in the chat, or Create with AI with Codex or Claude Code.</p>}
@@ -104,7 +105,7 @@ export function ProPanel() {
               </button>
             )}
           </div>
-          {!state.running && (job.status === "running" || (job.status === "succeeded" && job.variant && job.variant.index < job.variant.count)) && <button className="btn small" onClick={() => { setResumeError(""); void backend.proResume().then(async (result) => { if (!result.ok) setResumeError(result.error); await usePro.getState().refresh(); }).catch((error: Error) => setResumeError(error.message)); }}>Resume saved production</button>}
+          {!state.running && (canRetry || job.status === "running" || (job.status === "succeeded" && job.variant && job.variant.index < job.variant.count)) && <button className="btn small" onClick={() => { setResumeError(""); void backend.proResume().then(async (result) => { if (!result.ok) setResumeError(result.error); await usePro.getState().refresh(); }).catch((error: Error) => setResumeError(error.message)); }}>{canRetry ? "Retry saved production" : "Resume saved production"}</button>}
           {resumeError && <p role="alert" className="warning">{resumeError}</p>}
           {job.model && <ModelReceipt model={job.model} />}
           {job.status === "paused" && job.collaboration?.storyboard && <StoryboardApproval key={job.job_id} job={job} storyboard={job.collaboration.storyboard} />}

@@ -215,6 +215,9 @@ export class ProjectService {
     this.preview.close();
     this.watcher?.close();
     this.store = store;
+    if (store.project.compositions.some((comp) => comp.nodes.some((node) => node.type === "video" && node.provenance?.tool === "production_import"))) {
+      setImmediate(() => { if (this.store === store) this.preview.prewarm(); });
+    }
     this.lastRevision = store.project.revision;
     // Writes are atomic renames, so watch the folder rather than the file.
     this.watcher = watch(store.dir, (_event, file) => {

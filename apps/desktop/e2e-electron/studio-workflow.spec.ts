@@ -88,7 +88,7 @@ test("approval survives a restart, keeps the requested model and builds three va
   }
 });
 
-test("a saved production interrupted before its next turn can resume after reopening", async () => {
+for (const failed of [false, true]) test(failed ? "a failed production can retry its saved workspace after reopening" : "a saved production interrupted before its next turn can resume after reopening", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "layerstage-resume-production-"));
   let { app, page } = await launch(dir);
   try {
@@ -104,14 +104,15 @@ test("a saved production interrupted before its next turn can resume after reope
     const filename = (await readdir(jobs)).find((file) => file.endsWith(".json"))!;
     const saved = path.join(jobs, filename);
     const job = JSON.parse(await readFile(saved, "utf8")) as ProJob;
-    // Simulate process exit immediately after the approved checkpoint was saved.
-    await writeFile(saved, JSON.stringify({ ...job, status: "running", collaboration: { ...job.collaboration, stage: "approved" } }));
+    await writeFile(saved, JSON.stringify({ ...job, status: failed ? "failed" : "running", error: failed ? "The provider stopped." : undefined, collaboration: { ...job.collaboration, stage: "approved" } }));
+    if (failed) await writeFile(path.join(jobs, job.job_id + ".trace.jsonl"), JSON.stringify({ at: new Date().toISOString(), tool: "production_workspace", ok: true, ms: 1, detail: "ok" }) + "\n");
     ({ app, page } = await launch(dir));
     await page.getByTestId("project-Studio video").getByRole("button").first().click();
     await page.getByTestId("open-pro").click();
-    await page.getByRole("button", { name: "Resume saved production" }).click();
+    await page.getByRole("button", { name: failed ? "Retry saved production" : "Resume saved production" }).click();
     await expect(page.getByTestId("pro-status")).toHaveText("succeeded", { timeout: 90_000 });
     expect((await readdir(jobs)).filter((file) => file.endsWith(".json"))).toEqual([filename]);
+    expect(JSON.parse(await readFile(saved, "utf8"))).not.toHaveProperty("error");
   } finally {
     await app.close();
   }
@@ -231,7 +232,9 @@ test("authenticated Creative Studio reference production", async () => {
     await page.getByTestId("create-model").selectOption({ index: 1 });
     await page.getByTestId("create-effort").selectOption({ index: 1 });
     await page.getByTestId("ai-start").click();
-    await expect(page.getByTestId("open-pro")).toHaveAttribute("aria-label", "Pro production: succeeded", { timeout: 750_000 });
+    await expect(page.getByTestId("pro-status")).toHaveText(/^(succeeded|failed)$/, { timeout: 750_000 });
+    const job = await page.evaluate(async () => (await window.layerstage!.proState())?.job);
+    expect(job?.status, job?.error).toBe("succeeded");
     if (await page.getByTestId("pro-panel").isVisible()) await page.getByTestId("pro-panel").getByTestId("modal-close").click();
     await page.getByTestId("export-menu").click();
     await page.getByTestId("export-mp4").click();
@@ -268,7 +271,11 @@ test("the 20-second editorial project has a cached, frame-accurate Windows previ
         const image = new Image();
         image.src = result.url;
         await image.decode();
-        return { ok: true, frame: result.frame, cached: result.cached, ms: result.ms, wall_ms, size: [image.naturalWidth, image.naturalHeight] };
+        const sample = new OffscreenCanvas(32, 32).getContext("2d")!;
+        sample.drawImage(image, 0, 0, 32, 32);
+        const pixels = sample.getImageData(0, 0, 32, 32).data;
+        const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", pixels))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+        return { ok: true, frame: result.frame, cached: result.cached, ms: result.ms, wall_ms, size: [image.naturalWidth, image.naturalHeight], fingerprint };
       };
       return [await read(0.25, 540), await read(0.25, 540), await read(1, 540), await read(0.25, 720), await read(0.25, 540)];
     }, source!.node_id);
@@ -277,6 +284,10 @@ test("the 20-second editorial project has a cached, frame-accurate Windows previ
     expect(measurements[2]).toMatchObject({ ok: true, frame: 30, cached: false });
     expect(measurements[3]).toMatchObject({ ok: true, frame: 8, cached: false, size: [720, 1280] });
     expect(measurements[4]).toMatchObject({ ok: true, frame: 8, cached: true, size: [540, 960] });
+    const [first, repeated, later] = measurements;
+    if (!first?.ok || !repeated?.ok || !later?.ok) throw new Error("Preview did not render.");
+    expect(repeated.fingerprint).toBe(first.fingerprint);
+    expect(later.fingerprint).not.toBe(first.fingerprint);
     if (proof) {
       await writeFile(path.join(proof, "mars-preview-timing.json"), JSON.stringify(measurements, null, 2));
       await page.getByTestId(`clip-${source!.node_id}`).click();

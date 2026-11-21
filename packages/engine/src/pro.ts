@@ -91,6 +91,11 @@ export class ProJobs {
     return this.write({ ...job, status, collaboration, model, updated_at: nowIso() });
   }
 
+  async reopenFailed(job: ProJob) {
+    if (job.status !== "failed") throw new Error("Only a failed production can be retried.");
+    return this.write({ ...job, status: "running", error: undefined, updated_at: nowIso() });
+  }
+
   private async write(value: ProJob) {
     const job = ProJob.parse(value);
     await writeAtomic(this.file(job.job_id), JSON.stringify(job, null, 2));

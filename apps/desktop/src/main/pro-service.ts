@@ -120,14 +120,17 @@ export class ProService {
       if (!job || this.usesAgent(job.agent as AgentId)) return { ok: false, error: "No production is available to resume." };
       const selection = job.model?.active ?? job.model?.requested;
       await this.validateModel(job.agent as AgentId, selection);
-      if (job.status === "running") {
+      if (job.status === "running" || job.status === "failed") {
         const trace = summarizeTrace(await jobs.trace(job.job_id));
+        if (job.status === "failed" && !trace.pro_tools_used.includes("production_workspace")) return { ok: false, error: "This production has no saved workspace to resume." };
         if (trace.imported?.composition_id === job.target.composition_id) {
+          if (job.status === "failed") await jobs.reopenFailed(job);
           await this.settle(dir, job.job_id, undefined);
         } else {
           const store = await ProjectStore.open(dir);
           const caps = await detectCapabilities(store, await this.programs());
-          return await this.runJob(dir, job, proTurnText(job, store.project, caps) + "\nResume this saved job. Inspect its existing workspace and reuse completed scenes and approved decisions.");
+          const active = job.status === "failed" ? await jobs.reopenFailed(job) : job;
+          return await this.runJob(dir, active, proTurnText(active, store.project, caps) + "\nResume this saved job. Inspect its existing workspace and reuse completed scenes and approved decisions.");
         }
       } else if (job.status !== "succeeded" || !job.variant || job.variant.index >= job.variant.count) {
         return { ok: false, error: "This production has no unfinished work." };
@@ -353,7 +356,7 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
     b.mood ? `- mood: ${b.mood}` : null,
     b.audience ? `- audience: ${b.audience}` : null,
     b.goal ? `- goal / call to action: ${b.goal}` : null,
-    b.reference_assets?.length ? `- reference video(s): ${b.reference_assets.join(", ")}. Call reference_profile for the measured timing, framing, motion, audio cues and example frames. Use reference_interpret to record visual observations with timestamps and confidence. Describe which choices you adapted. Reference footage, artwork and sound are analysis inputs only.` : null,
+    b.reference_assets?.length ? `- reference media: ${b.reference_assets.join(", ")}. Use reference_profile for video. Inspect still references as images and describe their framing, hierarchy and colour without inventing timings. Use reference_interpret to record visual observations with timestamps and confidence. Describe which choices you adapted. Reference footage, artwork and sound are analysis inputs only.` : null,
     b.reference_urls?.length ? `- reference links: ${b.reference_urls.join(", ")}. Call reference_analyze with each url; if it reports the link cannot be opened, tell the person that it was not analysed and offer a local upload. Never claim you analysed it.` : null,
     "",
     assets.length ? `Media the person offered (all optional; use what serves the video, copy it in with production_add_media):\n${assets.join("\n")}` : "No media was offered: create the visuals yourself as original creative scenes (no stock media unless the person approves a licensed source).",
@@ -371,7 +374,7 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
     ] : [
     "Steps:",
     "1. production_workspace: read the target, strategy, techniques (with what is available) and the README.",
-    "2. Plan the visible subject, composition, licensed source or original artwork, animation, typography, and audio for each scene. Keep continuous narration independent from picture cuts. Use insert shots and reveals inside clauses where justified. List the timecodes separately for visuals, narration, music and effects. Derive framing, hierarchy, compositing, motion and pacing from evidenced reference frames.",
+    "2. Plan the visible subject, composition, licensed source or original artwork, animation, typography, and audio for each scene. Keep continuous narration independent from picture cuts. Use insert shots and reveals inside clauses where justified. Give each sequence a subject-driven layout, switching scale or spatial arrangement when the story moves from context to detail. Avoid repeating a single frame or card composition across chapters. Use music onsets as optional emphasis. Narration meaning and matched visual actions take precedence. List separate timings for picture, narration, music and effects.",
     "3. Write original creative scenes with production_write_file (scenes/<id>/index.html + scripts): HTML/CSS/SVG/Canvas 2D/WebGL, deterministic from window.layerstage.seek(t), designed for this brief. For source photos, copy the project asset with production_add_media and scene_id, then use scene_path in HTML. Design scenes with clear focal subjects, depth and purposeful motion. Declare parameters the person can change, and link HTML/SVG elements with data-layerstage-id and data-layerstage-param where supported.",
     "4. production_render_scene each creative scene (source_dir scenes/<scene id>); look at the frames, fix what is weak and render again. Render the final version once at its full scene length with its default parameter values, so production_import reuses it.",
     "5. Write manifest.json with production_write_file: stage exactly as the target, duration exactly the target, category, techniques (ids you really used), sources with usage/licence/origin, texts as native text (inside the safe zone), audio entries separate (music, narration, ambient, sfx; every sfx has a cue), soundtrack plan with intended silences.",
