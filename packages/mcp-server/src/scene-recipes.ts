@@ -1,0 +1,32 @@
+﻿/** Original SVG building blocks for deterministic, editable source scenes. */
+export const sceneRecipes = {
+  documentary: { title: "Editorial documentary", composition: "plate", motion: "push", ink: "#f4ece0", base: "#222a26", accent: "#d19b6a", sound: "Hold narration across a detail insert." },
+  archive: { title: "Archival scrapbook", composition: "prints", motion: "stack", ink: "#302417", base: "#e5d8bb", accent: "#994b31", sound: "A soft paper cue as the second print lands." },
+  launch: { title: "Product launch", composition: "spotlight", motion: "rise", ink: "#f7f2ff", base: "#161322", accent: "#b19cfa", sound: "Build to one reveal accent." },
+  walkthrough: { title: "Screen walkthrough", composition: "screen", motion: "cursor", ink: "#e8f4ff", base: "#102337", accent: "#71bcc6", sound: "Place interface clicks on demonstrated actions." },
+  kinetic: { title: "Kinetic type", composition: "type", motion: "slide", ink: "#fff3cc", base: "#302119", accent: "#ef9658", sound: "Accent the stressed word." },
+  science: { title: "Scientific explanation", composition: "orbit", motion: "orbit", ink: "#e3faef", base: "#123032", accent: "#addd91", sound: "Keep narration clear through the construction." },
+  geography: { title: "Geographic route", composition: "route", motion: "trace", ink: "#fbf3ce", base: "#283328", accent: "#f5b15d", sound: "Mark the arrival, then leave space." },
+  data: { title: "Data explanation", composition: "bars", motion: "grow", ink: "#eef4fc", base: "#192d45", accent: "#83c7ec", sound: "Time the comparison to the spoken value." },
+  parallax: { title: "Object in depth", composition: "depth", motion: "parallax", ink: "#f6ebf7", base: "#342935", accent: "#e8adc5", sound: "Use a spatial bed behind the object move." },
+  montage: { title: "Social montage", composition: "strip", motion: "pan", ink: "#ffead6", base: "#30211e", accent: "#fd825a", sound: "Use transient accents only on picture changes." },
+} as const;
+export type RecipeId = keyof typeof sceneRecipes;
+
+export function recipeSource(id: RecipeId, width: number, height: number) {
+  const recipe = sceneRecipes[id];
+  const panels: Record<typeof recipe.composition, string> = {
+    plate: '<image id="subject" href="subject.jpg" width="800" height="565" preserveAspectRatio="xMidYMid slice"/><path d="M0 580H370"/>',
+    prints: '<g transform="rotate(-5 360 240)"><rect width="640" height="460" fill="white"/><image href="subject.jpg" x="16" y="16" width="608" height="410"/></g><g id="subject"><rect x="390" y="245" width="355" height="266" fill="white"/><image href="detail.jpg" x="403" y="258" width="329" height="224"/></g>',
+    spotlight: '<ellipse cx="400" cy="480" rx="270" ry="40" opacity=".25"/><image id="subject" href="subject.png" width="800" height="490"/>',
+    screen: '<rect width="800" height="520" rx="18" fill="#243748"/><image href="screen.jpg" x="14" y="44" width="772" height="462"/><path id="subject" d="M0 0l9 55 12-18 23-3Z"/>',
+    type: '<text id="subject" x="4" y="305" font-size="125" font-weight="800" data-layerstage-id="word" data-layerstage-param="word">MOVE</text><path d="M0 350H760"/>',
+    orbit: '<g fill="none" stroke-width="3"><ellipse cx="400" cy="270" rx="300" ry="150"/><circle cx="400" cy="270" r="55"/></g><circle id="subject" r="24"/>',
+    route: '<path id="subject" d="M70 440 Q130 130 300 200 T690 80" fill="none" stroke-width="8" pathLength="1"/><circle cx="70" cy="440" r="10"/><circle cx="690" cy="80" r="10"/>',
+    bars: '<g id="subject"><rect x="90" y="285" width="120" height="155"/><rect x="335" y="190" width="120" height="250"/><rect x="580" y="90" width="120" height="350"/></g><path d="M40 440H760"/>',
+    depth: '<image href="background.jpg" width="800" height="540" preserveAspectRatio="xMidYMid slice"/><image id="subject" href="subject.png" width="800" height="540"/>',
+    strip: '<g id="subject"><image href="subject.jpg" width="470" height="540" preserveAspectRatio="xMidYMid slice"/><image href="detail.jpg" x="482" width="470" height="540" preserveAspectRatio="xMidYMid slice"/></g>',
+  };
+  const transforms = { push:"translate(-14 -12) scale(" + "'+(1+p*.07)+'" + ")",stack:"translate(0 ' + (70*(1-e)) + ')",rise:"translate(0 ' + (45*(1-e)) + ')",cursor:"translate('+(150+370*p)+' '+(380-200*p)+')",slide:"translate('+(-90*(1-e))+' 0)",orbit:"translate('+(400+300*Math.cos(p*6.283))+' '+(270+150*Math.sin(p*6.283))+')",trace:"",grow:"translate(0 '+(440*(1-e))+') scale(1 '+e+')",parallax:"translate('+(-30+60*p)+' 0)",pan:"translate('+(-110*p)+' 0)" };
+  return `<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;width:${width}px;height:${height}px;background:${recipe.base};color:${recipe.ink};overflow:hidden;font-family:Arial,sans-serif}main{position:absolute;inset:7%;display:flex;flex-direction:column;justify-content:center;gap:3vh}svg{width:100%;max-height:65vh}h1{font-size:min(7vw,9vh);line-height:1.04;margin:0;overflow-wrap:anywhere}</style><main><svg viewBox="0 0 800 580" fill="${recipe.accent}" stroke="${recipe.accent}">${panels[recipe.composition]}</svg><h1 data-layerstage-id="headline" data-layerstage-param="headline"></h1></main><script>const params=JSON.parse(new URLSearchParams(location.hash.slice(1)).get("params")||"{}");document.querySelector("h1").textContent=params.headline||"";const subject=document.querySelector("#subject");if(params.word&&subject.tagName==="text")subject.textContent=params.word;function seek(t){const p=Math.min(1,Math.max(0,t/(Number(params.seconds)||4))),e=1-Math.pow(1-Math.min(1,t/.65),3);subject.setAttribute("transform",'${transforms[recipe.motion]}');if("${recipe.motion}"==="trace"){subject.style.strokeDasharray="1";subject.style.strokeDashoffset=String(1-p)}}window.layerstage={seek,params,ready:document.fonts.ready};seek(0)</script>`;
+}

@@ -5011,3 +5011,25 @@ code {
 
 .variant-preview { flex: 1 1 120px; min-width: 0; display: grid; gap: 6px; }
 .variant-preview video { width: 100%; height: 150px; object-fit: contain; background: #111; border-radius: 5px; }
+
+.studio-workspace { position:fixed; inset:36px 0 0; z-index:80; overflow:auto; background:var(--bg,#18171d); padding:clamp(24px,5vw,76px); }
+.studio-workspace > header,.studio-workspace > fieldset { width:min(100%,760px); margin-inline:auto; }
+.studio-workspace > header,.activity-drawer > header { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.studio-workspace h1 { font-size:clamp(28px,4vw,44px); letter-spacing:-.045em; margin:0 0 18px; }
+.studio-workspace textarea { font-size:17px; line-height:1.5; padding:16px; resize:vertical; }
+.activity-drawer { min-block-size:0; overflow:auto; overscroll-behavior:contain; background:var(--panel,#242329); color:var(--text,#eee); padding:0 16px 16px; border-inline:1px solid var(--line,#57525f); }
+.activity-drawer > header { position:sticky; top:0; z-index:2; background:inherit; padding:14px 0; }
+.activity-drawer h2 { margin:0; font-size:18px; }
+.activity-drawer * { min-width:0; overflow-wrap:anywhere; }
+.pro-target:not([open]) > :not(summary) { display:none; }
+.create-text small { font-size:11px; opacity:.8; }
+
+.timeline[data-asset-drop="true"] { outline:2px solid #a28aff; outline-offset:-3px; }
+.activity-trace ol { max-height:32vh; overflow:auto; overscroll-behavior:contain; }
+/* Let the editor grid fit the viewport even when the toolbar has a long label. */
+.app { grid-template-columns: minmax(0, 1fr); }
+.titlebar .tb-right select { max-width: 108px; min-width: 0; }
+@media (max-width: 1100px) {
+  .tb-right { gap: 4px; }
+  .titlebar .tb-right select { max-width: 94px; }
+}

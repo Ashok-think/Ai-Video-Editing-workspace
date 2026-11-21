@@ -75,7 +75,7 @@ export class ProjectService {
     const store = this.requireStore();
     const imported: string[] = [];
     const errors: string[] = [];
-    for (const file of files.slice(0, 50)) {
+    for (const file of files.slice(0, 200)) {
       try {
         const { asset_id, result } = await importMediaFile(store, file);
         if (result.ok) {

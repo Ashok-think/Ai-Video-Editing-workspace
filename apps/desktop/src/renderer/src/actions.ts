@@ -1,3 +1,4 @@
+import { preferredRatio } from "./studio-target.ts";
 /**
  * Project-level actions used by the title bar, the home screen, the menu and
  * keyboard shortcuts.
@@ -73,7 +74,7 @@ export async function createAndOpen(kind: "video" | "image") {
   if (!s.backend) return;
   await saveThumbnail();
   try {
-    s.openProject(await s.backend.createProject({ kind, format: kind === "video" ? "9:16" : "4:5" }));
+    s.openProject(await s.backend.createProject({ kind, format: preferredRatio(kind) }));
   } catch (error) {
     s.setNotice({ kind: "error", text: (error as Error).message });
   }

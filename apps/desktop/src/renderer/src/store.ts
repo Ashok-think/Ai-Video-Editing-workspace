@@ -35,7 +35,7 @@ export interface Layout {
 const LAYOUT_KEY = "layerstage.layout.v1";
 
 function loadLayout(): Layout {
-  const fallback: Layout = { left: 300, inspector: 300, agent: 360, timeline: 260, showLeft: true, showInspector: true, showAgent: true };
+  const fallback: Layout = { left: 245, inspector: 260, agent: 425, timeline: 260, showLeft: true, showInspector: true, showAgent: true };
   try {
     const raw = typeof localStorage !== "undefined" ? localStorage.getItem(LAYOUT_KEY) : null;
     return raw ? { ...fallback, ...(JSON.parse(raw) as Partial<Layout>) } : fallback;

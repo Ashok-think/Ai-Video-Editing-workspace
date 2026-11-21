@@ -60,6 +60,7 @@ export interface Backend {
   assetUrl(project: Project, assetId: string): string | undefined;
   exportComposition(request: ExportRequest, renderPng?: () => Promise<Blob>): Promise<ExportOutcome>;
   revealInFolder?(file: string): Promise<void>;
+  importSoundPack?: WorkspaceBridge["importSoundPack"];
   importAssets(files?: File[]): Promise<ImportOutcome>;
   /** Adds a font from the bundled library to the open project, once. */
   addLibraryFont(fontId: string): Promise<{ asset_id: string; project: Project }>;
@@ -149,7 +150,8 @@ export function desktopBackend(): Backend | undefined {
     },
     exportComposition: (request) => bridge.exportComposition(request),
     revealInFolder: (file) => bridge.revealInFolder(file),
-    importAssets: () => bridge.importAssets(),
+    importSoundPack: (kind) => bridge.importSoundPack(kind),
+    importAssets: (files) => bridge.importAssets(files),
     addLibraryFont: (fontId) => bridge.addLibraryFont(fontId),
     addLibrarySound: (soundId) => bridge.addLibrarySound(soundId),
     listAgents: () => bridge.listAgents(),

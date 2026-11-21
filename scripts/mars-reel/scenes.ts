@@ -270,6 +270,13 @@ K.print(img.map,{x:540,y:1010,w:882,h:650,rot:-2+2*k,scale:.97+.06*k,lift:24,blu
 K.vignette(.38); K.grain(t,.08);`,
   },
   {
+    id: "gale-ridge", name: "Mount Sharp ridgeline, Gale Crater", start: 4.03, duration: 0.67, composition: "topographic detail", relevance: 1,
+    files: { ridge: "PIA15292.jpg" }, technique: "html+canvas: match the pinned print to a full-frame ridge detail", params: [],
+    draw: `const k=K.ease.inOut(t/D);
+K.cover(img.ridge,{scale:1.34+.045*k,fx:.52,fy:.46,dx:-12*k,filter:"contrast(1.08)"});
+K.vignette(.28); K.grain(t,.045);`,
+  },
+  {
     id: "descent", name: "Perseverance descent photograph", start: 9.83, duration: 0.97, composition: "archival observation print", relevance: 1,
     files: { photo: "PIA24270.jpg" }, technique: "html+canvas: framed archival photograph with tracking reticle", params: [],
     draw: `const c=K.ctx; const k=K.ease.out(t/D);

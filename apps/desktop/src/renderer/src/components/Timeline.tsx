@@ -1,3 +1,5 @@
+import { dropMediaFiles } from "../drop-media.ts";
+import { addAudio as dropAudio, addVideo as dropVideo, addImage as dropImage } from "@layerstage/edits";
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import {
   Copy,
@@ -559,7 +561,22 @@ function VideoTimeline({ comp }: { comp: VideoComp }) {
   };
 
   return (
-    <div className="timeline" data-testid="timeline" ref={bodyRef}>
+    <div className="timeline" data-testid="timeline" ref={bodyRef}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("application/x-layerstage-asset") || e.dataTransfer.types.includes("Files")) { e.preventDefault(); e.currentTarget.dataset.assetDrop = "true"; } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) delete e.currentTarget.dataset.assetDrop; }}
+      onDrop={(e) => {
+        delete e.currentTarget.dataset.assetDrop;
+        const id = e.dataTransfer.getData("application/x-layerstage-asset");
+        if (!id && e.dataTransfer.files.length) { e.preventDefault(); e.stopPropagation(); void dropMediaFiles([...e.dataTransfer.files]); return; }
+        const asset = project.assets[id];
+        if (!asset || asset.kind === "font") return;
+        e.preventDefault();
+        try {
+          const add = asset.kind === "audio" ? dropAudio : asset.kind === "video" ? dropVideo : dropImage;
+          const inserted = add(project, comp, id, tick);
+          void edit("Insert media at playhead", inserted.ops).then((ok) => { if (ok) select(inserted.id); });
+        } catch (error) { useEditor.getState().setNotice({ kind: "error", text: (error as Error).message }); }
+      }}>
       <div className="tl-toolbar">
         <IconButton icon={<MousePointer2 size={14} />} label="Select tool" shortcut="A" testId="tool-select" active={tool === "select"} onClick={() => setTool("select")} />
         <IconButton icon={<SquareSplitHorizontal size={14} />} label="Split tool: click a clip to cut it there" shortcut="B" testId="tool-blade" active={tool === "blade"} onClick={() => setTool(tool === "blade" ? "select" : "blade")} />

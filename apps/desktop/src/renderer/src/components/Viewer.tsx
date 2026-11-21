@@ -1,3 +1,4 @@
+import { dropMediaFiles } from "../drop-media.ts";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { Film, Image as ImageIcon, Maximize, Minimize2, Pause, Play, Repeat, SkipBack, SkipForward, StepBack, StepForward, Grid3x3 } from "lucide-react";
 import { exitFullscreen, toggleFullscreen, useFullscreen } from "../fullscreen.ts";
@@ -23,7 +24,7 @@ import {
 import { hitTest, itemCorners, paintDisplayList, type Ctx2D } from "@layerstage/render";
 import { paintResources } from "../assets.ts";
 import { audioPlayhead, onMediaUpdate, playAudio, preloadAudio, settleVideos, stopAudio } from "../media.ts";
-import { addAudio, addImage, addVideo, keyedTransformOps, transformAt } from "@layerstage/edits";
+import { fitComposition, addAudio, addImage, addVideo, keyedTransformOps, transformAt } from "@layerstage/edits";
 import { useComposition, useEditor } from "../store.ts";
 import { IconButton, useSize } from "./common.tsx";
 import { FrameComments } from "./FrameComments.tsx";
@@ -388,6 +389,7 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
   const onDrop = (e: React.DragEvent) => {
     setDropping(false);
     const assetId = e.dataTransfer.getData("application/x-layerstage-asset");
+    if (!assetId && e.dataTransfer.files.length) { e.preventDefault(); e.stopPropagation(); void dropMediaFiles([...e.dataTransfer.files],toStage(e)); return; }
     if (!assetId) return;
     e.preventDefault();
     const p = toStage(e);
@@ -420,7 +422,7 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
       onPointerLeave={() => !gesture && setHoverId(undefined)}
       onDoubleClick={onDoubleClick}
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes("application/x-layerstage-asset")) {
+        if (e.dataTransfer.types.includes("application/x-layerstage-asset") || e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
           setDropping(true);
         }
@@ -628,6 +630,16 @@ function FullscreenButton() {
   );
 }
 
+function StageRatio({ comp }: { comp: Composition }) {
+  const sizes = { "16:9": [1920,1080], "9:16": [1080,1920], "4:5": [1080,1350], "1:1": [1080,1080] } as const;
+  const selected = Object.entries(sizes).find(([, [w,h]]) => w * comp.stage.height === h * comp.stage.width)?.[0] ?? "";
+  return <select aria-label="Canvas aspect ratio" data-testid="canvas-ratio" value={selected} onChange={(event) => {
+    const ratio = event.target.value as keyof typeof sizes;
+    const [width,height] = sizes[ratio];
+    void useEditor.getState().edit("Change canvas aspect ratio", fitComposition(comp,width,height)).then((ok) => { if (ok) localStorage.setItem("layerstage.ratio." + comp.kind, ratio); });
+  }}>{!selected && <option value="">Custom</option>}{Object.keys(sizes).map((ratio) => <option key={ratio}>{ratio}</option>)}</select>;
+}
+
 function Transport({ comp }: { comp: Composition }) {
   const tick = useEditor((s) => s.tick);
   const playing = useEditor((s) => s.playing);
@@ -645,7 +657,7 @@ function Transport({ comp }: { comp: Composition }) {
         <div className="transport-mid" />
         <div className="transport-right">
           <IconButton icon={<Grid3x3 size={15} />} label="Safe area guides" active={safeArea} onClick={() => setSafeArea(!safeArea)} />
-          <FullscreenButton />
+          <StageRatio comp={comp} /><FullscreenButton />
         </div>
       </div>
     );
@@ -675,7 +687,7 @@ function Transport({ comp }: { comp: Composition }) {
         </span>
         <IconButton icon={<Repeat size={15} />} label="Loop playback" active={loop} onClick={() => setLoop(!loop)} />
         <IconButton icon={<Grid3x3 size={15} />} label="Safe area guides" active={safeArea} onClick={() => setSafeArea(!safeArea)} />
-        <FullscreenButton />
+        <StageRatio comp={comp} /><FullscreenButton />
       </div>
     </div>
   );

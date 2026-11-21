@@ -1,3 +1,4 @@
+import { withSoundPack } from "./sound-pack.ts";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell, type IpcMainInvokeEvent } from "electron";
 import { readFileSync } from "node:fs";
@@ -263,7 +264,17 @@ function registerIpc() {
     const dir = service.dir;
     if (dir && typeof file === "string" && !path.relative(dir, file).startsWith("..")) shell.showItemInFolder(file);
   });
-  handle(IPC.importAssets, async () => {
+  handle(IPC.importSoundPack, async (kind: "folder" | "zip") => {
+    if (kind !== "folder" && kind !== "zip") throw new Error("Choose a folder or ZIP");
+    const result = await dialog.showOpenDialog({title:"Import local sound pack",properties:[kind === "folder" ? "openDirectory" : "openFile"],...(kind === "zip" ? {filters:[{name:"Sound pack ZIP",extensions:["zip"]}]} : {})});
+    if (result.canceled || !result.filePaths[0]) return { imported:[],errors:[] };
+    return withSoundPack(result.filePaths[0],kind,(files) => files.length ? service.importFiles(files) : Promise.resolve({ imported:[],errors:["No supported audio files found."] }));
+  });
+  handle(IPC.importAssets, async (paths?: string[]) => {
+    if (paths !== undefined) {
+      if (!Array.isArray(paths) || paths.length > 200 || paths.some((file) => typeof file !== "string")) throw new Error("Invalid dropped files");
+      return service.importFiles(paths);
+    }
     const result = await dialog.showOpenDialog(mainWindow!, {
       title: "Import media",
       properties: ["openFile", "multiSelections"],

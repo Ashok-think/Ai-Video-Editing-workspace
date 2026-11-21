@@ -227,6 +227,14 @@ export function SoundsLibrary() {
   const setNotice = useEditor((s) => s.setNotice);
   const audio = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState<string>();
+  const [search, setSearch] = useState("");
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [favorites, setFavorites] = useState<string[]>(() => { try { const ids = JSON.parse(localStorage.getItem("layerstage.sound-favorites") ?? "[]"); return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : []; } catch { return []; } });
+  const matches = (id: string, label: string) => (id+" "+label).toLowerCase().includes(search.trim().toLowerCase()) && (!onlyFavorites || favorites.includes(id));
+  const star = (id: string) => <button className="icon-button" aria-label={`Favorite ${id}`} aria-pressed={favorites.includes(id)} onClick={() => {
+    const ids = favorites.includes(id) ? favorites.filter((old) => old !== id) : [...favorites,id];
+    setFavorites(ids); localStorage.setItem("layerstage.sound-favorites", JSON.stringify(ids));
+  }}>{favorites.includes(id) ? "?" : "?"}</button>;
   const [purpose, setPurpose] = useState<(typeof SOUND_PURPOSES)[number][0]>("all");
   useEffect(() => () => audio.current?.pause(), []);
   if (!comp || !backend || !project) return null;
@@ -269,18 +277,26 @@ export function SoundsLibrary() {
   });
   return (
     <div className="sound-list" data-testid="sounds-library">
+      {backend.importSoundPack && <div className="row-actions">{(["folder","zip"] as const).map((kind) => <button key={kind} className="btn small" onClick={() => {
+        void backend.importSoundPack!(kind).then((result) => {
+          const store = useEditor.getState(); if (result.project) store.externalChange(result.project);
+          if (result.errors.length || result.imported.length) store.setNotice({kind:result.errors.length ? "error" : "info",text:result.errors.join(", ") || "Imported " + result.imported.length + " sounds"});
+        }).catch((e: Error) => useEditor.getState().setNotice({kind:"error",text:e.message}));
+      }}>Import {kind === "zip" ? "ZIP" : "folder"}</button>)}</div>}
       <label className="field"><span className="field-label">Purpose</span>
         <select value={purpose} onChange={(event) => setPurpose(event.target.value as typeof purpose)}>
           {SOUND_PURPOSES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
-      {library.map((s) => (
+      <label className="field">Search sounds<input type="search" value={search} onChange={(e) => setSearch(e.target.value)}/></label>
+      <label><input type="checkbox" checked={onlyFavorites} onChange={(e) => setOnlyFavorites(e.target.checked)}/> Favorites only</label>
+      {library.filter((s) => matches(s.id,s.label)).map((s) => (
         <div key={s.id} className="sound-row" data-testid={`sound-${s.id}`}>
           <button className="icon-button" aria-label={`Listen to ${s.label}`} onClick={() => preview(s.id, librarySoundUrl(s))}>
             {playing === s.id ? <Square size={12} /> : <Play size={13} />}
           </button>
           <span className="sound-name">
-            <span>{s.label}</span>
+            <span>{s.label}</span>{star(s.id)}
             <span className="muted">{s.seconds.toFixed(1)} s</span>
           </span>
           <button className="btn small" data-testid={`sound-add-${s.id}`} title="Add at the playhead" onClick={() => void add(s.id, s.label, "sfx", s)}>
@@ -288,11 +304,11 @@ export function SoundsLibrary() {
           </button>
         </div>
       ))}
-      {local.map((item) => <div className="sound-row" key={item.id}>
+      {local.filter((item) => matches(item.id,item.label)).map((item) => <div className="sound-row" key={item.id}>
         <button className="icon-button" aria-label={`Listen to ${item.label}`} onClick={() => preview(item.id, backend.assetUrl(project, item.id))}>
           {playing === item.id ? <Square size={12} /> : <Play size={13} />}
         </button>
-        <span className="sound-name">{item.label}</span>
+        <span className="sound-name">{item.label}</span>{star(item.id)}
         <button className="btn small" onClick={() => void add(item.id, item.label, item.role)}><Plus size={12} /> Add</button>
       </div>)}
       {!local.length && !library.length && <p className="panel-foot">Import audio from the Media panel to use it here.</p>}

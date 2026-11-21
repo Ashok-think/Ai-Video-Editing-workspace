@@ -334,7 +334,8 @@ export interface WorkspaceBridge {
   /** Adds a bundled sound effect to the open project (once). */
   addLibrarySound(soundId: string): Promise<{ asset_id: string; project: Project }>;
   /** Shows a file picker for images and fonts and copies the chosen files into the project. */
-  importAssets(): Promise<ImportOutcome>;
+  importSoundPack(kind: "folder" | "zip"): Promise<ImportOutcome>;
+  importAssets(files?: File[]): Promise<ImportOutcome>;
   listAgents(): Promise<AgentInfo[]>;
   agentModels(agent: AgentId, refresh?: boolean): Promise<ModelCatalog>;
   /** Starts or continues a conversation with the person's own agent. Events arrive through onAgentEvent. */
@@ -503,6 +504,7 @@ export const IPC = {
   reload: "layerstage:reload",
   export: "layerstage:export",
   reveal: "layerstage:reveal",
+  importSoundPack: "layerstage:import-sound-pack",
   importAssets: "layerstage:import-assets",
   listAgents: "layerstage:list-agents",
   agentModels: "layerstage:agent-models",

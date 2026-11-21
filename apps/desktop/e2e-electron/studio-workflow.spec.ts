@@ -33,6 +33,7 @@ test("approval survives a restart, keeps the requested model and builds three va
   try {
     await page.getByTestId("creative-studio").click();
     await page.getByTestId("ai-prompt").fill("Three visual directions about an orbital survey.");
+    await page.getByText("Advanced settings", {exact:true}).click();
     await page.getByTestId("ai-duration").fill("2");
     await page.getByTestId("studio-workflow").selectOption("collaborative");
     await page.getByTestId("studio-variants").selectOption("3");
@@ -93,6 +94,7 @@ test("a saved production interrupted before its next turn can resume after reope
   try {
     await page.getByTestId("creative-studio").click();
     await page.getByTestId("ai-prompt").fill("Create a short orbital survey.");
+    await page.getByText("Advanced settings", {exact:true}).click();
     await page.getByTestId("ai-duration").fill("2");
     await page.getByTestId("studio-workflow").selectOption("collaborative");
     await page.getByTestId("ai-start").click();
@@ -268,12 +270,13 @@ test("the 20-second editorial project has a cached, frame-accurate Windows previ
         await image.decode();
         return { ok: true, frame: result.frame, cached: result.cached, ms: result.ms, wall_ms, size: [image.naturalWidth, image.naturalHeight] };
       };
-      return [await read(0.25, 540), await read(0.25, 540), await read(1, 540), await read(0.25, 720)];
+      return [await read(0.25, 540), await read(0.25, 540), await read(1, 540), await read(0.25, 720), await read(0.25, 540)];
     }, source!.node_id);
     expect(measurements[0], JSON.stringify(measurements)).toMatchObject({ ok: true, frame: 8, cached: false, size: [540, 960] });
     expect(measurements[1]).toMatchObject({ ok: true, frame: 8, cached: true });
     expect(measurements[2]).toMatchObject({ ok: true, frame: 30, cached: false });
     expect(measurements[3]).toMatchObject({ ok: true, frame: 8, cached: false, size: [720, 1280] });
+    expect(measurements[4]).toMatchObject({ ok: true, frame: 8, cached: true, size: [540, 960] });
     if (proof) {
       await writeFile(path.join(proof, "mars-preview-timing.json"), JSON.stringify(measurements, null, 2));
       await page.getByTestId(`clip-${source!.node_id}`).click();
@@ -300,6 +303,7 @@ test("authenticated three-variant production and separate 15-second exports", as
     }, media);
     await page.getByTestId("creative-studio").click();
     if (media.length) await page.getByRole("button", { name: "Media", exact: true }).click();
+    await page.getByText("Advanced settings", {exact:true}).click();
     await page.getByTestId("ai-duration").fill("15");
     await page.getByTestId("studio-variants").selectOption("3");
     await page.getByTestId("ai-prompt").fill(

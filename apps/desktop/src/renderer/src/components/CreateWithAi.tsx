@@ -1,3 +1,4 @@
+import { targetSeconds } from "../studio-target.ts";
 /**
  * Home → Create with AI: nine creation formats and the creative brief.
  * Start creates the project folder, saves the brief and runs the AI Director
@@ -89,8 +90,14 @@ function StudioForm({ onClose }: { onClose(): void }) {
   const [agent, setAgent] = useState<AgentId>("codex");
   const [kind, setKind] = useState<"video" | "image">("video");
   const [prompt, setPrompt] = useState("");
-  const [aspect, setAspect] = useState<(typeof RATIOS)[number]>("9:16");
-  const [seconds, setSeconds] = useState("20");
+  const [chosenAspect, setChosenAspect] = useState<(typeof RATIOS)[number]>();
+  const explicit = prompt.match(/\b(16:9|9:16|1:1|4:5)\b/)?.[1];
+  const inferred = explicit ?? (/\b(landscape|widescreen)\b/i.test(prompt) ? "16:9" : /\bsquare\b/i.test(prompt) ? "1:1" : /\b(vertical|reel|shorts)\b/i.test(prompt) ? "9:16" : undefined);
+  const saved = localStorage.getItem("layerstage.studio.aspect." + kind);
+  const aspect = chosenAspect ?? RATIOS.find((ratio) => ratio === inferred) ?? RATIOS.find((ratio) => ratio === saved) ?? (kind === "image" ? "4:5" : "9:16");
+  const setAspect = (ratio: typeof aspect) => { setChosenAspect(ratio); localStorage.setItem("layerstage.studio.aspect." + kind, ratio); };
+  const [override, setSeconds] = useState("");
+  const seconds = override || String(targetSeconds(prompt));
   const [media, setMedia] = useState<PickedMedia[]>([]);
   const [reference, setReference] = useState<PickedMedia>();
   const [referenceUrl, setReferenceUrl] = useState("");
@@ -155,11 +162,14 @@ function StudioForm({ onClose }: { onClose(): void }) {
     }
   };
 
-  return <Modal title="AI Creative Studio" onClose={() => { if (!busy) onClose(); }} testId="ai-brief" wide>
+  return <section className="studio-workspace" aria-label="AI Creative Studio" data-testid="ai-brief"><header><h1>AI Creative Studio</h1><button className="btn ghost" data-testid="modal-close" disabled={busy} onClick={onClose}>Back to projects</button></header>
     <fieldset className="studio-form" disabled={busy}>
+      <label className="field"><span className="field-label">What would you like to make?</span>
+        <textarea data-testid="ai-prompt" rows={4} autoFocus onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && connected && !busy && prompt.trim()) { event.preventDefault(); void start(); } }} maxLength={20_000} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the video or poster. Enter adds a line. Ctrl+Enter creates." />
+      </label>
       <div className="ai-row">
         <label className="field"><span className="field-label">Output</span>
-          <select data-testid="studio-kind" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
+          <select data-testid="studio-kind" value={kind} onChange={(event) => { setKind(event.target.value as typeof kind); setChosenAspect(undefined); }}>
             <option value="video">Video</option><option value="image">Image / Poster</option>
           </select>
         </label>
@@ -168,13 +178,13 @@ function StudioForm({ onClose }: { onClose(): void }) {
             {RATIOS.map((ratio) => <option key={ratio}>{ratio}</option>)}
           </select>
         </label>
-        {kind === "video" && <label className="field"><span className="field-label">Duration in seconds</span>
-          <input type="number" data-testid="ai-duration" min={1} max={600} value={seconds} onChange={(event) => setSeconds(event.target.value)} />
-        </label>}
+
       </div>
-      <label className="field"><span className="field-label">Creative brief</span>
-        <textarea data-testid="ai-prompt" rows={5} maxLength={20_000} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="What should the audience see, hear and take away?" />
-      </label>
+
+      <div className="row-actions studio-start">
+        <button className="btn" data-testid="ai-start" disabled={!connected || !prompt.trim() || (kind === "video" && !(Number(seconds) >= 1 && Number(seconds) <= 600))} onClick={() => void start()}><Sparkles size={14} />{busy ? "Starting…" : kind === "video" && workflow === "collaborative" ? "Plan storyboard" : "Auto Create"}</button>
+        <span className="muted small">{size.width} × {size.height}{kind === "video" ? ` · ${seconds || "—"} s · 30 fps` : ""}</span>
+      </div>
       <div className="row-actions studio-media">
         <button className="btn small ghost" disabled={backend.kind !== "desktop"} onClick={() => void pick("footage")}><Clapperboard size={14} /> Media</button>
         {kind === "video" && <button className="btn small ghost" disabled={backend.kind !== "desktop"} onClick={() => void pick("music")}><Music size={14} /> Audio</button>}
@@ -206,18 +216,18 @@ function StudioForm({ onClose }: { onClose(): void }) {
       {backend.kind === "web" && <p className="pill warn">{CREATE_WITH_AI_DESKTOP_ONLY}</p>}
       {backend.kind === "desktop" && agents.length > 0 && !connected && <p className="warning small">Connect this agent in <button className="link" onClick={() => openSettings("connections")}>Settings</button>.</p>}
       <details className="studio-advanced">
-        <summary>More settings</summary>
+        <summary>Advanced settings</summary>
+        {kind === "video" && <label className="field"><span className="field-label">Target duration (seconds)</span>
+          <input type="number" data-testid="ai-duration" min={1} max={600} value={override} placeholder={String(targetSeconds(prompt))} onChange={(event) => setSeconds(event.target.value)} />
+        </label>}
         <label className="field"><span className="field-label">Project name</span><input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} /></label>
         {kind === "video" && <label className="field"><span className="field-label">Reference link</span><input type="url" value={referenceUrl} maxLength={1000} onChange={(event) => setReferenceUrl(event.target.value)} /></label>}
         <p className="muted small">Optional connected media services may charge separately.</p>
       </details>
       {error && <p className="warning" role="alert">{error}</p>}
-      <div className="row-actions studio-start">
-        <button className="btn" data-testid="ai-start" disabled={!connected || !prompt.trim() || (kind === "video" && !(Number(seconds) >= 1 && Number(seconds) <= 600))} onClick={() => void start()}><Sparkles size={14} />{busy ? "Starting…" : kind === "video" && workflow === "collaborative" ? "Plan storyboard" : "Auto Create"}</button>
-        <span className="muted small">{size.width} × {size.height}{kind === "video" ? ` · ${seconds || "—"} s · 30 fps` : ""}</span>
-      </div>
+
     </fieldset>
-  </Modal>;
+  </section>;
 }
 
 function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {

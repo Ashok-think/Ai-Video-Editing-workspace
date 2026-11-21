@@ -10,7 +10,7 @@ import { Splitter } from "./components/common.tsx";
 import { FullscreenHint } from "./components/FullscreenHint.tsx";
 import { Home } from "./components/Home.tsx";
 import { DirectorPanel } from "./components/DirectorPanel.tsx";
-import { ProPanel } from "./components/ProPanel.tsx";
+import { ProPanel, usePro } from "./components/ProPanel.tsx";
 import { Inspector } from "./components/Inspector.tsx";
 import { LeftPanel, Rail } from "./components/LeftPanel.tsx";
 import { SettingsDialog } from "./components/Settings.tsx";
@@ -188,7 +188,7 @@ function handleEditorKey(e: KeyboardEvent): boolean {
 
 const CLIP_TEXT = (name: string) => `LayerStage layer: ${name}`;
 
-const PANEL_MIN = { left: 190, inspector: 220, agent: 250 };
+const PANEL_MIN = { left: 170, inspector: 215, agent: 310 };
 /** Width the preview keeps before the side panels start to shrink. */
 const CENTER_MIN = 360;
 
@@ -222,6 +222,8 @@ export function App() {
   const setLayout = useEditor((s) => s.setLayout);
   const comp = useComposition();
   const thumbTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const activityOpen = usePro((state) => state.open);
+  const [activityWidth, setActivityWidth] = useState(345);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -366,19 +368,24 @@ export function App() {
 
   // Stills: Canva-style side rail. Videos: CapCut-style tab strip inside the library, no rail.
   const video = comp?.kind === "video";
-  const sides = fitPanels(viewportWidth, {
+  const activity = activityOpen ? Math.min(activityWidth, Math.max(255, viewportWidth * .32)) : 0;
+  const showInspector = layout.showInspector && !(activityOpen && layout.showAgent);
+  const showMedia = layout.showLeft && !(activityOpen && viewportWidth < 1120);
+  const sides = fitPanels(viewportWidth - (activity ? activity + 5 : 0), {
     rail: video ? 0 : 52,
-    left: layout.showLeft ? layout.left : 0,
-    inspector: layout.showInspector ? layout.inspector : 0,
+    left: showMedia ? layout.left : 0,
+    inspector: showInspector ? layout.inspector : 0,
     agent: layout.showAgent ? layout.agent : 0,
   });
   const columns = [
     video ? null : "52px",
-    layout.showLeft ? `${sides.left}px` : null,
-    layout.showLeft ? "5px" : null,
+    showMedia ? `${sides.left}px` : null,
+    showMedia ? "5px" : null,
     "minmax(0, 1fr)",
-    layout.showInspector ? "5px" : null,
-    layout.showInspector ? `${sides.inspector}px` : null,
+    showInspector ? "5px" : null,
+    showInspector ? `${sides.inspector}px` : null,
+    activity ? "5px" : null,
+    activity ? `${activity}px` : null,
     layout.showAgent ? "5px" : null,
     layout.showAgent ? `${sides.agent}px` : null,
   ].filter(Boolean);
@@ -388,8 +395,8 @@ export function App() {
       <TitleBar />
       <div className="workspace" style={{ gridTemplateColumns: columns.join(" ") }}>
         {!video && <Rail />}
-        {layout.showLeft && <LeftPanel />}
-        {layout.showLeft && <Splitter axis="x" onDrag={(d) => setLayout({ left: clamp(layout.left + d, 220, 520) })} />}
+        {showMedia && <LeftPanel />}
+        {showMedia && <Splitter axis="x" onDrag={(d) => setLayout({ left: clamp(layout.left + d, 220, 520) })} />}
         <main className="center">
           {notice && (
             <div className={`notice notice-${notice.kind}`} data-testid="notice" role="status">
@@ -401,8 +408,10 @@ export function App() {
           )}
           <Viewer />
         </main>
-        {layout.showInspector && <Splitter axis="x" onDrag={(d) => setLayout({ inspector: clamp(layout.inspector - d, 250, 480) })} />}
-        {layout.showInspector && <Inspector />}
+        {showInspector && <Splitter axis="x" onDrag={(d) => setLayout({ inspector: clamp(layout.inspector - d, 250, 480) })} />}
+        {showInspector && <Inspector />}
+        {activity > 0 && <Splitter axis="x" onDrag={(delta) => setActivityWidth((width) => clamp(width - delta, 260, 520))} />}
+        <ProPanel />
         {layout.showAgent && <Splitter axis="x" onDrag={(d) => setLayout({ agent: clamp(layout.agent - d, 280, 560) })} />}
         {layout.showAgent && <AgentPanel />}
       </div>
@@ -412,7 +421,6 @@ export function App() {
       </section>
       <SettingsDialog />
       <DirectorPanel />
-      <ProPanel />
       <FullscreenHint />
     </div>
   );

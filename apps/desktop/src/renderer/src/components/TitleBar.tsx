@@ -62,6 +62,13 @@ export function TitleBar() {
   const setProject = useEditor((s) => s.setProject);
   const layout = useEditor((s) => s.layout);
   const setLayout = useEditor((s) => s.setLayout);
+  const [focus, setFocus] = useState<"split" | "chat" | "canvas">("split");
+  const [split, setSplit] = useState(layout);
+  const changeFocus = (mode: typeof focus) => {
+    if (mode === "split") setLayout(split);
+    else { if (focus === "split") setSplit(layout); setLayout({showLeft:false, showInspector:false, showAgent:mode === "chat", ...(mode === "chat" ? {agent:Math.min(720,Math.round(window.innerWidth*.48))} : {})}); }
+    setFocus(mode);
+  };
   const openSettings = useSettings((s) => s.openSettings);
   const fullscreen = useFullscreen();
 
@@ -133,9 +140,12 @@ export function TitleBar() {
 
       <div className="tb-right">
         <UpdateChip />
+        <select aria-label="Workspace focus" value={focus} onChange={(e) => changeFocus(e.target.value as typeof focus)}>
+          <option value="split">Split view</option><option value="chat">Focus chat</option><option value="canvas">Focus canvas</option>
+        </select>
         <IconButton icon={<PanelLeft size={15} />} label="Toggle media panel" active={layout.showLeft} onClick={() => setLayout({ showLeft: !layout.showLeft })} />
-        <IconButton icon={<PanelRight size={15} />} label="Toggle inspector" active={layout.showInspector} onClick={() => setLayout({ showInspector: !layout.showInspector })} />
-        <IconButton icon={<MessageSquare size={15} />} label="Toggle agent chat" testId="toggle-agent" active={layout.showAgent} onClick={() => setLayout({ showAgent: !layout.showAgent })} />
+        <IconButton icon={<PanelRight size={15} />} label="Toggle inspector" active={layout.showInspector} onClick={() => setLayout({ showInspector: !layout.showInspector, ...(window.innerWidth < 1400 && !layout.showInspector ? { showAgent:false } : {}) })} />
+        <IconButton icon={<MessageSquare size={15} />} label="Toggle agent chat" testId="toggle-agent" active={layout.showAgent} onClick={() => setLayout({ showAgent: !layout.showAgent, ...(window.innerWidth < 1400 && !layout.showAgent ? { showInspector:false } : {}) })} />
         <DirectorButton />
         <ProButton />
         {isVideo && <IconButton icon={<PanelBottom size={15} />} label="Timeline" active onClick={() => setLayout({ timeline: layout.timeline < 120 ? 260 : 96 })} />}
@@ -221,8 +231,7 @@ function ProButton() {
   const state = usePro((s) => s.state);
   const show = usePro((s) => s.show);
   const job = state?.job;
-  if (!job) return null;
-  return <IconButton icon={<Film size={15} />} label={`Pro production: ${job.status}`} testId="open-pro" active={job.status === "running"} onClick={show} />;
+  return <IconButton icon={<Film size={15} />} label={job ? `Production activity: ${job.status}` : "Production activity"} testId="open-pro" active={job?.status === "running"} onClick={show} />;
 }
 
 /** Opens the AI Director view, shown only for projects made with Create with AI. */

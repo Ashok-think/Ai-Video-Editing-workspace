@@ -18,7 +18,7 @@ async function seek(page: Page, seconds: number) {
 }
 
 test.describe("home screen", () => {
-  test("starts on home; New video opens an empty 9:16 video in the editor, ready for text", async ({ page }) => {
+  test("starts on home; New video opens an empty 16:9 video in the editor, ready for text", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByTestId("home")).toBeVisible();
     await expect(page.getByTestId("project-Launch kit")).toContainText("Example");
@@ -27,7 +27,7 @@ test.describe("home screen", () => {
     await expect(page.getByTestId("project-name")).toHaveText("Untitled video");
     await expect(page.getByTestId("stage-empty")).toContainText("Empty video");
     const p = await project(page);
-    expect([p.compositions[0]!.kind, p.compositions[0]!.stage.width, p.compositions[0]!.stage.height]).toEqual(["video", 1080, 1920]);
+    expect([p.compositions[0]!.kind, p.compositions[0]!.stage.width, p.compositions[0]!.stage.height]).toEqual(["video", 1920, 1080]);
     // Text can be added at once, in light ink on the dark video.
     await page.getByTestId("rail-text").click();
     await page.getByTestId("add-text-heading").click();

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import { webUtils, contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { Patch, Project } from "@layerstage/core";
 import type { AgentId, ProgramMode, TurnRequest } from "@layerstage/agents/types";
 import { IPC, type AgentEventEnvelope, type ExportProgress, type ExportRequest, type ExternalApp, type McpServerInput, type MenuCommand, type NewProjectRequest, type ProviderCheck, type ProviderInput, type UpdateState, type WorkspaceBridge, type PickKind, type CreateWithAiRequest, type DirectorAction, type DirectorProgress, type ProStartRequest, type ProCreateRequest, type CommentRequest } from "../shared/api.ts";
@@ -16,7 +16,8 @@ const bridge: WorkspaceBridge = {
   reload: () => ipcRenderer.invoke(IPC.reload),
   exportComposition: (request: ExportRequest) => ipcRenderer.invoke(IPC.export, request),
   revealInFolder: (file: string) => ipcRenderer.invoke(IPC.reveal, file),
-  importAssets: () => ipcRenderer.invoke(IPC.importAssets),
+  importSoundPack: (kind) => ipcRenderer.invoke(IPC.importSoundPack,kind),
+  importAssets: (files?: File[]) => ipcRenderer.invoke(IPC.importAssets, files?.map((file) => webUtils.getPathForFile(file)).filter(Boolean)),
   addLibraryFont: (fontId: string) => ipcRenderer.invoke(IPC.addLibraryFont, fontId),
   addLibrarySound: (soundId: string) => ipcRenderer.invoke(IPC.addLibrarySound, soundId),
   listAgents: () => ipcRenderer.invoke(IPC.listAgents),

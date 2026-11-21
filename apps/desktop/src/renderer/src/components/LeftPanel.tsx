@@ -184,7 +184,7 @@ function MediaPanel({ only }: { only?: AssetKind }) {
   };
 
   return (
-    <div className="panel" data-testid="media-panel">
+    <div className="panel" data-testid="media-panel" onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { const files = [...e.dataTransfer.files]; if (!files.length) return; e.preventDefault(); e.stopPropagation(); void backend.importAssets(files).then(finishImport).catch((error: Error) => setNotice({ kind: "error", text: error.message })); }}>
       <PanelHead title={only === "audio" ? "Audio" : "Media"}>
         <button className="btn small" data-testid="import" onClick={() => void onImport()}>
           <Upload size={13} /> Import
@@ -261,6 +261,11 @@ function MediaTile({ project, id, onAdd }: { project: Project; id: string; onAdd
         )}
       </div>
       <div className="media-name">{asset.kind === "font" ? (asset.family ?? id) : id}</div>
+      <button className="link small" aria-label={`Remove ${id} from project`} onClick={() => {
+        const store = useEditor.getState();
+        if (used || viaToken) { store.setNotice({kind:"info", text:"Replace this asset in its layers or brand settings before removing it."}); return; }
+        if (window.confirm(`Remove ${id} from this project? The original file will be kept.`)) void store.edit("Remove asset", [{op:"remove_asset", asset_id:id}]);
+      }}>Remove</button>
       <div className="media-meta">{used ? `used in ${used}` : viaToken ? "brand font" : "unused"}</div>
     </div>
   );

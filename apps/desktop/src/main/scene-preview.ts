@@ -41,7 +41,7 @@ export class ScenePreview {
   private generation = 0;
   private readonly partitionId = `preview-${randomUUID()}`;
   private busy = false;
-  private frames = new Map<number, { url: string; elements: SceneElement[] }>();
+  private frames = new Map<string, { url: string; elements: SceneElement[] }>();
 
   async frame(input: PreviewInput, resolution: 540 | 720): Promise<SceneFrameResult> {
     if (this.busy) return { ok: false, error: "The previous preview is still loading." };
@@ -50,9 +50,14 @@ export class ScenePreview {
     try {
       const source = await sourceVersion(input.root);
       const key = JSON.stringify([source, input.entry, input.width, input.height, input.fps, input.params, resolution, process.versions.chrome]);
+      const frameKey = JSON.stringify([key, input.frame]);
+      const saved = this.frames.get(frameKey);
+      if (saved) {
+        this.frames.delete(frameKey);
+        this.frames.set(frameKey, saved);
+        return { ok: true, ...saved, frame: input.frame, cached: true, ms: performance.now() - started };
+      }
       if (key !== this.key || !this.window) await this.open(input, resolution, key);
-      const saved = this.frames.get(input.frame);
-      if (saved) return { ok: true, ...saved, frame: input.frame, cached: true, ms: performance.now() - started };
       const contents = this.window!.webContents;
       const entries: unknown = await timed(contents.executeJavaScript(`(async () => {
         const time = ${input.frame / input.fps};
@@ -83,7 +88,7 @@ export class ScenePreview {
       const sized = actual.width === width && actual.height === height ? image : image.resize({ width, height, quality: "best" });
       const data = sized.toJPEG(87).toString("base64");
       const url = `data:image/jpeg;base64,${data}`;
-      this.frames.set(input.frame, { url, elements });
+      this.frames.set(frameKey, { url, elements });
       if (this.frames.size > 24) this.frames.delete(this.frames.keys().next().value!);
       return { ok: true, url, elements, frame: input.frame, cached: false, ms: performance.now() - started };
     } catch (error) {
@@ -95,7 +100,7 @@ export class ScenePreview {
   }
 
   private async open(input: PreviewInput, resolution: 540 | 720, key: string) {
-    this.close();
+    this.close(false);
     const generation = this.generation;
     const root = await realpath(input.root);
     const entry = await realpath(input.entry);
@@ -145,13 +150,13 @@ export class ScenePreview {
     this.key = key;
   }
 
-  close() {
+  close(clearFrames = true) {
     this.generation++;
     if (!this.window?.isDestroyed()) this.window?.destroy();
     this.window = undefined;
     this.partition?.webRequest.onBeforeRequest(null);
     this.partition = undefined;
-    this.frames.clear();
+    if (clearFrames) this.frames.clear();
     this.key = "";
   }
 }

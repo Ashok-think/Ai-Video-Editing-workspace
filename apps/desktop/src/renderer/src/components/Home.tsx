@@ -1,3 +1,4 @@
+import { preferredRatio } from "../studio-target.ts";
 /**
  * Home screen: start a new video or poster, reopen a recent project, or set
  * up an AI agent. Shown when the app starts and from File → Home.
@@ -77,7 +78,7 @@ export function Home() {
       setBusy(undefined);
     }
   };
-  const create = (request: NewProjectRequest) => run(`new-${request.kind}-${request.format}`, () => backend.createProject(request));
+  const create = (request: NewProjectRequest) => run(`new-${request.kind}-${request.format}`, () => { if (request.format) localStorage.setItem("layerstage.ratio." + request.kind, request.format); return backend.createProject(request); });
 
   return (
     <div className="home" data-testid="home">
@@ -113,12 +114,12 @@ export function Home() {
         <h2 className="layer-editor-heading" id="layer-editor-heading"><Layers size={18} /> Layer Editor</h2>
         <section className="home-create" aria-labelledby="layer-editor-heading">
           <div className="create-card video" data-testid="new-video-card">
-            <button className="create-main" data-testid="new-video" disabled={Boolean(busy)} onClick={() => void create({ kind: "video", format: "9:16" })}>
+            <button className="create-main" data-testid="new-video" disabled={Boolean(busy)} onClick={() => void create({ kind: "video", format: preferredRatio("video") })}>
               <span className="create-icon">
                 <Film size={22} />
               </span>
               <span className="create-text">
-                <strong>New video</strong>
+                <strong>New video <small>{preferredRatio("video")}</small></strong>
                 <span>Timeline, video, music, text and animation</span>
               </span>
               <Plus size={20} className="create-plus" />
@@ -133,12 +134,12 @@ export function Home() {
             </div>
           </div>
           <div className="create-card poster" data-testid="new-poster-card">
-            <button className="create-main" data-testid="new-poster" disabled={Boolean(busy)} onClick={() => void create({ kind: "image", format: "4:5" })}>
+            <button className="create-main" data-testid="new-poster" disabled={Boolean(busy)} onClick={() => void create({ kind: "image", format: preferredRatio("image") })}>
               <span className="create-icon">
                 <ImageIcon size={22} />
               </span>
               <span className="create-text">
-                <strong>New poster</strong>
+                <strong>New poster <small>{preferredRatio("image")}</small></strong>
                 <span>Still image with editable layers</span>
               </span>
               <Plus size={20} className="create-plus" />

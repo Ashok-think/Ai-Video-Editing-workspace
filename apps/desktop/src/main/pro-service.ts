@@ -278,7 +278,18 @@ export class ProService {
   async state(dir: string): Promise<ProState | null> {
     const jobs = new ProJobs(dir);
     const all = await jobs.list();
-    const job = all[0];
+    let job = all[0];
+    if (job?.status === "running" && !this.running.has(dir) && !this.starting.has(dir)) {
+      const trace = summarizeTrace(await jobs.trace(job.job_id));
+      if (trace.imported?.composition_id === job.target.composition_id) {
+        this.starting.add(dir);
+        try {
+          await this.settle(dir, job.job_id, undefined);
+          job = await jobs.read(job.job_id) ?? job;
+          all[0] = job;
+        } finally { this.starting.delete(dir); }
+      }
+    }
     const store = await ProjectStore.open(dir).catch(() => undefined);
     const caps = store ? await detectCapabilities(store, await this.programs()).catch(() => undefined) : undefined;
     const have = new Set((caps?.have ?? []) as Capability[]);

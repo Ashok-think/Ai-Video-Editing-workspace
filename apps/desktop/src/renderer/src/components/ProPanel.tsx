@@ -9,7 +9,7 @@ import { create } from "zustand";
 import { Check, CircleAlert, Clapperboard, Square, X } from "lucide-react";
 import type { ProState, SceneFrameResult } from "../../../shared/api.ts";
 import { useEditor } from "../store.ts";
-import { Modal } from "./common.tsx";
+
 import { ModelReceipt } from "./ModelControls.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { useAgent } from "../agent-store.ts";
@@ -83,7 +83,7 @@ export function ProPanel() {
   const job = state?.job;
   const t = job?.target;
   return (
-    <Modal title="Pro production" onClose={hide} testId="pro-panel" wide>
+    <aside className="activity-drawer" aria-label="Production activity" data-testid="pro-panel"><header><h2>Production activity</h2><button aria-label="Close activity" data-testid="modal-close" className="icon-btn" onClick={hide}><X size={18}/></button></header>
       {!job && <p className="muted">No Pro production in this project yet. Choose Pro in the chat, or Create with AI with Codex or Claude Code.</p>}
       {job && t && (
         <>
@@ -160,7 +160,7 @@ export function ProPanel() {
               </ul>
             </>
           )}
-          <h4>Tool trace</h4>
+          <details className="activity-trace"><summary>Tool trace ({state.trace?.length ?? 0})</summary>
           <ol className="pro-trace" data-testid="pro-trace">
             {(state.trace ?? []).map((e, i) => (
               <li key={i} className={e.ok ? "" : "warn"}>
@@ -168,7 +168,7 @@ export function ProPanel() {
               </li>
             ))}
             {!state.trace?.length && <li className="muted small">No LayerStage tool calls yet.</li>}
-          </ol>
+          </ol></details>
         </>
       )}
       {state && (
@@ -199,7 +199,7 @@ export function ProPanel() {
           </ul>
         </>
       )}
-    </Modal>
+    </aside>
   );
 }
 

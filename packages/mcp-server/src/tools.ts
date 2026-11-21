@@ -1,3 +1,4 @@
+import { sceneRecipes, recipeSource, type RecipeId } from "./scene-recipes.ts";
 /**
  * The Video Director MCP tool surface, scoped to ONE project folder.
  *
@@ -1048,14 +1049,20 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
       title: "Pro Mode: start a production workspace",
       description:
         "Creates an empty production folder inside this project (media/, scenes/, renders/, README.md) where you produce a video with the techniques that fit it best: HTML/CSS/JS, SVG, Canvas, WebGL, GSAP or Three.js bundled locally, FFmpeg, Python and so on. Then call production_render_scene to look at HTML scenes and production_import to turn the package into an editable LayerStage timeline. Returns the folder, the package format and the project's media files.",
-      inputSchema: z.object({}),
+      inputSchema: z.object({ recipe: z.enum(Object.keys(sceneRecipes) as [RecipeId, ...RecipeId[]]).optional(), scene_id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).optional() }),
     },
-    () =>
+    ({ recipe, scene_id }) =>
       guard(async () => {
         const store = await current();
         const project = await store.reload();
         const pro = await activeJob();
         const dir = await productionWorkspace(store.dir, pro?.job.job_id);
+        if (recipe && scene_id) {
+          const root = await resolveInside(dir, "scenes/" + scene_id);
+          await mkdir(root, {recursive:true});
+          const entry = await resolveInside(root, "index.html");
+          await writeFile(entry, recipeSource(recipe, pro?.job.target.width ?? 1920, pro?.job.target.height ?? 1080), {flag:"wx"});
+        }
         const media = await Promise.all(Object.entries(project.assets).filter(([, a]) => a.kind !== "font").map(async ([id, a]) => ({ asset_id: id, kind: a.kind, file: await resolveInside(store.dir, a.path), ...(a.duration ? { seconds: Math.round((a.duration / TICKS_PER_SECOND) * 100) / 100 } : {}), ...(a.width ? { size: `${a.width}x${a.height}` } : {}), ...(a.license ? { license: a.license } : {}) })));
         const caps = await detectCapabilities(store);
         const have = new Set(caps.have as Capability[]);

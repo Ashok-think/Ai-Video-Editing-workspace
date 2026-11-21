@@ -47,7 +47,7 @@ function ProBar({ agent, available }: { agent: AgentChoice; available: boolean }
         )}
       </div>
       {mode === "pro" && (
-        <div className="pro-target" data-testid="pro-target-bar">
+        <details className="pro-target" data-testid="pro-target-bar"><summary>Production settings</summary>
           <div className="seg" role="radiogroup" aria-label="Aspect ratio">
             {PRO_ASPECTS.map((a) => (
               <button key={a} role="radio" aria-checked={pro.aspect === a} className={`chip${pro.aspect === a ? " on" : ""}`} data-testid={`pro-aspect-${a}`} onClick={() => setPro({ aspect: a })}>
@@ -69,7 +69,7 @@ function ProBar({ agent, available }: { agent: AgentChoice; available: boolean }
             {size.width}×{size.height} · 30 fps · {pro.duration_seconds} s → {into}
           </span>
           {reason && <span className="warning small" data-testid="pro-unavailable">{reason}</span>}
-        </div>
+        </details>
       )}
     </div>
   );
@@ -218,7 +218,7 @@ export function AgentPanel() {
       </div>
 
       <ProBar agent={agent} available={Boolean(current?.available)} />
-      <Composer
+      <Composer key={dir}
         disabled={!current?.available || (mode === "pro" && agent === "demo")}
         working={working}
         onSend={(text, mentions) => {
@@ -495,8 +495,13 @@ function Composer({ disabled, working, onSend, onStop, agentLabel }: { disabled:
   const project = useEditor((s) => s.project);
   const comp = useComposition();
   const selectedNodeId = useEditor((s) => s.selectedNodeId);
-  const [text, setText] = useState("");
-  const [mentions, setMentions] = useState<string[]>([]);
+  const dir = useEditor((s) => s.dir);
+  const draftKey = "layerstage.chat-draft." + dir;
+  const [text, setText] = useState(() => sessionStorage.getItem(draftKey) ?? "");
+  const [mentions, setMentions] = useState<string[]>(() => {
+    try { return JSON.parse(sessionStorage.getItem(draftKey+".assets") ?? "[]"); } catch { return []; }
+  });
+  useEffect(() => { sessionStorage.setItem(draftKey,text); sessionStorage.setItem(draftKey+".assets",JSON.stringify(mentions)); },[draftKey,text,mentions]);
   const [query, setQuery] = useState<string | undefined>(undefined);
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -507,7 +512,15 @@ function Composer({ disabled, working, onSend, onStop, agentLabel }: { disabled:
   /** Imports a reference image or video and points the agent at it. */
   const attach = async (files?: File[]) => {
     if (!backend) return;
-    const r = await backend.importAssets(files);
+    const documents = files?.filter((file) => /\.(txt|md|csv)$/i.test(file.name)) ?? [];
+    if (documents.some((file) => file.size > 16384) || documents.reduce((n,file) => n+file.size,0)>32768) { setNotice({kind:"error", text:"Text attachments may be 16 KB each and 32 KB together."}); return; }
+    for (const file of documents) {
+      const contents = await file.text();
+      setText((old) => old + "\n\nAttached " + file.name + "\n" + contents);
+    }
+    const media = files?.filter((file) => !documents.includes(file));
+    if (media && !media.length) return;
+    const r = await backend.importAssets(media);
     if (r.errors.length) setNotice({ kind: "error", text: r.errors.join("; ") });
     if (r.project) useEditor.getState().externalChange(r.project);
     const refs = r.imported.filter((id) => ["image", "video"].includes(r.project?.assets[id]?.kind ?? ""));
@@ -544,7 +557,12 @@ function Composer({ disabled, working, onSend, onStop, agentLabel }: { disabled:
   };
 
   return (
-    <div className="composer">
+    <div className="composer" onDragOver={(e) => { if (e.dataTransfer.types.some((type) => type === "Files" || type === "application/x-layerstage-asset")) e.preventDefault(); }} onDrop={(e) => {
+      e.preventDefault(); e.stopPropagation();
+      const id = e.dataTransfer.getData("application/x-layerstage-asset");
+      if (id && project?.assets[id]) setMentions((old) => [...new Set([...old, id])]);
+      else if (e.dataTransfer.files.length) void attach([...e.dataTransfer.files]).catch((error: Error) => setNotice({kind:"error", text:error.message}));
+    }}>
       {(mentions.length > 0 || selectedNodeId) && (
         <div className="mention-row">
           {mentions.map((m) => (
