@@ -30,14 +30,15 @@ export interface Layout {
   showLeft: boolean;
   showInspector: boolean;
   showAgent: boolean;
+  timelineCollapsed?: boolean;
 }
 
 const LAYOUT_KEY = "layerstage.layout.v1";
 
-function loadLayout(): Layout {
-  const fallback: Layout = { left: 245, inspector: 260, agent: 425, timeline: 260, showLeft: true, showInspector: true, showAgent: true };
+function loadLayout(key = LAYOUT_KEY, studio = false): Layout {
+  const fallback: Layout = { left: 245, inspector: 280, agent: studio ? 360 : 385, timeline: 238, showLeft: !studio, showInspector: !studio, showAgent: true };
   try {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(LAYOUT_KEY) : null;
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
     return raw ? { ...fallback, ...(JSON.parse(raw) as Partial<Layout>) } : fallback;
   } catch {
     return fallback;
@@ -80,6 +81,7 @@ interface EditorState {
   editingTextId: string | undefined;
   /** Home screen (project list, new video, new poster) or the editor. */
   screen: "home" | "editor";
+  workspace: "editor" | "studio";
   /** Timeline tool: select clips, or split them where clicked (CapCut's B). */
   tool: "select" | "blade";
   /** Layer copied with Ctrl+C, pasted with Ctrl+V. */
@@ -89,7 +91,7 @@ interface EditorState {
   init(backend: Backend, options?: { openExample?: boolean }): Promise<void>;
   setProject(project: Project, dir?: string): void;
   /** Opens a project in the editor. */
-  openProject(opened: { project: Project; dir: string }): void;
+  openProject(opened: { project: Project; dir: string }, workspace?: "studio"): void;
   goHome(): void;
   setTool(tool: "select" | "blade"): void;
   setCopied(node: Node | undefined): void;
@@ -214,6 +216,7 @@ export const useEditor = create<EditorState>((set, get) => {
     safeArea: false,
     editingTextId: undefined,
     screen: "home",
+    workspace: "editor",
     tool: "select",
     copied: undefined,
 
@@ -227,9 +230,23 @@ export const useEditor = create<EditorState>((set, get) => {
       }
     },
 
-    openProject(opened) {
+    openProject(opened, workspace) {
       get().setProject(opened.project, opened.dir);
-      set({ screen: "editor", playing: false });
+      const key = "layerstage.studio.layout." + opened.dir;
+      const storage = globalThis.localStorage;
+      const studio = workspace === "studio" || Boolean(storage?.getItem(key));
+      const layout = studio ? loadLayout(key, true) : loadLayout();
+      if (workspace === "studio") storage?.setItem(key, JSON.stringify(layout));
+      let previous: Pick<EditorState, "compositionId" | "tick"> | undefined;
+      if (studio) {
+        try {
+          const saved = JSON.parse(storage?.getItem("layerstage.studio.playhead." + opened.dir) ?? "null");
+          if (saved && typeof saved.id === "string" && Number.isFinite(saved.tick) && findComposition(opened.project, saved.id)) {
+            previous = { compositionId: saved.id, tick: clampTick(opened.project, saved.id, saved.tick) };
+          }
+        } catch { /* A corrupt preference can be replaced by the next seek. */ }
+      }
+      set({ screen: "editor", workspace: studio ? "studio" : "editor", layout, playing: false, ...previous });
     },
 
     goHome() {
@@ -259,6 +276,8 @@ export const useEditor = create<EditorState>((set, get) => {
     },
 
     select(nodeId, additive = false) {
+      const current = get();
+      if (nodeId && current.workspace === "studio" && current.selectedNodeId !== nodeId && !current.layout.showInspector) get().setLayout({ showInspector: true });
       set((s) => {
         if (!additive || !nodeId) return { selectedNodeId: nodeId, selectedNodeIds: nodeId ? [nodeId] : [], selectedKeyframe: s.selectedKeyframe?.nodeId === nodeId ? s.selectedKeyframe : undefined, editingTextId: s.editingTextId === nodeId ? s.editingTextId : undefined };
         const ids = s.selectedNodeIds.includes(nodeId) ? s.selectedNodeIds.filter((id) => id !== nodeId) : [...s.selectedNodeIds, nodeId];
@@ -323,10 +342,11 @@ export const useEditor = create<EditorState>((set, get) => {
     bumpAssets: () => set((s) => ({ assetsVersion: s.assetsVersion + 1 })),
     setLeftTab: (leftTab) => set((s) => ({ leftTab, layout: { ...s.layout, showLeft: true } })),
     setLayout(patch) {
-      const layout = { ...get().layout, ...patch };
+      const { dir, workspace, layout: current } = get();
+      const layout = { ...current, ...patch };
       set({ layout });
       try {
-        localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+        localStorage.setItem(workspace === "studio" ? "layerstage.studio.layout." + dir : LAYOUT_KEY, JSON.stringify(layout));
       } catch {
         // Storage may be unavailable; layout then lasts for the session only.
       }

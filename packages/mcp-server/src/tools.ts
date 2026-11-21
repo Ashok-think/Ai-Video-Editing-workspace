@@ -1,4 +1,4 @@
-import { sceneRecipes, recipeSource, type RecipeId } from "./scene-recipes.ts";
+import { sceneRecipes, recipeDetails, recipeSource, type RecipeId } from "./scene-recipes.ts";
 /**
  * The Video Director MCP tool surface, scoped to ONE project folder.
  *
@@ -189,7 +189,10 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
         await record(false, "refused: Pro production is running");
         return json({ ok: false, refused: true, error: message }, true);
       }
-      if (pro?.job.collaboration?.stage === "planning" && ["production_import", "production_render_scene", "production_write_file"].includes(name)) {
+      const input = args[0] as { path?: string; source_dir?: string; seconds?: number } | undefined;
+      const directionDraft = name === "production_write_file" && (input?.path === "directions.json" || /^scenes\/direction-[ab]\/(?:[a-zA-Z0-9_-]+\.(?:html|css|js|svg))$/.test(input?.path ?? ""));
+      const directionReview = name === "production_render_scene" && /^scenes\/direction-[ab]$/.test(input?.source_dir ?? "") && typeof input?.seconds === "number" && input.seconds <= 2;
+      if (pro?.job.collaboration?.stage === "planning" && ["production_import", "production_render_scene", "production_write_file"].includes(name) && !directionDraft && !directionReview) {
         await record(false, "waiting for storyboard approval");
         return json({ ok: false, error: "Present the storyboard and wait for approval in LayerStage before producing scenes." }, true);
       }
@@ -1081,6 +1084,7 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
             : { target: null, note: "No Pro job is running: the package becomes a new composition." }),
           capabilities: caps,
           techniques,
+          scene_recipes: (Object.keys(sceneRecipes) as RecipeId[]).map(recipeDetails),
           readme: PRODUCTION_README,
           manifest_format: PRODUCTION_SPEC_SUMMARY,
           project_media: media,

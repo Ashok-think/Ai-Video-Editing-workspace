@@ -101,12 +101,27 @@ export function AgentPanel() {
   const backend = useEditor((s) => s.backend);
   const dir = useEditor((s) => s.dir);
   const project = useEditor((s) => s.project);
+  const studio = useEditor((s) => s.workspace === "studio");
+  const production = usePro((s) => s.state);
 
   // Each project has its own chats.
   useEffect(() => {
     if (dir && project) useAgent.getState().openProjectChats(dir);
   }, [dir, project?.project_id]);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const scrollKey = "layerstage.chat.scroll." + dir;
+
+  useEffect(() => {
+    const list = scrollRef.current;
+    if (!list || !dir) return;
+    const saved = localStorage.getItem(scrollKey);
+    pinned.current = saved === null;
+    if (saved !== null) list.scrollTop = Number(saved);
+    const persist = () => localStorage.setItem(scrollKey, String(list.scrollTop));
+    window.addEventListener("pagehide", persist);
+    return () => { persist(); window.removeEventListener("pagehide", persist); };
+  }, [dir, scrollKey]);
 
   useEffect(() => {
     if (!backend) return;
@@ -115,11 +130,24 @@ export function AgentPanel() {
   }, [backend, load, handle]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    if (pinned.current) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [turns]);
 
   const current = agents.find((a) => a.id === agent);
   const working = status === "working" || status === "connecting";
+  const job = studio ? production?.job : undefined;
+  const lastTool = production?.trace?.filter((tool) => tool.ok).at(-1)?.tool;
+  const progress = job?.status === "paused" ? "Storyboard ready for review"
+    : job?.status === "failed" ? "Production needs attention"
+    : job?.status === "cancelled" ? "Production cancelled"
+    : job?.status === "succeeded" ? "Editable cut ready"
+    : job && !production?.running ? "Saved production can resume"
+    : lastTool === "production_add_media" ? "Collecting scene assets"
+    : lastTool?.startsWith("reference_") ? "Studying the reference"
+    : lastTool === "production_render_scene" ? "Reviewing rendered scenes"
+    : lastTool === "production_write_file" ? "Building scene sources"
+    : production?.summary?.imported ? "Reviewing the imported cut"
+    : job?.collaboration?.stage === "planning" ? "Planning visual directions" : "Preparing production";
 
   return (
     <aside className="agent-panel" data-testid="agent-panel">
@@ -192,7 +220,10 @@ export function AgentPanel() {
       </div>
 
       {agent === "codex" && <ModelControls key={dir} scope="chat" dir={dir} active={turns.at(-1)?.model} working={working} />}
-      <div className="chat-scroll" ref={scrollRef} data-testid="chat">
+      <div className="chat-scroll" ref={scrollRef} data-testid="chat" onScroll={(event) => {
+        const list = event.currentTarget;
+        pinned.current = list.scrollHeight - list.scrollTop - list.clientHeight < 72;
+      }}>
         {turns.length === 0 && (
           <div className="chat-empty">
             <Sparkles size={22} />
@@ -216,6 +247,8 @@ export function AgentPanel() {
           <Turn key={t.id} turn={t} name={agentName(agents, t.agent)} />
         ))}
       </div>
+
+      {job && <div className="studio-progress"><span role="status">{progress}</span><button className="link" onClick={() => usePro.getState().show()}>{job.status === "paused" ? "Review" : "Activity"}</button></div>}
 
       <ProBar agent={agent} available={Boolean(current?.available)} />
       <Composer key={dir}
@@ -499,11 +532,11 @@ function Composer({ disabled, working, onSend, onStop, agentLabel }: { disabled:
   const selectedNodeId = useEditor((s) => s.selectedNodeId);
   const dir = useEditor((s) => s.dir);
   const draftKey = "layerstage.chat-draft." + dir;
-  const [text, setText] = useState(() => sessionStorage.getItem(draftKey) ?? "");
+  const [text, setText] = useState(() => localStorage.getItem(draftKey) ?? sessionStorage.getItem(draftKey) ?? "");
   const [mentions, setMentions] = useState<string[]>(() => {
-    try { return JSON.parse(sessionStorage.getItem(draftKey+".assets") ?? "[]"); } catch { return []; }
+    try { return JSON.parse(localStorage.getItem(draftKey+".assets") ?? sessionStorage.getItem(draftKey+".assets") ?? "[]"); } catch { return []; }
   });
-  useEffect(() => { sessionStorage.setItem(draftKey,text); sessionStorage.setItem(draftKey+".assets",JSON.stringify(mentions)); },[draftKey,text,mentions]);
+  useEffect(() => { localStorage.setItem(draftKey,text); localStorage.setItem(draftKey+".assets",JSON.stringify(mentions)); },[draftKey,text,mentions]);
   const [query, setQuery] = useState<string | undefined>(undefined);
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);

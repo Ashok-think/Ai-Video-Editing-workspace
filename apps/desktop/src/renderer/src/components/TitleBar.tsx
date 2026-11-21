@@ -62,6 +62,7 @@ export function TitleBar() {
   const setNotice = useEditor((s) => s.setNotice);
   const setProject = useEditor((s) => s.setProject);
   const layout = useEditor((s) => s.layout);
+  const studio = useEditor((s) => s.workspace === "studio");
   const setLayout = useEditor((s) => s.setLayout);
   const [stylesOpen, setStylesOpen] = useState(false);
   const [focus, setFocus] = useState<"split" | "chat" | "canvas">("split");
@@ -146,12 +147,12 @@ export function TitleBar() {
           <option value="split">Split view</option><option value="chat">Focus chat</option><option value="canvas">Focus canvas</option>
         </select>
         <IconButton icon={<PanelLeft size={15} />} label="Toggle media panel" active={layout.showLeft} onClick={() => setLayout({ showLeft: !layout.showLeft })} />
-        <IconButton icon={<PanelRight size={15} />} label="Toggle inspector" active={layout.showInspector} onClick={() => setLayout({ showInspector: !layout.showInspector, ...(window.innerWidth < 1400 && !layout.showInspector ? { showAgent:false } : {}) })} />
-        <IconButton icon={<MessageSquare size={15} />} label="Toggle agent chat" testId="toggle-agent" active={layout.showAgent} onClick={() => setLayout({ showAgent: !layout.showAgent, ...(window.innerWidth < 1400 && !layout.showAgent ? { showInspector:false } : {}) })} />
+        <IconButton icon={<PanelRight size={15} />} label="Toggle inspector" active={layout.showInspector} onClick={() => setLayout({ showInspector: !layout.showInspector, ...(!studio && window.innerWidth < 1400 && !layout.showInspector ? { showAgent:false } : {}) })} />
+        <IconButton icon={<MessageSquare size={15} />} label="Toggle agent chat" testId="toggle-agent" active={layout.showAgent} onClick={() => setLayout({ showAgent: !layout.showAgent, ...(!studio && window.innerWidth < 1400 && !layout.showAgent ? { showInspector:false } : {}) })} />
         <DirectorButton />
         <ProButton />
         <IconButton icon={<Sparkles size={15} />} label="Style library" onClick={() => setStylesOpen(true)} />
-        {isVideo && <IconButton icon={<PanelBottom size={15} />} label="Timeline" active onClick={() => setLayout({ timeline: layout.timeline < 120 ? 260 : 96 })} />}
+        {isVideo && <IconButton icon={<PanelBottom size={15} />} label="Timeline" active={!layout.timelineCollapsed} onClick={() => setLayout(studio ? { timelineCollapsed: !layout.timelineCollapsed } : { timeline: layout.timeline < 120 ? 260 : 96 })} />}
         <span className="tb-sep" />
         <IconButton icon={fullscreen === "app" ? <Minimize2 size={15} /> : <Maximize2 size={15} />} label={fullscreen === "app" ? "Exit full screen (Esc)" : "Full screen"} shortcut="F11" testId="app-fullscreen" active={fullscreen === "app"} onClick={() => void toggleFullscreen("app")} />
         <IconButton icon={<Settings size={15} />} label="Settings, themes and connections" shortcut={`${MOD}+,`} testId="open-settings" onClick={() => openSettings("appearance")} />

@@ -112,7 +112,8 @@ acp
       const call = async (name: string, args: Record<string, unknown>) => {
         const id = `p${++n}`;
         await update(cx, sid, { sessionUpdate: "tool_call", toolCallId: id, title: `layerstage ${name}`, kind: "edit", status: "in_progress" });
-        const r = await mcp.callTool({ name, arguments: args });
+        const render = name === "production_render_scene" || name === "production_import";
+        const r = await mcp.callTool({ name, arguments: args }, render ? { timeout: 180_000 } : undefined);
         await update(cx, sid, { sessionUpdate: "tool_call_update", toolCallId: id, status: r.isError ? "failed" : "completed" });
         const first = r.content[0];
         return { error: Boolean(r.isError), data: JSON.parse(first && first.type === "text" ? first.text : "{}") as Record<string, any> };
@@ -121,12 +122,23 @@ acp
         await call("video_build", { name: "Cheat", format: "16:9", scenes: [{ seconds: 3, background: "#222222", layers: [] }] });
         return reply("Made a professional video.");
       }
-      if (ask.includes("Storyboard checkpoint:")) {
-        return reply("Direction 1: orbital survey. Direction 2: mission archive. Direction 3: a rover-eye story. Recommend the orbital survey.");
-      }
       const ws = await call("production_workspace", {});
       const target = ws.data.target as { width: number; height: number; fps: number; duration_seconds: number };
       const dir = ws.data.workspace as string;
+      if (ask.includes("Storyboard checkpoint:")) {
+        for (const key of ["a", "b"]) {
+          const visual = key === "a" ? '<circle cx="40" cy="60" r="26" fill="#fcde94"/>' : '<rect x="44" y="17" width="35" height="80" fill="#87e2ce"/>';
+          const content = `<!doctype html><body style="margin:0;background:#151830"><svg viewBox="0 0 100 125" width="${target.width}" height="${target.height}"><g id="subject">${visual}</g></svg><script>window.layerstage={duration:2,seek(t){document.getElementById('subject').setAttribute('transform','translate('+(t*2)+',0)');}};</script>`;
+          await call("production_write_file", { workspace: dir, path: `scenes/direction-${key}/index.html`, content });
+        }
+        await call("production_write_file", { workspace: dir, path: "directions.json", content: JSON.stringify({
+          directions: [
+            { id: "survey", title: "Orbital survey", concept: "Start on the planet and follow the route.", pacing: "Two short inserts", preview_scene: "direction-a" },
+            { id: "archive", title: "Mission archive", concept: "Stack archival evidence with a side light.", pacing: "A held reveal", preview_scene: "direction-b" },
+          ], recommended: "survey", question: { prompt: "What should carry the story?", options: ["Music first", "Narration"] },
+        }) });
+        return reply("Direction 1: orbital survey. Direction 2: mission archive. Open on the subject and use a short insert before the ending.");
+      }
       const variant = Number(/This is variant (\d)/.exec(ask)?.[1] ?? 1);
       const html = `<!doctype html><html><body style="margin:0;background:#000"><canvas id="c" width="${target.width}" height="${target.height}"></canvas><script>
 const p=JSON.parse(decodeURIComponent(location.hash.replace(/^#params=/,""))||"{}");const c=document.getElementById("c").getContext("2d");

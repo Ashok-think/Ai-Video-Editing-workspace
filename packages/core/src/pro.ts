@@ -70,6 +70,22 @@ const ProModel = z.strictObject({
   session_id: z.string().max(240).optional(),
 });
 
+const DirectionId = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
+const StudioDirection = z.strictObject({
+  id: DirectionId.refine((id) => id !== "auto"),
+  title: z.string().trim().min(1).max(80),
+  concept: z.string().trim().min(1).max(500),
+  pacing: z.string().trim().min(1).max(180),
+  preview_scene: DirectionId,
+});
+export const StudioDirections = z.strictObject({
+  directions: z.tuple([StudioDirection, StudioDirection]),
+  recommended: DirectionId,
+  question: z.strictObject({ prompt: z.string().trim().min(1).max(220), options: z.array(z.string().trim().min(1).max(90)).min(2).max(4) }).optional(),
+}).refine(({directions: [a, b], recommended}) => a.id !== b.id && a.preview_scene !== b.preview_scene && [a.id, b.id].includes(recommended));
+export const StudioDecision = z.strictObject({ direction: DirectionId, answer: z.string().trim().min(1).max(90).optional() });
+export type StudioDecision = z.infer<typeof StudioDecision>;
+
 export const ProJob = z.strictObject({
   format: z.literal(PRO_JOB_FORMAT),
   version: z.literal(1),
@@ -83,6 +99,8 @@ export const ProJob = z.strictObject({
     stage: z.enum(["planning", "approved"]),
     storyboard: z.string().max(12000).optional(),
     direction: z.string().max(2000).optional(),
+    options: StudioDirections.optional(),
+    decision: StudioDecision.optional(),
   }).optional(),
   variant: z.strictObject({
     group: z.string().max(80),

@@ -13,6 +13,32 @@ export const sceneRecipes = {
 } as const;
 export type RecipeId = keyof typeof sceneRecipes;
 
+const mediaSlots: Record<RecipeId, readonly string[]> = {
+  documentary: ["subject.jpg"], archive: ["subject.jpg", "detail.jpg"], launch: ["subject.png"],
+  walkthrough: ["screen.jpg"], kinetic: [], science: [], geography: [], data: [],
+  parallax: ["background.jpg", "subject.png"], montage: ["subject.jpg", "detail.jpg"],
+};
+
+export function recipeDetails(id: RecipeId) {
+  const recipe = sceneRecipes[id];
+  return {
+    id, title: recipe.title, tags: [recipe.composition, recipe.motion], renderer: "html" as const,
+    media_slots: mediaSlots[id].map((file) => ({ file: `assets/${file}`, kind: "image" as const })),
+    duration_seconds: { min: 1, suggested: 4, max: 8 },
+    parameters: [
+      { key: "headline", label: "Headline", type: "text", default: recipe.title },
+      { key: "accent", label: "Accent", type: "color", default: recipe.accent },
+      { key: "seconds", label: "Motion duration", type: "number", default: 4, min: 1, max: 8 },
+      ...(id === "kinetic" ? [{ key: "word", label: "Display word", type: "text", default: "MOVE" }] : []),
+    ],
+    editable: ["headline", "accent", ...(id === "kinetic" ? ["word"] : [])],
+    requirements: ["html-renderer", ...(mediaSlots[id].length ? ["authorized image media"] : [])],
+    performance: mediaSlots[id].length > 1 ? "moderate" : "light",
+    source_rights: "Original LayerStage source. Media licensing follows each supplied asset.",
+    sound: recipe.sound,
+  };
+}
+
 export function recipeSource(id: RecipeId, width: number, height: number) {
   const recipe = sceneRecipes[id];
   const panels: Record<typeof recipe.composition, string> = {
@@ -28,5 +54,6 @@ export function recipeSource(id: RecipeId, width: number, height: number) {
     strip: '<g id="subject"><image href="subject.jpg" width="470" height="540" preserveAspectRatio="xMidYMid slice"/><image href="detail.jpg" x="482" width="470" height="540" preserveAspectRatio="xMidYMid slice"/></g>',
   };
   const transforms = { push:"translate(-14 -12) scale(" + "'+(1+p*.07)+'" + ")",stack:"translate(0 ' + (70*(1-e)) + ')",rise:"translate(0 ' + (45*(1-e)) + ')",cursor:"translate('+(150+370*p)+' '+(380-200*p)+')",slide:"translate('+(-90*(1-e))+' 0)",orbit:"translate('+(400+300*Math.cos(p*6.283))+' '+(270+150*Math.sin(p*6.283))+')",trace:"",grow:"translate(0 '+(440*(1-e))+') scale(1 '+e+')",parallax:"translate('+(-30+60*p)+' 0)",pan:"translate('+(-110*p)+' 0)" };
-  return `<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;width:${width}px;height:${height}px;background:${recipe.base};color:${recipe.ink};overflow:hidden;font-family:Arial,sans-serif}main{position:absolute;inset:7%;display:flex;flex-direction:column;justify-content:center;gap:3vh}svg{width:100%;max-height:65vh}h1{font-size:min(7vw,9vh);line-height:1.04;margin:0;overflow-wrap:anywhere}</style><main><svg viewBox="0 0 800 580" fill="${recipe.accent}" stroke="${recipe.accent}">${panels[recipe.composition]}</svg><h1 data-layerstage-id="headline" data-layerstage-param="headline"></h1></main><script>const params=JSON.parse(new URLSearchParams(location.hash.slice(1)).get("params")||"{}");document.querySelector("h1").textContent=params.headline||"";const subject=document.querySelector("#subject");if(params.word&&subject.tagName==="text")subject.textContent=params.word;function seek(t){const p=Math.min(1,Math.max(0,t/(Number(params.seconds)||4))),e=1-Math.pow(1-Math.min(1,t/.65),3);subject.setAttribute("transform",'${transforms[recipe.motion]}');if("${recipe.motion}"==="trace"){subject.style.strokeDasharray="1";subject.style.strokeDashoffset=String(1-p)}}window.layerstage={seek,params,ready:document.fonts.ready};seek(0)</script>`;
+  const illustration = panels[recipe.composition].replaceAll('href="', 'href="assets/');
+  return `<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;width:${width}px;height:${height}px;background:${recipe.base};color:${recipe.ink};overflow:hidden;font-family:Arial,sans-serif}main{position:absolute;inset:7%;display:flex;flex-direction:column;justify-content:center;gap:3vh}svg{width:100%;max-height:65vh}h1{font-size:min(7vw,9vh);line-height:1.04;margin:0;overflow-wrap:anywhere}</style><main><svg data-layerstage-id="art" data-layerstage-param="accent" viewBox="0 0 800 580" fill="${recipe.accent}" stroke="${recipe.accent}">${illustration}</svg><h1 data-layerstage-id="headline" data-layerstage-param="headline"></h1></main><script>const params=JSON.parse(new URLSearchParams(location.hash.slice(1)).get("params")||"{}");document.querySelector("h1").textContent=params.headline||${JSON.stringify(recipe.title)};const subject=document.querySelector("#subject"),art=document.querySelector("svg");if(/^#[\\da-f]{6}$/i.test(params.accent||"")){art.setAttribute("fill",params.accent);art.setAttribute("stroke",params.accent)}if(params.word&&subject.tagName==="text")subject.textContent=params.word;function seek(t){const p=Math.min(1,Math.max(0,t/(Number(params.seconds)||4))),e=1-Math.pow(1-Math.min(1,t/.65),3);subject.setAttribute("transform",'${transforms[recipe.motion]}');if("${recipe.motion}"==="trace"){subject.style.strokeDasharray="1";subject.style.strokeDashoffset=String(1-p)}}window.layerstage={seek,params,duration:Number(params.seconds)||4,ready:document.fonts.ready};seek(0)</script>`;
 }

@@ -4,7 +4,7 @@ import { preferredRatio } from "../studio-target.ts";
  * up an AI agent. Shown when the app starts and from File → Home.
  */
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Bot, Clapperboard, Copy, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, ListX, MoreHorizontal, Pencil, Plus, Search, Settings, Sparkles, Trash2 } from "lucide-react";
+import { BookOpen, Bot, Clapperboard, Copy, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, ListX, MoreHorizontal, PanelLeft, Pencil, Plus, Search, Settings, Trash2 } from "lucide-react";
 import type { NewProjectFormat, NewProjectRequest, RecentProject } from "../../../shared/api.ts";
 import { STYLES } from "@layerstage/edits";
 import { TEMPLATE_COPY, createFromTemplate } from "../actions.ts";
@@ -57,6 +57,7 @@ export function Home() {
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const [deleting, setDeleting] = useState<RecentProject>();
+  const [compact, setCompact] = useState(() => localStorage.getItem("layerstage.home.compact") === "1");
 
   const refresh = () => backend?.listRecent().then(setProjects, (e: Error) => setError(e.message));
   useEffect(() => {
@@ -81,37 +82,44 @@ export function Home() {
   const create = (request: NewProjectRequest) => run(`new-${request.kind}-${request.format}`, () => { if (request.format) localStorage.setItem("layerstage.ratio." + request.kind, request.format); return backend.createProject(request); });
 
   return (
-    <div className="home" data-testid="home">
-      <nav className="home-side">
+    <div className={`home${compact ? " home-compact" : ""}`} data-testid="home">
+      <nav className="home-side" aria-label="Workspace">
         <div className="home-brand">
           <AppMark size={22} />
-          <span>LayerStage</span>
+          <span className="home-nav-label">LayerStage</span>
         </div>
-        <button className="home-nav on">
-          <HomeIcon size={16} /> Home
+        <button className="home-nav on" aria-current="page" aria-label="Home" onClick={() => document.getElementById("studio-heading")?.scrollIntoView({ block: "start" })}>
+          <HomeIcon size={16} /> <span className="home-nav-label">Home</span>
         </button>
-        <button className="home-nav" data-testid="home-connections" onClick={() => openSettings("connections")}>
-          <Bot size={16} /> Connect AI agents
+        <button className="home-nav" data-testid="home-connections" aria-label="Connections" onClick={() => openSettings("connections")}>
+          <Bot size={16} /> <span className="home-nav-label">Connections</span>
         </button>
-        <button className="home-nav" data-testid="home-guide" onClick={() => openSettings("guide")}>
-          <BookOpen size={16} /> How it works
+        <button className="home-nav" data-testid="home-guide" aria-label="Guide" onClick={() => openSettings("guide")}>
+          <BookOpen size={16} /> <span className="home-nav-label">Guide</span>
         </button>
-        <button className="home-nav" data-testid="home-shortcuts" onClick={() => openSettings("shortcuts")}>
-          <Keyboard size={16} /> Shortcuts
+        <button className="home-nav" data-testid="home-shortcuts" aria-label="Shortcuts" onClick={() => openSettings("shortcuts")}>
+          <Keyboard size={16} /> <span className="home-nav-label">Shortcuts</span>
         </button>
-        <button className="home-nav" data-testid="home-settings" onClick={() => openSettings("appearance")}>
-          <Settings size={16} /> Settings
+        <button className="home-nav" data-testid="home-settings" aria-label="Settings" onClick={() => openSettings("appearance")}>
+          <Settings size={16} /> <span className="home-nav-label">Settings</span>
         </button>
         <div className="home-side-foot">
           <UpdateChip />
-          <span className="muted small">Projects and exports are saved on this computer.</span>
-          {backend.kind === "web" && <span className="pill warn">Browser preview · projects are not saved</span>}
+          <button className="home-nav" aria-label={compact ? "Expand navigation" : "Collapse navigation"} aria-expanded={!compact} onClick={() => {
+            setCompact(!compact);
+            localStorage.setItem("layerstage.home.compact", compact ? "0" : "1");
+          }}><PanelLeft size={16} /><span className="home-nav-label">Collapse</span></button>
         </div>
       </nav>
 
       <main className="home-main">
         <CreativeStudio busy={Boolean(busy)} />
-        <h2 className="layer-editor-heading" id="layer-editor-heading"><Layers size={18} /> Layer Editor</h2>
+        <header className="layer-editor-heading">
+          <h2 id="layer-editor-heading"><Layers size={16} /> Layer Editor</h2>
+          {backend.openOther && <button className="btn small ghost" data-testid="home-open" disabled={Boolean(busy)} onClick={() => void run("open", () => backend.openOther!())}>
+            <FolderOpen size={15} /> Open folder
+          </button>}
+        </header>
         <section className="home-create" aria-labelledby="layer-editor-heading">
           <div className="create-card video" data-testid="new-video-card">
             <button className="create-main" data-testid="new-video" disabled={Boolean(busy)} onClick={() => void create({ kind: "video", format: preferredRatio("video") })}>
@@ -120,7 +128,6 @@ export function Home() {
               </span>
               <span className="create-text">
                 <strong>New video <small>{preferredRatio("video")}</small></strong>
-                <span>Timeline, video, music, text and animation</span>
               </span>
               <Plus size={20} className="create-plus" />
             </button>
@@ -140,7 +147,6 @@ export function Home() {
               </span>
               <span className="create-text">
                 <strong>New poster <small>{preferredRatio("image")}</small></strong>
-                <span>Still image with editable layers</span>
               </span>
               <Plus size={20} className="create-plus" />
             </button>
@@ -152,24 +158,6 @@ export function Home() {
                 </button>
               ))}
             </div>
-          </div>
-          <div className="create-side">
-            {backend.openOther && (
-              <button className="side-card" data-testid="home-open" disabled={Boolean(busy)} onClick={() => void run("open", () => backend.openOther!())}>
-                <FolderOpen size={18} />
-                <span>
-                  <strong>Open folder</strong>
-                  <span className="muted small">A LayerStage project on disk</span>
-                </span>
-              </button>
-            )}
-            <button className="side-card" data-testid="home-agents" onClick={() => openSettings("connections")}>
-              <Sparkles size={18} />
-              <span>
-                <strong>Connect an agent</strong>
-                <span className="muted small">Codex, Claude Code, Gemini or Copilot</span>
-              </span>
-            </button>
           </div>
         </section>
         {error && (
@@ -185,7 +173,7 @@ export function Home() {
             <div className="tl-spacer" />
             <div className="search">
               <Search size={13} />
-              <input placeholder="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="home-search" />
+              <input aria-label="Search projects" placeholder="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="home-search" />
             </div>
           </div>
           <div className="project-grid">

@@ -7,7 +7,7 @@
  * token here, and only tokens come back.
  */
 import { randomBytes } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { CREATIVE_FORMATS, type CreativeBrief, type MediaAnalysis } from "@layerstage/core";
 import { completeBrief } from "@layerstage/edits";
@@ -47,14 +47,15 @@ export class CreativeService {
   async remember(files: string[], kind: PickKind): Promise<PickedMedia[]> {
     const out: PickedMedia[] = [];
     for (const file of files.slice(0, MAX_PICKS)) {
+      if (!path.isAbsolute(file) || file.includes("\0") || /^\\\\[.?]\\/.test(file)) continue;
       const ext = path.extname(file).toLowerCase();
       if (!this.extensions(kind).includes(ext)) continue;
-      const bytes = await stat(file).then((s) => s.size, () => -1);
-      if (bytes < 0) continue;
+      const info = await lstat(file).catch(() => undefined);
+      if (!info?.isFile()) continue;
       const mediaKind: PickedMedia["kind"] = VIDEO_EXTENSIONS.includes(ext) ? "video" : AUDIO_EXTENSIONS.includes(ext) ? "audio" : "image";
       const token = randomBytes(12).toString("hex");
       this.picks.set(token, { path: file, kind: mediaKind });
-      out.push({ token, name: path.basename(file), kind: mediaKind, bytes });
+      out.push({ token, name: path.basename(file), kind: mediaKind, bytes: info.size });
     }
     return out;
   }

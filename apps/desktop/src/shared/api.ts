@@ -3,7 +3,7 @@
  * The renderer never gets filesystem or Node access; it can only call these
  * methods, and the main process validates every argument.
  */
-import type { CreativeBrief, CreativeJob, CreativePlan, SceneParam, Patch, PatchResult, ProAspect, ProCategory, ProJob, ProOutput, ProTraceEntry, Project, QaReport, ReferenceFingerprint, ShotCandidate, summarizeTrace, MarkCandidate, ReviewComment, ReviewMark } from "@layerstage/core";
+import type { CreativeBrief, CreativeJob, CreativePlan, SceneParam, Patch, PatchResult, ProAspect, ProCategory, ProJob, ProOutput, ProTraceEntry, Project, QaReport, ReferenceFingerprint, ShotCandidate, StudioDecision, summarizeTrace, MarkCandidate, ReviewComment, ReviewMark } from "@layerstage/core";
 /** A frame comment drawn in the viewer: what was circled, at which frame, and what should change. */
 export interface CommentRequest {
   composition_id: string;
@@ -369,6 +369,7 @@ export interface WorkspaceBridge {
   /** Shows a file picker for Create with AI. Resolves to tokens for the chosen files. */
   styleReferences(pick?: boolean): Promise<StyleReference[]>;
   pickCreativeMedia(kind: PickKind): Promise<PickedMedia[]>;
+  dropCreativeMedia(files: File[]): Promise<PickedMedia[]>;
   /** Creates the project, saves the brief and runs the AI Director. Resolves when the job ends; progress arrives through onDirectorProgress. */
   createWithAi(request: CreateWithAiRequest): Promise<OpenedProject & { ok: boolean; composition_id?: string; error?: string }>;
   /** The open project's Create with AI data, or null when it was not made that way. */
@@ -387,7 +388,7 @@ export interface WorkspaceBridge {
   proState(): Promise<ProState | null>;
   proCancel(): Promise<void>;
   proResume(): Promise<{ ok: true } | { ok: false; error: string }>;
-  proApprove(direction: string): Promise<{ ok: true } | { ok: false; error: string }>;
+  proApprove(direction: string, decision?: StudioDecision): Promise<{ ok: true } | { ok: false; error: string }>;
   proDraftFrame(scene: string, seconds: number, resolution: 540 | 720): Promise<SceneFrameResult>;
   /** A Pro job of the open project changed (tool call, finish). */
   onProChanged(listener: (dir: string) => void): () => void;
@@ -565,6 +566,7 @@ export const IPC = {
   updateChanged: "layerstage:update-changed",
   styleReferences: "layerstage:style-references",
   pickCreativeMedia: "layerstage:pick-creative-media",
+  dropCreativeMedia: "layerstage:drop-creative-media",
   createWithAi: "layerstage:create-with-ai",
   creativeState: "layerstage:creative-state",
   directorAction: "layerstage:director-action",

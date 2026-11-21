@@ -16,6 +16,7 @@ import { LeftPanel, Rail } from "./components/LeftPanel.tsx";
 import { SettingsDialog } from "./components/Settings.tsx";
 import { BottomPanel } from "./components/Timeline.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
+import { StudioPreview } from "./components/StudioPreview.tsx";
 import { Viewer } from "./components/Viewer.tsx";
 import { createAndOpen, goHome, saveThumbnail } from "./actions.ts";
 import { exitFullscreen, fullscreenMode, toggleFullscreen } from "./fullscreen.ts";
@@ -216,6 +217,8 @@ export function App() {
   const project = useEditor((s) => s.project);
   const backend = useEditor((s) => s.backend);
   const screen = useEditor((s) => s.screen);
+  const studio = useEditor((s) => s.workspace === "studio");
+  const dir = useEditor((s) => s.dir);
   const notice = useEditor((s) => s.notice);
   const setNotice = useEditor((s) => s.setNotice);
   const layout = useEditor((s) => s.layout);
@@ -225,6 +228,22 @@ export function App() {
   const activityOpen = usePro((state) => state.open);
   const [activityWidth, setActivityWidth] = useState(345);
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    if (!studio || !dir || screen !== "editor") return;
+    const key = "layerstage.studio.playhead." + dir;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let playhead = { id: useEditor.getState().compositionId, tick: useEditor.getState().tick };
+    const persist = () => localStorage.setItem(key, JSON.stringify(playhead));
+    const unsubscribe = useEditor.subscribe((state, previous) => {
+      if (state.dir !== dir || state.workspace !== "studio") return;
+      playhead = { id: state.compositionId, tick: state.tick };
+      if (state.playing || (state.tick === previous.tick && state.compositionId === previous.compositionId && state.playing === previous.playing)) return;
+      clearTimeout(timer);
+      timer = setTimeout(persist, 240);
+    });
+    window.addEventListener("pagehide", persist);
+    return () => { unsubscribe(); clearTimeout(timer); window.removeEventListener("pagehide", persist); persist(); };
+  }, [studio, dir, screen]);
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener("resize", onResize);
@@ -369,31 +388,36 @@ export function App() {
   // Stills: Canva-style side rail. Videos: CapCut-style tab strip inside the library, no rail.
   const video = comp?.kind === "video";
   const activity = activityOpen ? Math.min(activityWidth, Math.max(255, viewportWidth * .32)) : 0;
-  const showInspector = layout.showInspector && !(activityOpen && layout.showAgent);
+  const topActivity = studio ? 0 : activity;
+  const showInspector = layout.showInspector && (studio ? !layout.showAgent || viewportWidth >= 1150 : !(activityOpen && layout.showAgent));
   const showMedia = layout.showLeft && !(activityOpen && viewportWidth < 1120);
-  const sides = fitPanels(viewportWidth - (activity ? activity + 5 : 0), {
+  const sides = fitPanels(viewportWidth - (topActivity ? topActivity + 5 : 0), {
     rail: video ? 0 : 52,
     left: showMedia ? layout.left : 0,
     inspector: showInspector ? layout.inspector : 0,
     agent: layout.showAgent ? layout.agent : 0,
   });
   const columns = [
+    studio && layout.showAgent ? `${sides.agent}px` : null,
+    studio && layout.showAgent ? "5px" : null,
     video ? null : "52px",
     showMedia ? `${sides.left}px` : null,
     showMedia ? "5px" : null,
     "minmax(0, 1fr)",
     showInspector ? "5px" : null,
     showInspector ? `${sides.inspector}px` : null,
-    activity ? "5px" : null,
-    activity ? `${activity}px` : null,
-    layout.showAgent ? "5px" : null,
-    layout.showAgent ? `${sides.agent}px` : null,
+    topActivity ? "5px" : null,
+    topActivity ? `${topActivity}px` : null,
+    !studio && layout.showAgent ? "5px" : null,
+    !studio && layout.showAgent ? `${sides.agent}px` : null,
   ].filter(Boolean);
 
   return (
-    <div className={`app${video ? " video-app" : ""}`} style={{ gridTemplateRows: `40px minmax(0, 1fr) 5px ${layout.timeline}px` }}>
+    <div className={`app${video ? " video-app" : ""}${studio ? " studio-app" : ""}`} style={{ gridTemplateRows: `40px minmax(0, 1fr) ${layout.timelineCollapsed ? "0px 0px" : `5px ${layout.timeline}px`}` }}>
       <TitleBar />
       <div className="workspace" style={{ gridTemplateColumns: columns.join(" ") }}>
+        {studio && layout.showAgent && <AgentPanel />}
+        {studio && layout.showAgent && <Splitter axis="x" testId="studio-chat-splitter" onDrag={(d) => setLayout({ agent: clamp(layout.agent + d, 300, 560) })} />}
         {!video && <Rail />}
         {showMedia && <LeftPanel />}
         {showMedia && <Splitter axis="x" onDrag={(d) => setLayout({ left: clamp(layout.left + d, 220, 520) })} />}
@@ -406,17 +430,17 @@ export function App() {
               </button>
             </div>
           )}
-          <Viewer />
+          {studio ? <StudioPreview key={dir} dir={dir} /> : <Viewer />}
         </main>
         {showInspector && <Splitter axis="x" onDrag={(d) => setLayout({ inspector: clamp(layout.inspector - d, 250, 480) })} />}
         {showInspector && <Inspector />}
-        {activity > 0 && <Splitter axis="x" onDrag={(delta) => setActivityWidth((width) => clamp(width - delta, 260, 520))} />}
+        {topActivity > 0 && <Splitter axis="x" onDrag={(delta) => setActivityWidth((width) => clamp(width - delta, 260, 520))} />}
         <ProPanel />
-        {layout.showAgent && <Splitter axis="x" onDrag={(d) => setLayout({ agent: clamp(layout.agent - d, 280, 560) })} />}
-        {layout.showAgent && <AgentPanel />}
+        {!studio && layout.showAgent && <Splitter axis="x" onDrag={(d) => setLayout({ agent: clamp(layout.agent - d, 280, 560) })} />}
+        {!studio && layout.showAgent && <AgentPanel />}
       </div>
-      <Splitter axis="y" testId="timeline-splitter" onDrag={(d) => setLayout({ timeline: clamp(layout.timeline - d, 96, 560) })} onDoubleClick={() => setLayout({ timeline: 260 })} />
-      <section className="bottom" data-kind={comp?.kind}>
+      {!layout.timelineCollapsed && <Splitter axis="y" testId="timeline-splitter" onDrag={(d) => setLayout({ timeline: clamp(layout.timeline - d, 96, 560) })} onDoubleClick={() => setLayout({ timeline: 238 })} />}
+      <section className="bottom" data-kind={comp?.kind} hidden={layout.timelineCollapsed}>
         <BottomPanel />
       </section>
       <SettingsDialog />

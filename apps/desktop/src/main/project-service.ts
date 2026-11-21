@@ -148,7 +148,7 @@ export class ProjectService {
     const store = this.requireStore();
     if (!Number.isFinite(seconds) || (resolution !== 540 && resolution !== 720)) return { ok: false, error: "Invalid preview request." };
     const job = await new ProJobs(store.dir).latest();
-    if (job?.status !== "running") return { ok: false, error: "This draft is no longer active." };
+    if (job?.status !== "running" && job?.status !== "paused") return { ok: false, error: "This draft is no longer active." };
     const { fps, width, height, duration_seconds } = job.target;
     const scene = (await draftSceneSources(store.dir, job.job_id, duration_seconds)).find((item) => item.id === id);
     if (!scene || this.store !== store) return { ok: false, error: "The draft scene is unavailable." };

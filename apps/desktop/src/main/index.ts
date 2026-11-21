@@ -171,6 +171,10 @@ function registerIpc() {
     const result = await dialog.showOpenDialog(mainWindow!, { title, properties: kind === "footage" ? ["openFile", "multiSelections"] : ["openFile"], filters: [{ name: title, extensions: exts }] });
     return result.canceled ? [] : creative.remember(result.filePaths, kind);
   });
+  handle(IPC.dropCreativeMedia, (files: unknown) => {
+    if (!Array.isArray(files) || files.length > 200 || files.some((file) => typeof file !== "string")) throw new Error("Invalid dropped media.");
+    return creative.remember([...new Set<string>(files)], "footage");
+  });
   handle(IPC.createWithAi, async (request: CreateWithAiRequest) => {
     const outcome = await creative.create(
       request,
@@ -218,7 +222,7 @@ function registerIpc() {
   handle(IPC.proState, async () => (service.dir ? pro.state(service.dir) : null));
   handle(IPC.proDraftFrame, (id: string, seconds: number, resolution: 540 | 720) => service.proDraftFrame(id, seconds, resolution));
   handle(IPC.proResume, async () => service.dir ? pro.resume(service.dir) : { ok: false, error: "Open a project first." });
-  handle(IPC.proApprove, async (direction: string) => service.dir ? pro.approve(service.dir, direction) : { ok: false, error: "Open a project first." });
+  handle(IPC.proApprove, async (direction: unknown, decision?: unknown) => service.dir ? pro.approve(service.dir, direction, decision) : { ok: false, error: "Open a project first." });
   handle(IPC.proCancel, async () => {
     if (!service.dir) return;
     const state = await pro.state(service.dir);

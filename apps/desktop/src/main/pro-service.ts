@@ -7,8 +7,9 @@
  * failed Pro production, even if the agent built something natively.
  */
 import { randomUUID } from "node:crypto";
-import { ProjectStore, ProJobs, detectCapabilities, draftSceneSources, sceneBindings } from "@layerstage/engine";
-import { ASPECT_SIZES, PRO_ASPECTS, PRO_CATEGORIES, PRO_OUTPUTS, TICKS_PER_SECOND, aspectOf, findComposition, proTarget, summarizeTrace, type ProJob, type ProTarget } from "@layerstage/core";
+import { readFile } from "node:fs/promises";
+import { ProjectStore, ProJobs, detectCapabilities, draftSceneSources, resolveInside, sceneBindings } from "@layerstage/engine";
+import { ASPECT_SIZES, PRO_ASPECTS, PRO_CATEGORIES, PRO_OUTPUTS, StudioDecision, StudioDirections, TICKS_PER_SECOND, aspectOf, findComposition, proTarget, summarizeTrace, type ProJob, type ProTarget } from "@layerstage/core";
 import { PRO_STRATEGIES, strategyBrief, techniqueStatus, type Capability } from "@layerstage/edits";
 import type { AgentEvent, AgentId, ModelSelection, TurnModel } from "@layerstage/agents";
 import type { ProStartRequest, ProState } from "../shared/api.ts";
@@ -17,6 +18,17 @@ const MAX_PROMPT = 20000;
 const MAX_FIXES = 2;
 type Running = { job_id: string; agent: AgentId; dir: string; selection: ModelSelection; model?: TurnModel; storyboard?: string; settling?: boolean };
 type SendResult = { ok: true } | { ok: false; error: string };
+
+async function loadDirections(dir: string, job: ProJob) {
+  try {
+    const file = await resolveInside(dir, `creative/workspace/${job.job_id}/directions.json`);
+    const parsed = StudioDirections.safeParse(JSON.parse(await readFile(file, "utf8")));
+    if (!parsed.success) return undefined;
+    const scenes = await draftSceneSources(dir, job.job_id, job.target.duration_seconds);
+    if (parsed.data.directions.every((direction) => scenes.some((scene) => scene.id === direction.preview_scene))) return parsed.data;
+  } catch { return undefined; }
+  return undefined;
+}
 
 export class ProService {
   /** Running job per project folder, with the agent producing it. */
@@ -66,7 +78,7 @@ export class ProService {
     const store = await ProjectStore.open(dir);
     const project = await store.reload();
     const target = await resolveTarget(store, request, seconds);
-    const references = (Array.isArray(request.reference_assets) ? request.reference_assets : []).filter((id) => typeof id === "string" && project.assets[id]?.kind === "video").slice(0, 10);
+    const references = (Array.isArray(request.reference_assets) ? request.reference_assets : []).filter((id) => typeof id === "string" && ["video", "image"].includes(project.assets[id]?.kind ?? "")).slice(0, 10);
     const assets = (Array.isArray(request.assets) ? request.assets : Object.keys(project.assets)).filter((id) => typeof id === "string" && project.assets[id] && project.assets[id]!.kind !== "font" && !references.includes(id)).slice(0, 400);
     const caps = await detectCapabilities(store, await this.programs());
     const jobs = new ProJobs(dir);
@@ -145,7 +157,7 @@ export class ProService {
     }
   }
 
-  async approve(dir: string, direction: unknown): Promise<SendResult> {
+  async approve(dir: string, direction: unknown, decision?: unknown): Promise<SendResult> {
     if (this.starting.has(dir) || this.running.has(dir)) return { ok: false, error: "A production is already working." };
     if (typeof direction !== "string" || direction.length > 2000) return { ok: false, error: "Enter up to 2,000 characters of direction." };
     this.starting.add(dir);
@@ -157,7 +169,14 @@ export class ProService {
       await this.validateModel(job.agent as AgentId, job.model?.active ?? job.model?.requested);
       const store = await ProjectStore.open(dir);
       const caps = await detectCapabilities(store, await this.programs());
-      const checkpoint = await jobs.saveCheckpoint(job, "running", { ...job.collaboration, stage: "approved", direction: direction.trim() });
+      const options = job.collaboration.options;
+      const parsed = StudioDecision.safeParse(decision);
+      if (decision !== undefined && !parsed.success) return { ok: false, error: "Choose a saved direction or Auto decide." };
+      const choice: StudioDecision | undefined = parsed.success ? parsed.data : (options ? { direction: "auto" } : undefined);
+      if (choice && (!options || (choice.direction !== "auto" && !options.directions.some((item) => item.id === choice.direction)) || (choice.answer && !options.question?.options.includes(choice.answer)))) {
+        return { ok: false, error: "This choice is unavailable in the saved storyboard." };
+      }
+      const checkpoint = await jobs.saveCheckpoint(job, "running", { ...job.collaboration, stage: "approved", direction: direction.trim(), ...(choice && { decision: choice }) });
       return this.runJob(dir, checkpoint, proTurnText(checkpoint, store.project, caps));
     } catch (error) {
       return { ok: false, error: (error as Error).message };
@@ -195,8 +214,10 @@ export class ProService {
       const job = await jobs.read(r.job_id);
       if (!job || this.running.get(r.dir) !== r) continue;
       if (r.storyboard !== undefined && !problem) {
-        if (!r.storyboard.trim()) await jobs.finish(r.job_id, "failed", { error: "The agent finished without a storyboard.", model: r.model });
-        else await jobs.saveCheckpoint(job, "paused", { stage: "planning", storyboard: r.storyboard.trim() }, r.model);
+        const options = await loadDirections(r.dir, job);
+        const storyboard = r.storyboard.trim() || options?.directions.map((direction) => `${direction.title}\n${direction.concept}\n${direction.pacing}`).join("\n\n");
+        if (!storyboard) await jobs.finish(r.job_id, "failed", { error: "The agent finished without a storyboard.", model: r.model });
+        else await jobs.saveCheckpoint(job, "paused", { stage: "planning", storyboard, ...(options && { options }) }, r.model);
         this.running.delete(r.dir);
         this.notify(r.dir);
         continue;
@@ -303,7 +324,7 @@ export class ProService {
     const sources = b?.production.sources?.map(({ asset_id: _a, ...s }) => s);
     const model = this.running.get(dir)?.model;
     const variants = job.variant ? all.filter((item) => item.variant?.group === job.variant!.group && item.result).reverse().map((item) => item.result!) : undefined;
-    const draftScenes = job.status === "running" ? (await draftSceneSources(dir, job.job_id, job.target.duration_seconds)).map(({ id, name, duration }) => ({ id, name, duration })) : undefined;
+    const draftScenes = job.status === "running" || job.status === "paused" ? (await draftSceneSources(dir, job.job_id, job.target.duration_seconds)).map(({ id, name, duration }) => ({ id, name, duration })) : undefined;
     return { ...(sources ? { sources } : {}), variants, draftScenes, job: model ? { ...job, model } : job, trace: trace.slice(-200), summary: summarizeTrace(trace), strategy: PRO_STRATEGIES[job.target.category].name, capabilities: caps ?? { have: [], details: {}, missing: {} }, techniques, running: this.running.has(dir) };
   }
 }
@@ -332,6 +353,9 @@ async function resolveTarget(store: ProjectStore, request: ProStartRequest, seco
 /** The message the agent receives: the whole contract, in its own words. */
 export function proTurnText(job: ProJob, project: ProjectStore["project"], caps: { have: string[]; details: Record<string, string>; missing: Record<string, string> }): string {
   const t = job.target;
+  const decision = job.collaboration?.decision;
+  const options = job.collaboration?.options;
+  const chosen = options?.directions.find((item) => item.id === (decision?.direction === "auto" ? options.recommended : decision?.direction));
   const comp = findComposition(project, t.composition_id);
   const others = project.compositions.filter((c) => c.composition_id !== t.composition_id).map((c) => `${c.composition_id} (${c.stage.width}×${c.stage.height}${aspectOf(c.stage.width, c.stage.height) ? `, ${aspectOf(c.stage.width, c.stage.height)}` : ""})`);
   const assets = job.assets.map((id) => {
@@ -367,10 +391,13 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
     "",
     job.variant ? `This is variant ${job.variant.index} of ${job.variant.count}. Give it an independent storyboard, composition system, shot rhythm and creative angle. Keep earlier compositions intact. A palette swap is insufficient.` : null,
     job.collaboration?.stage === "approved" ? `The person approved the saved storyboard below.${job.collaboration.direction ? ` Direction: ${job.collaboration.direction}\n` : "\n"}${job.collaboration.storyboard ?? ""}` : null,
+    chosen ? `Chosen visual direction: ${chosen.title}. ${chosen.concept} Pacing: ${chosen.pacing}. Treat the preview scene as a reference for this job, then write final scene sources separately.` : null,
+    decision?.answer && options?.question ? `The person answered “${options.question.prompt}” with “${decision.answer}”.` : null,
     ...(job.collaboration?.stage === "planning" ? [
       "Storyboard checkpoint: call production_workspace for the contract and inspect the reference using reference_profile (or reference_analyze for links) where available. Separate measured findings from visual interpretation. Anchor creative observations to timestamps.",
-      "In your reply, present two or three different directions and recommend one. Include a timed storyboard with independent picture cuts, narration and sound cues, the intended subjects and assets, transitions and a short rights or availability note. If variants were requested, propose a different direction for each.",
-      "End your reply after the plan. The person will approve or give direction in LayerStage before source production.",
+      "Write two original, visibly different 1–2 second HTML previews to scenes/direction-a/index.html and scenes/direction-b/index.html with window.layerstage.seek(t). Use the actual target framing and give each preview a different subject, spatial arrangement and motion idea. This checkpoint permits those preview files and directions.json only.",
+      'Write directions.json as UTF-8 JSON shaped like {"directions":[{"id":"a","title":"Short title","concept":"What we see and why","pacing":"How the picture changes","preview_scene":"direction-a"},{"id":"b","title":"Second title","concept":"A different visible concept","pacing":"A different rhythm","preview_scene":"direction-b"}],"recommended":"a","question":{"prompt":"One consequential choice","options":["Option one","Option two"]}}. Omit question when the brief already resolves it.',
+      "Save directions.json before returning your timed picture beats, narration and sound cues, sources, and question if needed. LayerStage previews the draft sources directly. Skip encoding and importing production video at this checkpoint. Wait for approval before writing the final timeline.",
     ] : [
     "Steps:",
     "1. production_workspace: read the target, strategy, techniques (with what is available) and the README.",

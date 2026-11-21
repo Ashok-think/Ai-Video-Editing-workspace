@@ -612,7 +612,7 @@ export async function draftSceneSources(projectDir: string, jobId: string, secon
       const entry = await resolveInside(root, declared?.type === "creative" ? declared.entry ?? "index.html" : "index.html");
       if (!(await stat(entry)).isFile()) return undefined;
       return {
-        id, name: declared?.name ?? id, duration: Math.min(seconds, declared?.duration ?? seconds),
+        id, name: declared?.name ?? id, duration: Math.min(seconds, declared?.duration ?? (/^direction-[ab]$/.test(id) ? 2 : seconds)),
         root, entry, params: resolveSceneParams(declared?.type === "creative" ? declared.params ?? [] : []),
       };
     } catch {

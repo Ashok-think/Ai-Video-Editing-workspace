@@ -34,9 +34,10 @@ export const usePro = create<ProUi>((set, get) => ({
   },
   hide: () => set({ open: false }),
   async refresh() {
-    const backend = useEditor.getState().backend;
+    const { backend, dir } = useEditor.getState();
     if (!backend) return;
     const state = await backend.proState().catch(() => null);
+    if (useEditor.getState().dir !== dir) return;
     set({ state });
     const job = state?.job;
     if (job?.status === "succeeded" && job.result && !opened.has(job.job_id)) {
@@ -44,6 +45,8 @@ export const usePro = create<ProUi>((set, get) => ({
       // The import changed the project on disk; the watcher brings it in. Open the result once it is there.
       const select = (tries: number) => {
         const s = useEditor.getState();
+        if (s.dir !== dir) return;
+        if (s.compositionId === job.result!.composition_id) return;
         if (s.project?.compositions.some((c) => c.composition_id === job.result!.composition_id)) s.selectComposition(job.result!.composition_id);
         else if (tries > 0) setTimeout(() => select(tries - 1), 300);
       };
@@ -108,8 +111,8 @@ export function ProPanel() {
           {!state.running && (canRetry || job.status === "running" || (job.status === "succeeded" && job.variant && job.variant.index < job.variant.count)) && <button className="btn small" onClick={() => { setResumeError(""); void backend.proResume().then(async (result) => { if (!result.ok) setResumeError(result.error); await usePro.getState().refresh(); }).catch((error: Error) => setResumeError(error.message)); }}>{canRetry ? "Retry saved production" : "Resume saved production"}</button>}
           {resumeError && <p role="alert" className="warning">{resumeError}</p>}
           {job.model && <ModelReceipt model={job.model} />}
-          {job.status === "paused" && job.collaboration?.storyboard && <StoryboardApproval key={job.job_id} job={job} storyboard={job.collaboration.storyboard} />}
-          {Boolean(state.draftScenes?.length) && <DraftScenePreview key={job.job_id} scenes={state.draftScenes!} fps={t.fps} />}
+          {job.status === "paused" && job.collaboration?.storyboard && <StoryboardApproval key={`approval-${job.job_id}`} job={job} storyboard={job.collaboration.storyboard} />}
+          {Boolean(state.draftScenes?.length) && <DraftScenePreview key={`draft-${job.job_id}`} scenes={state.draftScenes!} fps={t.fps} />}
           {Boolean(state.variants?.length) && <div className="row-actions" aria-label="Finished variants">
             {state.variants?.map((variant, i) => {
               const composition = project?.compositions.find((item) => item.composition_id === variant.composition_id);
@@ -204,7 +207,7 @@ export function ProPanel() {
   );
 }
 
-function DraftScenePreview({ scenes, fps }: { scenes: NonNullable<ProState["draftScenes"]>; fps: number }) {
+export function DraftScenePreview({ scenes, fps }: { scenes: NonNullable<ProState["draftScenes"]>; fps: number }) {
   const backend = useEditor((state) => state.backend);
   const [open, setOpen] = useState(false);
   const [id, setId] = useState("");
@@ -253,13 +256,36 @@ function DraftScenePreview({ scenes, fps }: { scenes: NonNullable<ProState["draf
 
 function StoryboardApproval({ job, storyboard }: { job: NonNullable<ProState["job"]>; storyboard: string }) {
   const [direction, setDirection] = useState("");
+  const [selected, setSelected] = useState("auto");
+  const [answer, setAnswer] = useState("");
+  const [frames, setFrames] = useState<Record<string, SceneFrameResult>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const options = job.collaboration?.options;
+  const first = options?.directions[0].preview_scene;
+  const second = options?.directions[1].preview_scene;
+  useEffect(() => {
+    const backend = useEditor.getState().backend;
+    if (!backend || !first || !second) return;
+    let current = true;
+    void (async () => {
+      for (const scene of [first, second]) {
+        if (!current) return;
+        try {
+          const frame = await backend.proDraftFrame(scene, .5, 540);
+          if (current) setFrames((saved) => ({ ...saved, [scene]: frame }));
+        } catch (problem) {
+          if (current) setFrames((saved) => ({ ...saved, [scene]: { ok: false, error: (problem as Error).message } }));
+        }
+      }
+    })();
+    return () => { current = false; };
+  }, [first, second]);
   const approve = async () => {
     setBusy(true);
     setError("");
     try {
-      const result = await useEditor.getState().backend!.proApprove(direction);
+      const result = await useEditor.getState().backend!.proApprove(direction, options ? { direction: selected, ...(answer && { answer }) } : undefined);
       if (!result.ok) setError(result.error);
       await usePro.getState().refresh();
     } catch (problem) {
@@ -270,7 +296,26 @@ function StoryboardApproval({ job, storyboard }: { job: NonNullable<ProState["jo
   };
   return <section className="storyboard-approval" data-testid="storyboard-approval">
     <h3>Review storyboard</h3>
-    <Markdown text={storyboard} />
+    {options ? <>
+      <fieldset className="studio-directions" disabled={busy}>
+        <legend>Visual direction</legend>
+        {options.directions.map((item) => {
+          const frame = frames[item.preview_scene];
+          return <label key={item.id} className="studio-direction">
+            <span><input type="radio" name="studio-direction" aria-label={item.title} data-testid={`studio-direction-${item.id}`} value={item.id} checked={selected === item.id} onChange={() => setSelected(item.id)} /> <strong>{item.title}</strong></span>
+            {frame?.ok ? <img src={frame.url} alt={`Rendered preview for ${item.title}`} /> : <span className="muted small" role="status">{frame ? "Preview unavailable" : "Rendering preview…"}</span>}
+            <span>{item.concept}</span><small className="muted">{item.pacing}</small>
+          </label>;
+        })}
+        <label><input type="radio" name="studio-direction" checked={selected === "auto"} onChange={() => setSelected("auto")} /> Auto decide</label>
+      </fieldset>
+      {options.question && <label className="field studio-question"><span>{options.question.prompt}</span>
+        <select value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} disabled={busy}>
+          <option value="">Auto decide</option>{options.question.options.map((text) => <option key={text}>{text}</option>)}
+        </select>
+      </label>}
+      <details><summary>Read the timed plan</summary><Markdown text={storyboard} /></details>
+    </> : <Markdown text={storyboard} />}
     <label className="field"><span className="field-label">Direction or notes for {job.agent}</span>
       <textarea value={direction} onChange={(event) => setDirection(event.target.value)} maxLength={2000} rows={2} />
     </label>

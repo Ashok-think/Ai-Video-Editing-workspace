@@ -51,9 +51,19 @@ export function Splitter({ axis, onDrag, onDoubleClick, testId }: { axis: "x" | 
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={() => setActive(false)}
+      onLostPointerCapture={() => setActive(false)}
       onDoubleClick={onDoubleClick}
       role="separator"
+      tabIndex={0}
+      aria-label={axis === "x" ? "Resize side panel" : "Resize timeline"}
       aria-orientation={axis === "x" ? "vertical" : "horizontal"}
+      onKeyDown={(event) => {
+        const direction = axis === "x" ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+        if (!direction.includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onDrag(event.key === direction[0] ? -16 : 16);
+      }}
     />
   );
 }

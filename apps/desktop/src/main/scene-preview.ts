@@ -49,7 +49,7 @@ export class ScenePreview {
     const win = new BrowserWindow({
       show: false, frame: false, useContentSize: true, enableLargerThanScreen: true,
       width, height, paintWhenInitiallyHidden: true,
-      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, session: partition, backgroundThrottling: false, spellcheck: false, zoomFactor },
+      webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, session: partition, backgroundThrottling: false, spellcheck: false, zoomFactor },
     });
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
@@ -103,13 +103,9 @@ export class ScenePreview {
         const scene = window.layerstage;
         if (typeof scene?.seek === "function") await scene.seek(time);
         else for (const animation of document.getAnimations()) { animation.pause(); animation.currentTime = time * 1000; }
-        // Offscreen Chromium may defer an animation frame while other windows
-        // have focus. Flush layout, allow one paint, then request compositor capture.
-        document.documentElement.getBoundingClientRect();
-        await new Promise((done) => {
-          const fallback = setTimeout(done, 48);
-          requestAnimationFrame(() => { clearTimeout(fallback); done(); });
-        });
+        // Use the same paint sequence as final rendering so the canvas and DOM
+        // are committed at the requested time before the preview is captured.
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
         return Array.from(document.querySelectorAll("[data-layerstage-id]")).slice(0, 100).flatMap((element) => {
           const box = element.getBoundingClientRect();
           if (!box.width || !box.height || getComputedStyle(element).visibility !== "visible") return [];
@@ -127,6 +123,7 @@ export class ScenePreview {
       timing.seek = performance.now() - seekStarted;
       const captureStarted = performance.now();
       const { width, height } = previewSize(input, resolution);
+      contents.invalidate();
       const image = await timed(contents.capturePage(undefined, { stayHidden: true }));
       timing.capture = performance.now() - captureStarted;
       const encodeStarted = performance.now();

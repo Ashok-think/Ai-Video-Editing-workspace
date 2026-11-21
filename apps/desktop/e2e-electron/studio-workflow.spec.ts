@@ -41,13 +41,17 @@ test("approval survives a restart, keeps the requested model and builds three va
     await page.getByTestId("create-effort").selectOption("high");
     await page.getByTestId("ai-start").click();
     await expect(page.getByTestId("pro-status")).toHaveText("paused", { timeout: 45_000 });
-    await expect(page.getByTestId("storyboard-approval")).toContainText("Direction 3");
+    await expect(page.getByTestId("storyboard-approval").getByRole("img")).toHaveCount(2, { timeout: 20_000 });
+    const firstPreview = await page.getByRole("img", { name: "Rendered preview for Orbital survey" }).getAttribute("src");
+    const secondPreview = await page.getByRole("img", { name: "Rendered preview for Mission archive" }).getAttribute("src");
+    expect(firstPreview).not.toBe(secondPreview);
     expect((await projectJson(folder)).compositions[0]?.nodes).toHaveLength(0);
     await app.close();
     ({ app, page } = await launch(dir));
     await page.getByTestId("project-Studio video").getByRole("button").first().click();
     await page.getByTestId("open-pro").click();
-    await expect(page.getByTestId("storyboard-approval")).toContainText("Direction 1");
+    await page.getByTestId("studio-direction-archive").check();
+    await page.getByLabel("What should carry the story?").selectOption("Music first");
     await page.getByRole("textbox", { name: "Direction or notes for codex" }).fill("Make direction 1 the first variant.");
     await page.getByTestId("storyboard-approve").click();
     await expect(page.getByRole("button", { name: "Open variant 3" })).toBeVisible({ timeout: 150_000 });
@@ -59,7 +63,7 @@ test("approval survives a restart, keeps the requested model and builds three va
     expect(new Set(jobs.map((job) => job.result?.composition_id)).size).toBe(3);
     for (const job of jobs) {
       expect(job.model).toMatchObject({ requested: { model: "test-deep", effort: "high" }, active: { model: "test-deep", effort: "high" } });
-      expect(job.collaboration).toMatchObject({ stage: "approved", direction: "Make direction 1 the first variant." });
+      expect(job.collaboration).toMatchObject({ stage: "approved", direction: "Make direction 1 the first variant.", decision: { direction: "archive", answer: "Music first" } });
     }
     if (proof) await page.screenshot({ path: path.join(proof, "studio-three-variants.png") });
     await page.getByRole("button", { name: "Open variant 1" }).click();

@@ -114,6 +114,7 @@ export interface Backend {
   onUpdateChange(listener: (state: UpdateState) => void): () => void;
   styleReferences?: WorkspaceBridge["styleReferences"];
   pickCreativeMedia(kind: PickKind): Promise<PickedMedia[]>;
+  dropCreativeMedia?: WorkspaceBridge["dropCreativeMedia"];
   createWithAi(request: CreateWithAiRequest): Promise<{ project: Project; dir: string; ok: boolean; composition_id?: string; error?: string }>;
   creativeState(): Promise<CreativeState | null>;
   directorAction(action: DirectorAction, arg?: unknown): Promise<void>;
@@ -172,6 +173,7 @@ export function desktopBackend(): Backend | undefined {
     createProject: (request) => bridge.createProject(request),
     styleReferences: (pick) => bridge.styleReferences(pick),
     pickCreativeMedia: (kind) => bridge.pickCreativeMedia(kind),
+    dropCreativeMedia: (files) => bridge.dropCreativeMedia(files),
     createWithAi: (request) => bridge.createWithAi(request),
     creativeState: () => bridge.creativeState(),
     directorAction: (action, arg) => bridge.directorAction(action, arg),
@@ -184,7 +186,7 @@ export function desktopBackend(): Backend | undefined {
     proState: () => bridge.proState(),
     proCancel: () => bridge.proCancel(),
     proResume: () => bridge.proResume(),
-    proApprove: (direction) => bridge.proApprove(direction),
+    proApprove: (direction, decision) => bridge.proApprove(direction, decision),
     proDraftFrame: (id, seconds, resolution) => bridge.proDraftFrame(id, seconds, resolution),
     onProChanged: (listener) => bridge.onProChanged(listener),
     exportCancel: () => bridge.exportCancel(),
