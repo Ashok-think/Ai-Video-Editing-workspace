@@ -439,7 +439,7 @@ export function App() {
         {!studio && layout.showAgent && <Splitter axis="x" onDrag={(d) => setLayout({ agent: clamp(layout.agent - d, 280, 560) })} />}
         {!studio && layout.showAgent && <AgentPanel />}
       </div>
-      {!layout.timelineCollapsed && <Splitter axis="y" testId="timeline-splitter" onDrag={(d) => setLayout({ timeline: clamp(layout.timeline - d, 96, 560) })} onDoubleClick={() => setLayout({ timeline: 238 })} />}
+      {!layout.timelineCollapsed && <Splitter axis="y" testId="timeline-splitter" onDrag={(d) => setLayout({ timeline: clamp(layout.timeline - d, 96, 560) })} onDoubleClick={() => setLayout({ timeline: studio ? 238 : 260 })} />}
       <section className="bottom" data-kind={comp?.kind} hidden={layout.timelineCollapsed}>
         <BottomPanel />
       </section>

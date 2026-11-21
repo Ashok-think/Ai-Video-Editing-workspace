@@ -4,7 +4,7 @@ import { preferredRatio } from "../studio-target.ts";
  * up an AI agent. Shown when the app starts and from File → Home.
  */
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Bot, Clapperboard, Copy, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, ListX, MoreHorizontal, PanelLeft, Pencil, Plus, Search, Settings, Trash2 } from "lucide-react";
+import { BookOpen, Bot, Clapperboard, Copy, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, ListX, MoreHorizontal, PanelLeft, Pencil, Plus, Search, Settings, Sparkles, Trash2 } from "lucide-react";
 import type { NewProjectFormat, NewProjectRequest, RecentProject } from "../../../shared/api.ts";
 import { STYLES } from "@layerstage/edits";
 import { TEMPLATE_COPY, createFromTemplate } from "../actions.ts";
@@ -12,7 +12,7 @@ import { useSettings } from "../settings.ts";
 import { useEditor } from "../store.ts";
 import { AppMark, MenuButton, Modal } from "./common.tsx";
 import { UpdateChip } from "./UpdateNotice.tsx";
-import { CreativeStudio, CreateWithAiSection } from "./CreateWithAi.tsx";
+import { CreativeStudio, CreativeStudioCard, CreateWithAiSection } from "./CreateWithAi.tsx";
 
 const VIDEO_FORMATS: { format: NewProjectFormat; label: string; hint: string }[] = [
   { format: "9:16", label: "9:16", hint: "Reels, Shorts, TikTok" },
@@ -58,6 +58,9 @@ export function Home() {
   const [error, setError] = useState<string>();
   const [deleting, setDeleting] = useState<RecentProject>();
   const [compact, setCompact] = useState(() => localStorage.getItem("layerstage.home.compact") === "1");
+  // Home shows the studio as a card; "Open Creative Studio" switches to the studio page ("Back to projects" returns).
+  const [studioOpen, setStudioOpen] = useState(false);
+  const narrow = studioOpen && compact;
 
   const refresh = () => backend?.listRecent().then(setProjects, (e: Error) => setError(e.message));
   useEffect(() => {
@@ -82,20 +85,20 @@ export function Home() {
   const create = (request: NewProjectRequest) => run(`new-${request.kind}-${request.format}`, () => { if (request.format) localStorage.setItem("layerstage.ratio." + request.kind, request.format); return backend.createProject(request); });
 
   return (
-    <div className={`home${compact ? " home-compact" : ""}`} data-testid="home">
+    <div className={`home${studioOpen ? " home-studio" : ""}${narrow ? " home-compact" : ""}`} data-testid="home">
       <nav className="home-side" aria-label="Workspace">
         <div className="home-brand">
           <AppMark size={22} />
           <span className="home-nav-label">LayerStage</span>
         </div>
-        <button className="home-nav on" aria-current="page" aria-label="Home" onClick={() => document.getElementById("studio-heading")?.scrollIntoView({ block: "start" })}>
+        <button className="home-nav on" aria-current="page" aria-label="Home" onClick={() => setStudioOpen(false)}>
           <HomeIcon size={16} /> <span className="home-nav-label">Home</span>
         </button>
-        <button className="home-nav" data-testid="home-connections" aria-label="Connections" onClick={() => openSettings("connections")}>
-          <Bot size={16} /> <span className="home-nav-label">Connections</span>
+        <button className="home-nav" data-testid="home-connections" aria-label="Connect AI agents" onClick={() => openSettings("connections")}>
+          <Bot size={16} /> <span className="home-nav-label">Connect AI agents</span>
         </button>
-        <button className="home-nav" data-testid="home-guide" aria-label="Guide" onClick={() => openSettings("guide")}>
-          <BookOpen size={16} /> <span className="home-nav-label">Guide</span>
+        <button className="home-nav" data-testid="home-guide" aria-label="How it works" onClick={() => openSettings("guide")}>
+          <BookOpen size={16} /> <span className="home-nav-label">How it works</span>
         </button>
         <button className="home-nav" data-testid="home-shortcuts" aria-label="Shortcuts" onClick={() => openSettings("shortcuts")}>
           <Keyboard size={16} /> <span className="home-nav-label">Shortcuts</span>
@@ -105,121 +108,144 @@ export function Home() {
         </button>
         <div className="home-side-foot">
           <UpdateChip />
-          <button className="home-nav" aria-label={compact ? "Expand navigation" : "Collapse navigation"} aria-expanded={!compact} onClick={() => {
-            setCompact(!compact);
-            localStorage.setItem("layerstage.home.compact", compact ? "0" : "1");
-          }}><PanelLeft size={16} /><span className="home-nav-label">Collapse</span></button>
+          {studioOpen ? (
+            <button className="home-nav" aria-label={compact ? "Expand navigation" : "Collapse navigation"} aria-expanded={!compact} onClick={() => {
+              setCompact(!compact);
+              localStorage.setItem("layerstage.home.compact", compact ? "0" : "1");
+            }}><PanelLeft size={16} /><span className="home-nav-label">Collapse</span></button>
+          ) : (
+            <span className="muted small">Projects and exports are saved on this computer.</span>
+          )}
         </div>
       </nav>
 
       <main className="home-main">
-        <CreativeStudio busy={Boolean(busy)} />
-        <header className="layer-editor-heading">
-          <h2 id="layer-editor-heading"><Layers size={16} /> Layer Editor</h2>
-          {backend.openOther && <button className="btn small ghost" data-testid="home-open" disabled={Boolean(busy)} onClick={() => void run("open", () => backend.openOther!())}>
-            <FolderOpen size={15} /> Open folder
-          </button>}
-        </header>
-        <section className="home-create" aria-labelledby="layer-editor-heading">
-          <div className="create-card video" data-testid="new-video-card">
-            <button className="create-main" data-testid="new-video" disabled={Boolean(busy)} onClick={() => void create({ kind: "video", format: preferredRatio("video") })}>
-              <span className="create-icon">
-                <Film size={22} />
-              </span>
-              <span className="create-text">
-                <strong>New video <small>{preferredRatio("video")}</small></strong>
-              </span>
-              <Plus size={20} className="create-plus" />
-            </button>
-            <div className="format-row">
-              {VIDEO_FORMATS.map((f) => (
-                <button key={f.format} className="format-chip" data-testid={`new-video-${f.format}`} title={f.hint} disabled={Boolean(busy)} onClick={() => void create({ kind: "video", format: f.format })}>
-                  <span className={`ratio r-${f.format.replace(":", "-")}`} />
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="create-card poster" data-testid="new-poster-card">
-            <button className="create-main" data-testid="new-poster" disabled={Boolean(busy)} onClick={() => void create({ kind: "image", format: preferredRatio("image") })}>
-              <span className="create-icon">
-                <ImageIcon size={22} />
-              </span>
-              <span className="create-text">
-                <strong>New poster <small>{preferredRatio("image")}</small></strong>
-              </span>
-              <Plus size={20} className="create-plus" />
-            </button>
-            <div className="format-row">
-              {POSTER_FORMATS.map((f) => (
-                <button key={f.format} className="format-chip" data-testid={`new-poster-${f.format}`} title={f.hint} disabled={Boolean(busy)} onClick={() => void create({ kind: "image", format: f.format })}>
-                  <span className={`ratio r-${f.format.replace(":", "-")}`} />
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </section>
-        {error && (
-          <p className="warning" data-testid="home-error">
-            {error}
-          </p>
-        )}
-
-        <section className="home-projects">
-          <div className="home-projects-head">
-            <h2>Recent Projects</h2>
-            <span className="muted small">{projects ? `${projects.length}` : ""}</span>
-            <div className="tl-spacer" />
-            <div className="search">
-              <Search size={13} />
-              <input aria-label="Search projects" placeholder="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="home-search" />
-            </div>
-          </div>
-          <div className="project-grid">
-            {shown.map((p) => (
-              <ProjectCard
-                key={p.dir}
-                project={p}
-                busy={busy === p.dir}
-                onOpen={() => void run(p.dir, () => backend.openRecent(p.dir))}
-                onRename={async (name) => {
-                  await backend.renameProject(p.dir, name).catch((e: Error) => setError(e.message));
-                  void refresh();
-                }}
-                onDuplicate={async () => {
-                  await backend.duplicateProject(p.dir).catch((e: Error) => setError(e.message));
-                  void refresh();
-                }}
-                onRemove={
-                  p.example
-                    ? undefined
-                    : async () => {
-                        await backend.removeRecent(p.dir);
-                        void refresh();
-                      }
-                }
-                onDelete={p.example ? undefined : () => setDeleting(p)}
-              />
-            ))}
-            {projects && shown.length === 0 && <p className="empty">{query ? `No project matches “${query}”.` : "No projects yet. Start a new video or poster above."}</p>}
-          </div>
-        </section>
-        <section className="home-templates">
-          <div className="home-projects-head">
-            <h2>Start from a template</h2>
-          </div>
-          <div className="template-row" data-testid="home-templates">
-            {STYLES.map((s) => (
-              <button key={s.id} className={`template-card tpl-${s.id}`} data-testid={`home-template-${s.id}`} disabled={Boolean(busy)} onClick={() => void (setBusy(s.id), createFromTemplate(s.id).finally(() => setBusy(undefined)))}>
-                <span className="template-art"><span>{TEMPLATE_COPY[s.id].title}</span></span>
-                <strong>{s.name}</strong>
-                <span className="muted small">{s.description}</span>
+        {studioOpen ? <CreativeStudio busy={Boolean(busy)} onClose={() => setStudioOpen(false)} /> : <>
+          <CreativeStudioCard busy={Boolean(busy)} onOpen={() => setStudioOpen(true)} />
+          <header className="layer-editor-heading">
+            <h2 id="layer-editor-heading"><Layers size={18} /> Layer Editor</h2>
+          </header>
+          <section className="home-create" aria-labelledby="layer-editor-heading">
+            <div className="create-card video" data-testid="new-video-card">
+              <button className="create-main" data-testid="new-video" disabled={Boolean(busy)} onClick={() => void create({ kind: "video", format: preferredRatio("video") })}>
+                <span className="create-icon">
+                  <Film size={22} />
+                </span>
+                <span className="create-text">
+                  <strong>New video <small>{preferredRatio("video")}</small></strong>
+                  <span>Timeline, video, music, text and animation</span>
+                </span>
+                <Plus size={20} className="create-plus" />
               </button>
-            ))}
-          </div>
-        </section>
-        <CreateWithAiSection busy={Boolean(busy)} onError={setError} />
+              <div className="format-row">
+                {VIDEO_FORMATS.map((f) => (
+                  <button key={f.format} className="format-chip" data-testid={`new-video-${f.format}`} title={f.hint} disabled={Boolean(busy)} onClick={() => void create({ kind: "video", format: f.format })}>
+                    <span className={`ratio r-${f.format.replace(":", "-")}`} />
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="create-card poster" data-testid="new-poster-card">
+              <button className="create-main" data-testid="new-poster" disabled={Boolean(busy)} onClick={() => void create({ kind: "image", format: preferredRatio("image") })}>
+                <span className="create-icon">
+                  <ImageIcon size={22} />
+                </span>
+                <span className="create-text">
+                  <strong>New poster <small>{preferredRatio("image")}</small></strong>
+                  <span>Still image with editable layers</span>
+                </span>
+                <Plus size={20} className="create-plus" />
+              </button>
+              <div className="format-row">
+                {POSTER_FORMATS.map((f) => (
+                  <button key={f.format} className="format-chip" data-testid={`new-poster-${f.format}`} title={f.hint} disabled={Boolean(busy)} onClick={() => void create({ kind: "image", format: f.format })}>
+                    <span className={`ratio r-${f.format.replace(":", "-")}`} />
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="create-side">
+                {backend.openOther && (
+                  <button className="side-card" data-testid="home-open" disabled={Boolean(busy)} onClick={() => void run("open", () => backend.openOther!())}>
+                    <FolderOpen size={18} />
+                    <span>
+                      <strong>Open folder</strong>
+                      <span className="muted small">A LayerStage project on disk</span>
+                    </span>
+                  </button>
+                )}
+                <button className="side-card" data-testid="home-agents" onClick={() => openSettings("connections")}>
+                  <Sparkles size={18} />
+                  <span>
+                    <strong>Connect an agent</strong>
+                    <span className="muted small">Codex, Claude Code, Gemini or Copilot</span>
+                  </span>
+                </button>
+            </div>
+          </section>
+          {error && (
+            <p className="warning" data-testid="home-error">
+              {error}
+            </p>
+          )}
+
+          <section className="home-projects">
+            <div className="home-projects-head">
+              <h2>Recent Projects</h2>
+              <span className="muted small">{projects ? `${projects.length}` : ""}</span>
+              <div className="tl-spacer" />
+              <div className="search">
+                <Search size={13} />
+                <input aria-label="Search projects" placeholder="Search projects" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="home-search" />
+              </div>
+            </div>
+            <div className="project-grid">
+              {shown.map((p) => (
+                <ProjectCard
+                  key={p.dir}
+                  project={p}
+                  busy={busy === p.dir}
+                  onOpen={() => void run(p.dir, () => backend.openRecent(p.dir))}
+                  onRename={async (name) => {
+                    await backend.renameProject(p.dir, name).catch((e: Error) => setError(e.message));
+                    void refresh();
+                  }}
+                  onDuplicate={async () => {
+                    await backend.duplicateProject(p.dir).catch((e: Error) => setError(e.message));
+                    void refresh();
+                  }}
+                  onRemove={
+                    p.example
+                      ? undefined
+                      : async () => {
+                          await backend.removeRecent(p.dir);
+                          void refresh();
+                        }
+                  }
+                  onDelete={p.example ? undefined : () => setDeleting(p)}
+                />
+              ))}
+              {projects && shown.length === 0 && <p className="empty">{query ? `No project matches “${query}”.` : "No projects yet. Start a new video or poster above."}</p>}
+            </div>
+          </section>
+          <section className="home-templates">
+            <div className="home-projects-head">
+              <h2>Start from a template</h2>
+            </div>
+            <div className="template-row" data-testid="home-templates">
+              {STYLES.map((s) => (
+                <button key={s.id} className={`template-card tpl-${s.id}`} data-testid={`home-template-${s.id}`} disabled={Boolean(busy)} onClick={() => void (setBusy(s.id), createFromTemplate(s.id).finally(() => setBusy(undefined)))}>
+                  <span className="template-art"><span>{TEMPLATE_COPY[s.id].title}</span></span>
+                  <strong>{s.name}</strong>
+                  <span className="muted small">{s.description}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+          <CreateWithAiSection busy={Boolean(busy)} onError={setError} />
+        </>}
       </main>
       {deleting && (
         <Modal title={`Delete “${deleting.name}”?`} onClose={() => setDeleting(undefined)} testId="delete-project">

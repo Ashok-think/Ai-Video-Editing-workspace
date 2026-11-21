@@ -70,22 +70,30 @@ export function CreateWithAiSection({ busy, onError }: { busy: boolean; onError(
 
 const RATIOS = ["9:16", "4:5", "1:1", "16:9"] as const;
 
-export function CreativeStudio({ busy }: { busy: boolean }) {
-  const [focused, setFocused] = useState(false);
-  const promptInput = useRef<HTMLTextAreaElement>(null);
-  const entry = useRef<HTMLButtonElement>(null);
+/** Home: the AI Creative Studio entry card. "Open Creative Studio" switches Home to the studio page. */
+export function CreativeStudioCard({ busy, onOpen }: { busy: boolean; onOpen(): void }) {
   return (
-    <section className="studio-entry" aria-labelledby="studio-heading" onFocusCapture={(event) => {
-      if (event.target === promptInput.current) setFocused(true);
-    }}>
+    <section className="studio-card" aria-labelledby="studio-heading">
+      <div>
+        <h2 id="studio-heading"><Sparkles size={19} /> AI Creative Studio</h2>
+        <p className="muted">Create a source-backed video or editable poster from a brief and your media.</p>
+      </div>
+      <button className="btn" data-testid="creative-studio" disabled={busy} onClick={onOpen}>Open Creative Studio</button>
+    </section>
+  );
+}
+
+/** The AI Creative Studio page: the brief, media, reference and agent controls. */
+export function CreativeStudio({ busy, onClose }: { busy: boolean; onClose(): void }) {
+  const promptInput = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => promptInput.current?.focus(), []);
+  return (
+    <section className="studio-entry" aria-labelledby="studio-heading">
       <header className="studio-entry-copy">
         <h1 id="studio-heading">AI Creative Studio</h1>
-        <button type="button" ref={entry} className="btn small ghost" data-testid={focused ? "modal-close" : "creative-studio"} disabled={busy} onClick={() => {
-          if (focused) { setFocused(false); entry.current?.focus(); }
-          else promptInput.current?.focus();
-        }}>{focused ? "Back to projects" : "Start a brief"}</button>
+        <button type="button" className="btn small ghost" data-testid="modal-close" disabled={busy} onClick={onClose}>Back to projects</button>
       </header>
-      <StudioForm focused={focused} promptInput={promptInput} homeBusy={busy} />
+      <StudioForm focused promptInput={promptInput} homeBusy={busy} />
     </section>
   );
 }

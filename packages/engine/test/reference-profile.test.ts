@@ -44,6 +44,21 @@ describe("reference style profile", () => {
     expect(existsSync(await saveReferenceProfile(p, path.join(dir, "out")))).toBe(true);
   }, 120_000);
 
+  it("keeps a camera category within 100 percent across seven equal shots", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "layerstage-refprof-mix-"));
+    const ff = (await resolveFfmpeg()).path;
+    const file = path.join(dir, "static-cuts.mp4");
+    await run(ff, [
+      "-hide_banner", "-loglevel", "error", "-y",
+      "-f", "lavfi", "-i", "color=c=0x204060:s=320x180:r=30:d=3.5",
+      "-vf", "drawbox=c=0xffe8b4:t=fill:enable='mod(floor(t*2),2)'",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", file,
+    ]);
+    const profile = await measureReferenceProfile(file);
+    expect(profile.measured.shots).toHaveLength(7);
+    expect(profile.measured.camera_mix).toEqual({ static: 1 });
+  }, 60_000);
+
   it("keeps the reference rhythm when fitting shots to a new length", () => {
     const shots = [0.4, 1.2, 0.6, 2.0, 0.6, 1.0].map((seconds, index) => ({ seconds, index }));
     const r = rhythmFor({ shots: shots as never }, 10, 6, 1);

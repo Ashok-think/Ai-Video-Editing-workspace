@@ -322,8 +322,9 @@ export async function measureReferenceProfile(file: string, options: ProfileOpti
     return { from: r2(from), to: r2(to), cuts_per_minute: r2((cuts / Math.max(0.1, to - from)) * 60), motion: r3(Math.min(1, Math.sqrt((inside.reduce((t, s) => t + s.stats.diff, 0) / Math.max(1, inside.length)) / 0.1))), brightness: r3(inside.reduce((t, s) => t + s.stats.brightness, 0) / Math.max(1, inside.length)) };
   });
   const totalSec = shots.reduce((t, s) => t + s.seconds, 0) || 1;
-  const camera_mix: Record<string, number> = {};
-  for (const s of shots) camera_mix[s.camera] = r3((camera_mix[s.camera] ?? 0) + s.seconds / totalSec);
+  const cameraSeconds = new Map<CameraMove, number>();
+  for (const shot of shots) cameraSeconds.set(shot.camera, (cameraSeconds.get(shot.camera) ?? 0) + shot.seconds);
+  const camera_mix = Object.fromEntries([...cameraSeconds].map(([camera, duration]) => [camera, r3(duration / totalSec)]));
   const audio = info.audio ? await analyzeAudioFile(file, info.duration, { ffmpegPath: ff.path }).catch(() => undefined) : undefined;
   const cutTimes = shots.slice(1).map((s) => s.start);
   const beatTimes = (audio?.beats ?? []).map((b) => b / TICKS_PER_SECOND);

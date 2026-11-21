@@ -8,6 +8,9 @@ interface HistoryEntry {
   ops: PatchOp[];
 }
 
+/** localStorage when it exists (browser, Electron); undefined in Node tests. */
+const storage = (): Storage | undefined => (typeof localStorage !== "undefined" ? localStorage : undefined);
+
 export interface Notice {
   kind: "info" | "error" | "external";
   text: string;
@@ -36,7 +39,9 @@ export interface Layout {
 const LAYOUT_KEY = "layerstage.layout.v1";
 
 function loadLayout(key = LAYOUT_KEY, studio = false): Layout {
-  const fallback: Layout = { left: 245, inspector: 280, agent: studio ? 360 : 385, timeline: 238, showLeft: !studio, showInspector: !studio, showAgent: true };
+  const fallback: Layout = studio
+    ? { left: 245, inspector: 280, agent: 360, timeline: 238, showLeft: false, showInspector: false, showAgent: true }
+    : { left: 245, inspector: 260, agent: 425, timeline: 260, showLeft: true, showInspector: true, showAgent: true };
   try {
     const raw = typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
     return raw ? { ...fallback, ...(JSON.parse(raw) as Partial<Layout>) } : fallback;
@@ -233,14 +238,13 @@ export const useEditor = create<EditorState>((set, get) => {
     openProject(opened, workspace) {
       get().setProject(opened.project, opened.dir);
       const key = "layerstage.studio.layout." + opened.dir;
-      const storage = globalThis.localStorage;
-      const studio = workspace === "studio" || Boolean(storage?.getItem(key));
+      const studio = workspace === "studio" || (storage()?.getItem(key) ?? null) !== null;
       const layout = studio ? loadLayout(key, true) : loadLayout();
-      if (workspace === "studio") storage?.setItem(key, JSON.stringify(layout));
+      if (workspace === "studio") storage()?.setItem(key, JSON.stringify(layout));
       let previous: Pick<EditorState, "compositionId" | "tick"> | undefined;
       if (studio) {
         try {
-          const saved = JSON.parse(storage?.getItem("layerstage.studio.playhead." + opened.dir) ?? "null");
+          const saved = JSON.parse(storage()?.getItem("layerstage.studio.playhead." + opened.dir) ?? "null");
           if (saved && typeof saved.id === "string" && Number.isFinite(saved.tick) && findComposition(opened.project, saved.id)) {
             previous = { compositionId: saved.id, tick: clampTick(opened.project, saved.id, saved.tick) };
           }
@@ -346,7 +350,7 @@ export const useEditor = create<EditorState>((set, get) => {
       const layout = { ...current, ...patch };
       set({ layout });
       try {
-        localStorage.setItem(workspace === "studio" ? "layerstage.studio.layout." + dir : LAYOUT_KEY, JSON.stringify(layout));
+        storage()?.setItem(workspace === "studio" ? "layerstage.studio.layout." + dir : LAYOUT_KEY, JSON.stringify(layout));
       } catch {
         // Storage may be unavailable; layout then lasts for the session only.
       }
