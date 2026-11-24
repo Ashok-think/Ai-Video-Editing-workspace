@@ -1751,10 +1751,10 @@
     });
     const first = words[0].start;
     const lastEnd = words[words.length - 1].end;
-    const tIn = num(o.in, first - 0.12);
+    // Never before 0: a fade-in that starts earlier than a set at 0 would lose to it and stay invisible.
+    const tIn = Math.max(0, num(o.in, first - 0.12));
     const tOut = num(o.out, lastEnd + 0.35);
-    tl.set(el, 0, { opacity: 0 });
-    tl.to(el, { start: tIn, dur: 0.15, ease: "linear", to: { opacity: 1 } });
+    tl.to(el, { start: tIn, dur: 0.15, ease: "linear", from: { opacity: 0 }, to: { opacity: 1 } });
     tl.to(el, { start: tOut, dur: 0.2, ease: "linear", to: { opacity: 0 } });
     if (style === "karaoke") {
       words.forEach((w, i) => {

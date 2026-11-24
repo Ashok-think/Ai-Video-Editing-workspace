@@ -89,6 +89,9 @@ import { FONT_CATEGORIES, FONT_LIBRARY, findLibraryFont, libraryAssetId } from "
 import { loadImage } from "@napi-rs/canvas";
 import { checkLocalFile, downloadMedia, importFolders, type DownloadOptions } from "./media-import.ts";
 import { REVIEW_INSTRUCTIONS, registerReviewTools } from "./review-tools.ts";
+import { SPEECH_INSTRUCTIONS, registerSpeechTools } from "./speech-tools.ts";
+import { SOUND_INSTRUCTIONS, registerSoundTools } from "./sound-tools.ts";
+import { MOTION_INSTRUCTIONS, registerMotionTools } from "./motion-tools.ts";
 
 export const SERVER_NAME = "layerstage";
 export const SERVER_VERSION = "0.1.0";
@@ -125,7 +128,10 @@ Code never runs inside the project file: scenes are kept as package sources and 
 Disclosure: every change you make is recorded under your client name, and exported files say in their metadata that they were made with LayerStage and AI-assisted by you. By default exports also carry a small visible "Made with AI · LayerStage" label. When you finish, tell the person what you generated or changed, that it was made in LayerStage, and that every layer stays editable. Do not remove or hide the disclosure unless the person asks for export_composition with label "never".
 
 ${DIRECTOR_PLAYBOOK}
-${REVIEW_INSTRUCTIONS}`;
+${REVIEW_INSTRUCTIONS}
+${SPEECH_INSTRUCTIONS}
+${SOUND_INSTRUCTIONS}
+${MOTION_INSTRUCTIONS}`;
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -1623,5 +1629,8 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
   );
 
   registerReviewTools(server, { current, actor });
+  registerSpeechTools(server, { current });
+  registerSoundTools(server, { current });
+  registerMotionTools(server, { current });
   return server;
 }

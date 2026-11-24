@@ -56,6 +56,7 @@ describe("Video Director MCP over stdio", () => {
       "director_replan",
       "director_review",
       "director_status",
+      "earshot_status",
       "export_composition",
       "filter_apply",
       "fonts_list",
@@ -63,6 +64,8 @@ describe("Video Director MCP over stdio", () => {
       "media_frames",
       "media_import",
       "motion_apply",
+      "motion_kit",
+      "motion_kit_install",
       "motion_set",
       "node_get",
       "preview_sheet",
@@ -84,8 +87,17 @@ describe("Video Director MCP over stdio", () => {
       "review_comments",
       "review_frame",
       "sfx_add",
+      "sound_ducking",
+      "sound_library_index",
+      "sound_plan",
+      "sound_verify_sync",
+      "speech_captions",
+      "speech_semantic",
+      "speech_timeline_import",
+      "speech_transcribe",
       "storyboard_create",
       "style_apply",
+      "subshot_plan",
       "text_style_set",
       "token_set",
       "variable_set",
@@ -391,7 +403,7 @@ describe("Video Director MCP over stdio", () => {
     const { tools } = await client.listTools();
     const argNames = tools.flatMap((t) => Object.keys((t.inputSchema as { properties?: object }).properties ?? {}).map((n) => `${t.name}.${n}`));
     // (motion_set's "out" is the Out animation, not an output path.)
-    expect(argNames.filter((n) => !n.startsWith("motion_set.") && /path|file|dir|output|out/i.test(n.split(".")[1]!)).sort()).toEqual(["director_create.music_path", "director_create.reference_path", "media_import.path", "production_add_media.file", "production_render_scene.source_dir", "production_write_file.path", "reference_analyze.file"]);
+    expect(argNames.filter((n) => !n.startsWith("motion_set.") && /path|file|dir|output|out/i.test(n.split(".")[1]!)).sort()).toEqual(["director_create.music_path", "director_create.reference_path", "media_import.path", "production_add_media.file", "production_render_scene.source_dir", "production_write_file.path", "reference_analyze.file", "sound_library_index.path", "sound_plan.library_dir", "sound_verify_sync.file", "speech_timeline_import.audio_path", "speech_timeline_import.transcript_path", "speech_transcribe.audio_path"]);
     const write = await client.callTool({ name: "production_write_file", arguments: { workspace: os.tmpdir(), path: "x.html", content: "<p>" } });
     expect(write.isError).toBe(true);
     expect(JSON.stringify(write.content)).toContain("production_workspace");

@@ -15,7 +15,7 @@
 import { z } from "zod";
 
 export const SPEECH_FORMAT = "layerstage.speech";
-export const SPEECH_PROVIDERS = ["elevenlabs-scribe", "elevenlabs-alignment", "tts-alignment", "whisper-cpp", "openai-whisper", "imported", "energy-estimate"] as const;
+export const SPEECH_PROVIDERS = ["elevenlabs-scribe", "elevenlabs-alignment", "tts-alignment", "whisper-cpp", "faster-whisper", "openai-whisper", "imported", "energy-estimate"] as const;
 
 const Sec = z.number().min(0).max(36000);
 // Word and phrase times are not range-checked here: a transcript that runs past

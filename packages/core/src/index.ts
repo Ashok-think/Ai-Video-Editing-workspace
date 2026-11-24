@@ -14,3 +14,4 @@ export * from "./production.ts";
 export * from "./pro.ts";
 export * from "./review.ts";
 export * from "./reference-profile.ts";
+export * from "./speech.ts";

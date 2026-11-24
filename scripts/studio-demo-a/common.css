@@ -1,0 +1,17 @@
+.hud-brand { position: absolute; left: 72px; top: 86px; display: flex; align-items: center; gap: 14px; font: 700 30px var(--lsm-font-display); letter-spacing: 0.04em; color: #f4f6fa; z-index: 30; }
+.hud-dot { width: 16px; height: 16px; border-radius: 50%; background: var(--lsm-accent); box-shadow: 0 0 18px var(--lsm-accent); }
+.hud-idx { position: absolute; right: 72px; top: 90px; font: 700 26px var(--lsm-font-body); letter-spacing: 0.2em; color: rgba(244, 246, 250, 0.55); z-index: 30; }
+.hud-track { position: absolute; left: 72px; top: 52px; width: 936px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; z-index: 30; }
+.hud-fill { height: 100%; width: 0; background: var(--lsm-accent); border-radius: 3px; }
+.credit { position: absolute; left: 72px; right: 72px; top: 1610px; font: 700 20px var(--lsm-font-body); letter-spacing: 0.12em; color: rgba(244, 246, 250, 0.42); text-align: center; z-index: 30; }
+.search { position: absolute; left: 72px; width: 936px; height: 120px; border-radius: 60px; background: rgba(255, 255, 255, 0.07); border: 2px solid rgba(255, 255, 255, 0.16); display: flex; align-items: center; gap: 22px; padding: 0 44px; box-sizing: border-box; font: 700 46px var(--lsm-font-body); color: #fff; white-space: nowrap; overflow: hidden; }
+.tile { position: absolute; border-radius: 28px; overflow: hidden; background: #111; box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.7); }
+.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tx-wrap { position: absolute; left: 48px; right: 48px; top: 44px; }
+.tx { height: 66px; overflow: hidden; font: 700 44px/66px var(--lsm-font-body); color: #e9edf5; white-space: nowrap; }
+.tx span { border-radius: 10px; padding: 0 6px; margin: 0 -6px; }
+.tl-track { position: absolute; height: 120px; border-radius: 18px; background: rgba(255, 255, 255, 0.05); border: 1.5px solid rgba(255, 255, 255, 0.12); }
+.tl-clip { position: absolute; top: 14px; height: 92px; border-radius: 12px; }
+.tl-beat { position: absolute; top: -18px; width: 3px; height: 156px; background: rgba(198, 255, 61, 0.55); }
+.tl-head { position: absolute; top: -30px; width: 6px; height: 180px; border-radius: 3px; background: #fff; box-shadow: 0 0 16px rgba(255, 255, 255, 0.8); }
+.ui-label { position: absolute; left: 48px; font: 700 22px var(--lsm-font-body); letter-spacing: 0.2em; color: rgba(244, 246, 250, 0.5); }

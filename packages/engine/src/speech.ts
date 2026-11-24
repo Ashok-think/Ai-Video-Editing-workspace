@@ -26,7 +26,7 @@ import path from "node:path";
 import { TICKS_PER_SECOND } from "@layerstage/core";
 import { wordsFromAlignment } from "@layerstage/edits";
 // Source path until @layerstage/core exports speech.ts from its index.
-import { SPEECH_FORMAT, SpeechTimelineSchema, segmentPhrases, type SpeechProvider, type SpeechTimeline, type SpeechValidation, type SpeechWord } from "../../core/src/speech.ts";
+import { SPEECH_FORMAT, SpeechTimelineSchema, segmentPhrases, type SpeechProvider, type SpeechTimeline, type SpeechValidation, type SpeechWord } from "@layerstage/core";
 import { resolveFfmpeg } from "./ffmpeg.ts";
 import { decodeAudioMono, probeMedia } from "./media.ts";
 import { resolveInside } from "./paths.ts";

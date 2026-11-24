@@ -29,6 +29,8 @@ import {
 import { analyzeVideo, type AnalyzeOptions } from "./analyze.ts";
 import { planAudioMix } from "./export.ts";
 import { EARSHOT_INSTALL_HINT, detectEarshot } from "./earshot.ts";
+import { EXTRAS_INSTALL_GUIDE, detectExtras, extrasPython } from "./python-extras.ts";
+import { measureSound } from "./sound-library.ts";
 import { resolveFfmpeg } from "./ffmpeg.ts";
 import { decodeAudioMono, extractFramePng, probeMedia } from "./media.ts";
 import { resolveInside } from "./paths.ts";
@@ -189,7 +191,15 @@ export async function detectCapabilities(store: ProjectStore, programs: string =
       isFile(cli),
       ffPath ? run(ffPath, ["-hide_banner", "-h", "filter=whisper"]).then((r) => /^Filter whisper/m.test(r.out)) : Promise.resolve(false),
     ]);
-    if (modelOk && (filterOk || cliOk)) {
+    const extras = await detectExtras().catch(() => undefined);
+    if (extras?.local_voice) {
+      have.add("local-voice");
+      details["local-voice"] = `Natural narration made on this computer with Kokoro-82M (Apache-2.0), with word timing (${extras.python})`;
+    } else missing["local-voice"] = `Optional: natural narration without an online service. ${EXTRAS_INSTALL_GUIDE}`;
+    if (extras?.speech_to_text) {
+      have.add("speech-to-text");
+      details["speech-to-text"] = `Captions timed from the voice, on this computer: faster-whisper (${extras.python})`;
+    } else if (modelOk && (filterOk || cliOk)) {
       have.add("speech-to-text");
       details["speech-to-text"] = `Captions timed from the voice, on this computer: ${cliOk ? "whisper.cpp" : "FFmpeg's whisper filter"} with ${path.basename(model)}`;
     } else {
@@ -197,7 +207,7 @@ export async function detectCapabilities(store: ProjectStore, programs: string =
         filterOk || cliOk ? "" : "an FFmpeg 8.0 or newer that includes the whisper filter, set as LAYERSTAGE_FFMPEG (check with: ffmpeg -hide_banner -h filter=whisper; on Windows the full build from winget install Gyan.FFmpeg has it)",
         modelOk ? "" : `a whisper model such as ggml-base.en.bin (about 142 MB, MIT licence) from https://huggingface.co/ggerganov/whisper.cpp, with LAYERSTAGE_WHISPER_MODEL set to the file${model ? ` (${model} was not found)` : ""}`,
       ].filter(Boolean);
-      missing["speech-to-text"] = `Optional: captions timed to your own recordings without an online service. Needs ${needs.join(", and ")}. Without it, captions use the word timing from the voice generator or a transcription service you connect, and are marked as estimated otherwise.`;
+      missing["speech-to-text"] = `Optional: captions timed to your own recordings without an online service. Needs ${needs.join(", and ")}. Or install LayerStage's Python extras instead: ${EXTRAS_INSTALL_GUIDE} Without either, captions use the word timing from the voice generator or a transcription service you connect, and are marked as estimated otherwise.`;
     }
     const earshot = await detectEarshot().catch(() => undefined);
     if (earshot?.available) {
@@ -213,7 +223,7 @@ export async function detectCapabilities(store: ProjectStore, programs: string =
       have.add("node");
       details.node = (await run(node, ["--version"])).out || node;
     } else missing.node = "Node.js not found on PATH (needed for npx tools such as HyperFrames or Remotion)";
-    const py = (await findProgram("python")) ?? (await findProgram("py"));
+    const py = extrasPython() ?? (await findProgram("python")) ?? (await findProgram("py"));
     if (py) {
       const v = await run(py, ["-c", "import sys;mods=[];\nfor m in ('PIL','numpy','cv2','mediapipe'):\n  try:\n    __import__(m);mods.append(m)\n  except Exception: pass\nprint(sys.version.split()[0], ','.join(mods))"], 10_000);
       if (v.ok) {
@@ -522,11 +532,23 @@ export async function audioReview(store: ProjectStore, compositionId: string, op
     // Sound effects should land on something that happens in the picture.
     const events = comp.nodes.filter((n) => n.type !== "audio" && n.timing).flatMap((n) => [T(n.timing!.start)]);
     const cues = await sfxCues(store, compositionId);
+    // Where a sound lands is its hit (the measured attack peak), not the start of its file. Moments inside
+    // scenes (a word landing, a click in a mock-up) are known from the measured speech timeline and from the
+    // studio's sound plan (creative/sound-plan.json: the event each placement was anchored to).
+    const speechDir = path.join(store.dir, "creative", "speech");
+    for (const f of (await readdir(speechDir).catch(() => [] as string[])).filter((x) => x.endsWith(".json")).slice(0, 10)) {
+      const t = await readFile(path.join(speechDir, f), "utf8").then((s) => JSON.parse(s) as { timing?: string; words?: { start: number }[] }, () => undefined);
+      if (t?.timing === "measured") for (const w of t.words ?? []) events.push(w.start);
+    }
+    const planned = await readFile(path.join(store.dir, "creative", "sound-plan.json"), "utf8").then((s) => (JSON.parse(s) as { placements?: { start: number; anchor_t: number }[] }).placements ?? [], () => []);
+    for (const p of planned) events.push(p.anchor_t);
     for (const c of clips.filter((x) => roleOf(x.node_id) === "sfx")) {
-      const at = T(c.start);
+      const start = T(c.start);
+      const hit = await measureSound(c.file).then((m) => Math.max(0, m.impact - T(c.source_start)), () => 0);
+      const at = start + hit;
       const near = events.some((e) => Math.abs(e - at) <= 0.25);
       const name = comp.nodes.find((n) => n.node_id === c.node_id)?.name ?? c.node_id;
-      if (!near) findings.push({ severity: "warning", check: "sfx_timing", at: r2(at), node_id: c.node_id, message: `"${name}" at ${r2(at)} s does not land within 0.25 s of any cut or layer entrance.` });
+      if (!near) findings.push({ severity: "warning", check: "sfx_timing", at: r2(at), node_id: c.node_id, message: `"${name}" hits at ${r2(at)} s (starts ${r2(start)} s), not within 0.25 s of any cut, layer entrance, spoken word or planned event.` });
       if (cues && !cues.has(c.node_id)) findings.push({ severity: "info", check: "sfx_cue", node_id: c.node_id, message: `"${name}" has no stated reason (cue) in the production.` });
     }
   } finally {

@@ -15,8 +15,9 @@ import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 // Source path until @layerstage/edits exports sound-design.ts from its index.
-import type { SoundAsset } from "../../edits/src/sound-design.ts";
+import type { SoundAsset } from "@layerstage/edits";
 import { classifySound, measureSound, sha256File, soundWords } from "./sound-library.ts";
+import { extrasPython } from "./python-extras.ts";
 
 export const EARSHOT_REPO = "https://github.com/Leonxlnx/earshot";
 export const EARSHOT_INSTALL_HINT =
@@ -88,6 +89,9 @@ export async function detectEarshot(options: EarshotDetectOptions = {}): Promise
     const key = `${cmd.toLowerCase()} ${pre.join(" ")}`;
     if (!seen.has(key)) (seen.add(key), candidates.push({ cmd, pre }));
   };
+  // LayerStage's own extras environment first (see python-extras.ts), unless a test supplies the search.
+  const extras = options.find || options.extraPythons ? undefined : extrasPython();
+  if (extras) add(extras);
   for (const name of win ? ["python", "py", "python3"] : ["python3", "python"]) for (const p of await find(name)) add(p, name === "py" ? ["-3"] : []);
   for (const p of options.extraPythons ?? (win ? await windowsPythons() : [])) add(p);
 

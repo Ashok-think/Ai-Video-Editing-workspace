@@ -88,7 +88,7 @@ describe("audio mix plan", () => {
     expect(plan.filter).toBe(
       "[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.7000,afade=t=in:st=0:d=0.500000,afade=t=out:st=6.500000:d=1.500000,adelay=0|0[a0];" +
         "[2:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=1.0000,adelay=4400|4400[a1];" +
-        "[a0][a1]amix=inputs=2:normalize=0:dropout_transition=0,apad,atrim=0:8.000000[aout]",
+        "[a0][a1]amix=inputs=2:normalize=0:dropout_transition=0,apad=whole_dur=8.000000,atrim=0:8.000000[aout]",
     );
     expect(planAudioMix([], s(8))).toBeUndefined();
   });

@@ -20,3 +20,5 @@ export * from "./pro-strategies.ts";
 export * from "./reference-plan.ts";
 export * from "./subshots.ts";
 export * from "./reframe.ts";
+export * from "./semantic.ts";
+export * from "./sound-design.ts";

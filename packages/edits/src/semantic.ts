@@ -8,7 +8,7 @@
  * their digits ("three steps" = "3 steps"). Pure: no I/O.
  */
 // Source path until @layerstage/core exports speech.ts from its index.
-import type { SpeechPhrase, TimedSpeechWord } from "../../core/src/speech.ts";
+import type { SpeechPhrase, TimedSpeechWord } from "@layerstage/core";
 
 export type LexiconKind = "entity" | "number" | "action" | "concept";
 

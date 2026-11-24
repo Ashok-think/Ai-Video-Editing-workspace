@@ -21,7 +21,7 @@ import path from "node:path";
 import { TICKS_PER_SECOND, nowIso } from "@layerstage/core";
 import { SFX_LIBRARY, SFX_LICENSE, soundAssetId } from "@layerstage/sfx";
 // Source path until @layerstage/edits exports sound-design.ts from its index.
-import type { SoundAsset, SoundCategory, SoundSource } from "../../edits/src/sound-design.ts";
+import type { SoundAsset, SoundCategory, SoundSource } from "@layerstage/edits";
 import { sfxDir } from "./fonts.ts";
 import { AUDIO_EXTENSIONS } from "./import.ts";
 import { MediaProbeError, decodeAudioMono, probeMedia } from "./media.ts";

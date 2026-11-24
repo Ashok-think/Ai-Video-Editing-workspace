@@ -19,10 +19,10 @@ import { Id, TICKS_PER_SECOND } from "@layerstage/core";
 import { planSubshots } from "@layerstage/edits";
 import { AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, probeMedia, type ProjectStore } from "@layerstage/engine";
 // Source paths until @layerstage/core, @layerstage/edits and @layerstage/engine export these modules from their index.
-import { SPEECH_PROVIDERS, groupCaptions, type SpeechProvider, type SpeechTimeline } from "../../core/src/speech.ts";
-import { emphasisWords, findMentions, speechEvents, type LexiconEntry } from "../../edits/src/semantic.ts";
-import { sha256File } from "../../engine/src/sound-library.ts";
-import { WhisperUnavailableError, importSpeechJson, loadSpeechTimeline, saveSpeechTimeline, transcribeWithWhisper, validateSpeechTimeline, type SpeechAudio } from "../../engine/src/speech.ts";
+import { SPEECH_PROVIDERS, groupCaptions, type SpeechProvider, type SpeechTimeline } from "@layerstage/core";
+import { emphasisWords, findMentions, speechEvents, type LexiconEntry } from "@layerstage/edits";
+import { sha256File } from "@layerstage/engine";
+import { WhisperUnavailableError, detectExtras, transcribeLocal, importSpeechJson, loadSpeechTimeline, saveSpeechTimeline, transcribeWithWhisper, validateSpeechTimeline, type SpeechAudio } from "@layerstage/engine";
 import { checkLocalFile, importFolders } from "./media-import.ts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -188,6 +188,11 @@ export function registerSpeechTools(server: McpServer, ctx: SpeechToolContext): 
         const { store, folders: allowed } = await folders();
         const src = await audioSource(store, allowed, input);
         const model = input.model ? await allowedFile(input.model, allowed, [".bin", ".gguf", ".ggml"]) : undefined;
+        // LayerStage's optional Python extras (faster-whisper) first, when installed and no ggml model was named.
+        if (!model && (await detectExtras()).speech_to_text) {
+          const timeline = await transcribeLocal(src.file, { ...(input.language ? { language: input.language } : {}), audioPath: src.audio.path, ...(src.audio.sha256 ? { sha256: src.audio.sha256 } : {}) });
+          return await validateAndSave(store, src.file, input.timeline_id ?? src.id, timeline);
+        }
         try {
           const timeline = await transcribeWithWhisper(src.file, { ...(model ? { model } : {}), ...(input.language ? { language: input.language } : {}), audioPath: src.audio.path, ...(src.audio.sha256 ? { sha256: src.audio.sha256 } : {}) });
           return await validateAndSave(store, src.file, input.timeline_id ?? src.id, timeline);

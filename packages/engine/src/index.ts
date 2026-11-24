@@ -17,3 +17,8 @@ export * from "./pro.ts";
 export * from "./reviews.ts";
 export * from "./reference-profile.ts";
 export * from "./visual-review.ts";
+export * from "./speech.ts";
+export * from "./sound-library.ts";
+export * from "./earshot.ts";
+export * from "./motion-kit.ts";
+export * from "./python-extras.ts";

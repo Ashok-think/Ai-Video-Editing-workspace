@@ -74,17 +74,35 @@ Sound effects for users:
 | User SFX library indexed | Implemented | `C:\LayerStage\research\sfx-library\index.json`: 17 usable, 2 blocked. `Car3.mp3` (over 20 s, may really be an SFX) and the "SoFaygo Type Beat" (unknown rights). Licence: "unknown (user-supplied archive, no licence file)" |
 | Earshot provider | Optional only; detection tested | Never required or auto-installed, because users won't have Python. It is used only if the person already has it. Grow the bundled CC0 library instead |
 | Bundled speech engine plus opt-in model download tool | **Not started** | The main gap for users' captions. See Product rule |
-| MCP speech tools and sound tools | Partially working | Smoke-tested outside the repo. **Not registered** in `tools.ts` yet |
+| MCP speech, sound and motion tools | Implemented | Registered in `tools.ts`: `speech_*`, `subshot_plan`, `sound_*`, `earshot_status`, `motion_kit`, `motion_kit_install`. Barrels and package imports are wired; core, edits, engine and mcp-server typecheck. `mcp.test.ts` was not run |
+| Python extras: faster-whisper, Kokoro-82M, beat bed, Earshot | Implemented, used in Demo A | `packages/engine/python/layerstage_extras.py`, `beatbed.py`, `engine/src/python-extras.ts`. They live in a venv at `%LOCALAPPDATA%\LayerStage\extras` (Python 3.12), and `detectCapabilities` shows each one as ✓/✗ with the install guide. **Windows Smart App Control** sometimes blocks pip DLLs (spaCy, CTranslate2). The probe imports each one for real, and Kokoro falls back to espeak G2P. `speech_transcribe` prefers faster-whisper. No tests were added |
+| Audio mix hang fix (FFmpeg 9) | Implemented, tested | `export.ts` uses `apad=whole_dur=…`. The endless `apad` hung the mix at `time=<duration>`. `media.test.ts` passes, 9 tests |
+| audioReview SFX timing uses each sound's measured hit | Implemented | It also counts measured spoken words and `creative/sound-plan.json` anchors as events. Demo A v4: no findings |
 | M3 motion kit v2 (seek-driven DOM/CSS components) | Implemented, tested | `packages/engine/motion-kit/` (`motion.js` is 1,781 lines) and `src/motion-kit.ts`, 6 tests. The demo renders: `C:\LayerStage\research\motion-kit\demo.mp4`. Frame 150 is byte-identical across an 8 s and a 6 s render. The lead has **not yet reviewed** the visual quality, so look at `sheet.jpg` there. It is not yet copied into production workspaces |
 | Optional extras shown as found / not found with install guidance | Implemented | `detectCapabilities` in `engine/src/pro.ts` now reports `speech-to-text` (FFmpeg whisper filter or whisper.cpp plus a model) and `earshot`, each with what it improves and how to install it. It also sets `word-timing` when a measured speech timeline exists. The Pro panel's "This computer" list already shows ✓/✗. The engine typechecks; no tests were added |
 | M5 deep reference style transfer | Partially working | The existing `reference-profile.ts` and `visual-review.ts` are on main. Nothing new this sprint |
 | M6 interactive directing / circle revisions | Partially working | Circle revisions exist on main (`review.ts`, `reviews.ts`, MCP review tools). Interactive directing was not started |
-| Demo A | **Blocked** | No narration or music. The Codex usage limit runs until **2026-11-27 14:17**, and Codex was the only ElevenLabs route. The ElevenLabs MCP is remote OAuth in `~/.codex/config.toml`. Local Windows voices (David, Zira, Mark) sound robotic |
-| Demo B | **Blocked** | Needs a whisper model or Scribe, and the person's OK to use the green-screen clip |
+| Demo A (25 s, 9:16) | Implemented, measured | `scripts/studio-demo-a/` (`build.ts`, `scenes.ts`, `common.js`, `common.css`). The export is `C:\LayerStage\Studio-Proof\demo-a-v8\exports\pro-7-ai-tools-r32.mp4`. v3 is kept as the "before review fixes" build: music only 3 dB under the voice and 11 audio findings. Results:<br>- Narration from Kokoro; words measured from the audio with faster-whisper: 58 words, coverage 0.82, onset offset 27.5 ms, 85 ms median from Kokoro's own times.<br>- 9 scenes on motion kit v2 with 28 subshots: 64.8 cuts/min (the reference has 66), median shot 0.85 s, max hold 1.5 s. 18 native caption chunks.<br>- 16 event-anchored SFX from the person's library plus bundled CC0. Sync on the export: median 13.5 ms, 11/16 within a frame.<br>- Audio: -16.3 LUFS, music 11 dB under the voice, no findings. `visual_review`: no findings.<br>**Not done:** a circle revision and a side-by-side with the HyperFrames clip |
+| Demo B | **Blocked** | Needs only the person's OK to use the green-screen clip; faster-whisper now gives the transcript |
 | Demo C | Deferred | |
 | M8 regression and Windows build | Deferred | |
 
-## Next steps, in order
+## Next steps (updated 2026-11-25, after Demo A)
+1. **Rebuild Demo A:**
+   ```
+   pnpm --filter @layerstage/mcp-server build
+   C:\LayerStage\research\demo-a\build.cmd <new-folder-name>
+   ```
+   The inputs are in `C:\LayerStage\research\demo-a\`. Regenerate the voice and transcript with `voice.cmd`, and the music with `layerstage_extras.py music --seconds 25 --stinger 22`.
+2. **Demo A polish:**
+   - A circle revision through the review tools.
+   - A side-by-side against `Downloads\Vertical Social Clips Trio 2026-11-19 21.15.mp4`. Make no "better than" claims without the numbers.
+   - The export's 5 SFX that measure outside a frame are quiet ones under the music. Check them by ear.
+3. **Demo B:** with the person's OK, run `speech_transcribe` (faster-whisper) on the green-screen avatar clip, chroma-key it, and build subshots and cut-ins over the continuous speech.
+4. **Demo C:** a reference style transfer from `refs\editorial\videos\DeKZK_ZNbUN.mp4`, using `reference_profile`, then `rhythmFor`, then `planSubshots`.
+5. Run `packages/mcp-server/test/mcp.test.ts` once, because the tool list changed. Then commit.
+
+## Next steps, in order (original plan, mostly done)
 1. **Wire the new modules.**
    - Barrels:
      - core: `export * from "./speech.ts";`

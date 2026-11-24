@@ -215,7 +215,8 @@ export function planAudioMix(clips: (AudioClip & { file: string })[], durationTi
     parts.push(`adelay=${delayMs}|${delayMs}`);
     chains.push(`[${i + 1}:a]${parts.join(",")}[a${i}]`);
   });
-  const mix = `${clips.map((_, i) => `[a${i}]`).join("")}amix=inputs=${clips.length}:normalize=0:dropout_transition=0,apad,atrim=0:${seconds(durationTicks)}[aout]`;
+  const mix = `${clips.map((_, i) => `[a${i}]`).join("")}amix=inputs=${clips.length}:normalize=0:dropout_transition=0,apad=whole_dur=${seconds(durationTicks)},atrim=0:${seconds(durationTicks)}[aout]`;
+  // whole_dur ends the padding: with an endless apad, FFmpeg 9 can keep running after atrim's end (seen as a hang at time=<duration>).
   return { inputs, filter: [...chains, mix].join(";"), clips: clips.length };
 }
 

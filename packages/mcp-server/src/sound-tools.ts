@@ -17,9 +17,9 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, type ProjectStore } from "@layerstage/engine";
 // Source paths until @layerstage/edits and @layerstage/engine export these modules from their index.
-import { DEFAULT_SOURCE_PRIORITY, EVENT_CATEGORIES, checkPlacementSync, duckingEnvelope, duckingPlan, planSoundDesign, type SoundAsset, type SoundEventKind, type SoundSource } from "../../edits/src/sound-design.ts";
-import { EARSHOT_LICENSE, EARSHOT_REPO, detectEarshot } from "../../engine/src/earshot.ts";
-import { bundledSoundLibrary, importSoundArchive, indexSoundFolder, readSoundIndex, verifyRenderedSync } from "../../engine/src/sound-library.ts";
+import { DEFAULT_SOURCE_PRIORITY, EVENT_CATEGORIES, checkPlacementSync, duckingEnvelope, duckingPlan, planSoundDesign, type SoundAsset, type SoundEventKind, type SoundSource } from "@layerstage/edits";
+import { EARSHOT_LICENSE, EARSHOT_REPO, detectEarshot } from "@layerstage/engine";
+import { bundledSoundLibrary, importSoundArchive, indexSoundFolder, readSoundIndex, verifyRenderedSync } from "@layerstage/engine";
 import { importFolders } from "./media-import.ts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
