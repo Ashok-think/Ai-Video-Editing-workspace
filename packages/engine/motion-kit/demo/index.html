@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>LayerStage motion kit v2 demo</title>
+    <!-- motion.js and motion.css are copies made by copyMotionKit(); a scene may only load files inside its own folder. -->
+    <link rel="stylesheet" href="motion.css" />
+    <style>
+      .hud-brand { position: absolute; left: 72px; top: 92px; display: flex; align-items: center; gap: 14px; font: 700 30px var(--lsm-font-display); letter-spacing: 0.01em; z-index: 20; }
+      .hud-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--lsm-accent-2); box-shadow: 0 0 18px var(--lsm-accent-2); }
+      .hud-tag { position: absolute; right: 72px; top: 96px; font: 700 22px var(--lsm-font-body); letter-spacing: 0.22em; color: var(--lsm-muted); z-index: 20; }
+
+      /* A landscape "video frame" drawn with CSS, used by the reframe demo. */
+      .ls-frame { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(180deg, #1d2a6b 0%, #6b3c8f 48%, #e0806a 78%, #f2b37a 100%); }
+      .ls-sun { position: absolute; left: 18%; top: 44%; width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(circle, #ffe3a8 0 55%, rgba(255, 210, 140, 0.35) 56%, transparent 72%); }
+      .ls-hill { position: absolute; left: -5%; right: -5%; bottom: 0; }
+      .ls-hill-a { height: 42%; background: #3b2459; clip-path: polygon(0 55%, 14% 30%, 30% 52%, 47% 18%, 63% 46%, 80% 24%, 100% 50%, 100% 100%, 0 100%); }
+      .ls-hill-b { height: 26%; background: #1a1230; clip-path: polygon(0 40%, 22% 10%, 41% 44%, 60% 20%, 78% 50%, 100% 22%, 100% 100%, 0 100%); }
+      .ls-person { position: absolute; left: 58%; top: 20%; width: 17%; height: 80%; }
+      .ls-head { position: absolute; left: 30%; top: 0; width: 40%; aspect-ratio: 1; border-radius: 50%; background: linear-gradient(160deg, #ffd2b0, #c98a6a); }
+      .ls-hair { position: absolute; left: 27%; top: -3%; width: 46%; height: 14%; border-radius: 50% 50% 30% 30%; background: #2a1a22; }
+      .ls-body { position: absolute; left: 4%; top: 25%; width: 92%; height: 80%; border-radius: 42% 42% 6% 6%; background: linear-gradient(180deg, #22d3ee, #0f7f9a); }
+      .ls-mic { position: absolute; left: 50%; top: 36%; width: 6%; height: 9%; border-radius: 40%; background: #111; }
+
+      /* App mockup inside the window frame. */
+      .ui { position: absolute; inset: 0; font-family: var(--lsm-font-body); }
+      .ui-prompt { position: absolute; left: 36px; right: 36px; top: 36px; height: 96px; display: flex; gap: 18px; }
+      .ui-input { flex: 1; display: flex; align-items: center; gap: 18px; padding: 0 28px; border-radius: 22px; background: rgba(255, 255, 255, 0.06); border: 1.5px solid rgba(255, 255, 255, 0.14); font-size: 34px; color: #fff; overflow: hidden; white-space: nowrap; }
+      .ui-spark { color: var(--lsm-accent-2); font-size: 34px; }
+      .ui-btn { position: relative; width: 236px; display: flex; align-items: center; justify-content: center; border-radius: 22px; background: linear-gradient(135deg, var(--lsm-accent), #5b3df5); font-size: 32px; font-weight: 700; color: #fff; overflow: hidden; box-shadow: 0 12px 30px -10px rgba(124, 92, 255, 0.8); }
+      .ui-label { position: absolute; left: 40px; font-size: 22px; font-weight: 700; letter-spacing: 0.2em; color: var(--lsm-muted); }
+      .ui-clips { position: absolute; left: 40px; right: 40px; top: 212px; height: 104px; display: flex; gap: 10px; }
+      .ui-clip { border-radius: 14px; border: 1.5px solid rgba(255, 255, 255, 0.16); }
+      .ui-wave { position: absolute; left: 40px; top: 380px; }
+      .ui-ruler { position: absolute; left: 40px; right: 40px; top: 572px; display: flex; justify-content: space-between; font-size: 22px; color: var(--lsm-muted); font-variant-numeric: tabular-nums; }
+      .ui-hook { position: absolute; padding: 8px 14px; border-radius: 8px; background: var(--lsm-accent); color: #fff; font: 700 20px var(--lsm-font-body); letter-spacing: 0.14em; }
+
+      /* Cutout card. */
+      .card-foot { position: absolute; left: 50px; right: 50px; bottom: 40px; display: flex; align-items: baseline; gap: 20px; }
+      .card-num { font: 700 76px var(--lsm-font-display); color: var(--lsm-accent-2); min-width: 220px; }
+      .card-cap { font: 700 30px var(--lsm-font-body); color: var(--lsm-muted); letter-spacing: 0.02em; }
+      .tagline { position: absolute; left: 72px; top: 648px; font: 700 28px var(--lsm-font-body); letter-spacing: 0.24em; color: var(--lsm-accent-2); }
+    </style>
+  </head>
+  <body>
+    <div class="lsm-stage" id="stage"></div>
+    <script>
+      window.LSM_DEFAULTS = { accent: "#7c5cff", accent2: "#22d3ee" };
+    </script>
+    <script src="motion.js"></script>
+    <script>
+      const { h } = LSM;
+      /** Position of el inside ancestor, from layout (transforms ignored). */
+      function posIn(el, ancestor) {
+        let x = 0;
+        let y = 0;
+        for (let n = el; n && n !== ancestor; n = n.offsetParent) {
+          x += n.offsetLeft;
+          y += n.offsetTop;
+          const p = n.offsetParent;
+          if (p && p !== ancestor) {
+            x += p.clientLeft;
+            y += p.clientTop;
+          }
+        }
+        return [x, y, el.offsetWidth, el.offsetHeight];
+      }
+      const words = (line, start, end) => {
+        const list = line.split(" ");
+        const step = (end - start) / list.length;
+        return list.map((text, i) => ({ text, start: +(start + i * step).toFixed(3), end: +(start + (i + 1) * step - 0.02).toFixed(3) }));
+      };
+
+      LSM.scene({
+        duration: 8,
+        fonts: [
+          { family: "Space Grotesk", url: "fonts/space-grotesk-bold.ttf", weight: 700 },
+          { family: "DM Sans", url: "fonts/dm-sans-bold.ttf", weight: 700 },
+        ],
+        images: ["assets/product.png"],
+        build(tl, stage) {
+          stage.style.setProperty("--lsm-accent", LSM.p("accent", "#7c5cff"));
+          stage.style.setProperty("--lsm-accent-2", LSM.p("accent2", "#22d3ee"));
+
+          LSM.background(tl, stage, { kind: "aurora", colors: ["#05060b", "#3a1d8c", "#0a4a66", "#4a1452"], speed: 1 });
+          const world = h("div", "lsm-layer", null, stage);
+          const A = h("div", "lsm-layer", null, world);
+          const B = h("div", "lsm-layer", null, world);
+          const C = h("div", "lsm-layer", null, world);
+
+          // ---------------------------------------------------------------- HUD
+          const brand = h("div", "hud-brand", null, stage);
+          const dot = h("span", "hud-dot", null, brand);
+          h("span", null, null, brand, "LayerStage");
+          h("div", "hud-tag", null, stage, "MOTION KIT V2");
+          LSM.progress(tl, stage, { x: 72, y: 56, width: 936, height: 6, at: 0, dur: 8 });
+          LSM.beatPulse(tl, dot, { beats: [0.35, 1.25, 2.75, 4.45, 5.45, 7.3], amount: 0.55, glow: 0.6, decay: 0.35 });
+
+          // ---------------------------------------------------------------- A: reframe
+          LSM.indexBadge(tl, A, { n: 1, label: "Auto reframe", x: 72, y: 196, at: 0.15, size: 120 });
+          const headA = LSM.kineticText(tl, A, { text: "Turn one video\ninto every format", style: "slot", at: 0.35, x: 72, y: 380, size: 112, width: 940, emphasis: [4], emphasisColor: "var(--lsm-accent-2)", id: "headline-a" });
+          LSM.wordHit(tl, headA.words[4], { at: 1.25, scale: 1.2 });
+          const reframe = LSM.reframe(tl, A, {
+            at: 1.15,
+            dur: 1.25,
+            x: 70,
+            y: 700,
+            width: 940,
+            subject: [56, 12, 21, 88],
+            content(el) {
+              const f = h("div", "ls-frame", null, el);
+              h("div", "ls-sun", null, f);
+              h("div", "ls-hill ls-hill-a", null, f);
+              h("div", "ls-hill ls-hill-b", null, f);
+              const p = h("div", "ls-person", null, f);
+              h("i", "ls-body", null, p);
+              h("i", "ls-head", null, p);
+              h("i", "ls-hair", null, p);
+              h("i", "ls-mic", null, p);
+            },
+          });
+          LSM.maskReveal(tl, reframe, { at: 0.3, dur: 0.7, shape: "split", ease: "expoOut", settle: 0.05 });
+          LSM.chips(tl, A, { items: ["16:9", "9:16", "1:1", "4:5"], x: 72, y: 1290, at: 2.0, each: 0.07, size: 38 });
+
+          // ---------------------------------------------------------------- B: prompt editing
+          LSM.indexBadge(tl, B, { n: 2, label: "Prompt editing", x: 72, y: 196, at: 2.85, size: 120 });
+          LSM.kineticText(tl, B, { text: "Just type\nthe edit", style: "blur-in", at: 2.9, x: 72, y: 380, size: 112, width: 940, emphasis: [1] });
+          let typed;
+          let btn;
+          let wave;
+          const win = LSM.deviceFrame(tl, B, {
+            kind: "window",
+            at: 2.95,
+            x: 70,
+            y: 690,
+            width: 940,
+            height: 720,
+            title: "Reel_v3 — LayerStage",
+            content(screen) {
+              const ui = h("div", "ui", null, screen);
+              const row = h("div", "ui-prompt", null, ui);
+              const input = h("div", "ui-input", null, row);
+              h("span", "ui-spark", null, input, "✦");
+              typed = h("span", null, null, input);
+              btn = h("div", "ui-btn", null, row, "Generate");
+              h("div", "ui-label", { top: 172 }, ui, "TIMELINE");
+              const clips = h("div", "ui-clips", null, ui);
+              const tones = ["#7c5cff", "#22d3ee", "#f472b6", "#a3e635", "#7c5cff"];
+              [1.1, 2.2, 1.4, 1.8, 1.2].forEach((g, i) => h("div", "ui-clip", { flex: String(g), background: `linear-gradient(160deg, ${LSM.alpha(tones[i], 0.75)}, ${LSM.alpha(tones[i], 0.25)})` }, clips));
+              wave = LSM.waveform(tl, ui, { at: 3.15, bars: 56, seed: 12, width: 856, height: 150, playhead: [4.55, 5.45], className: "ui-wave", color: "rgba(255,255,255,0.3)", playedColor: "#22d3ee" });
+              const ruler = h("div", "ui-ruler", null, ui);
+              for (const s of ["0:00", "0:02", "0:04", "0:06", "0:08"]) h("span", null, null, ruler, s);
+            },
+          });
+          LSM.typeOn(tl, typed, { text: "make the hook punchier", at: 3.25, cps: 20, seed: 4 });
+          const [bx, by, bw, bh] = posIn(btn, B);
+          LSM.cursor(tl, B, { path: [[3.7, 1000, 1560], [4.05, 940, 1120], [4.4, bx + bw * 0.42, by + bh * 0.55, "expoOut"], [5.4, bx + bw * 0.42 + 30, by + bh * 0.55 + 70]], clicks: [4.45] });
+          LSM.wordHit(tl, btn, { at: 4.45, scale: 0.93 });
+          LSM.lightSweep(tl, btn, { at: 4.5, dur: 0.6, angle: 22, color: "rgba(255,255,255,0.45)" });
+          const [wx, wy, ww, wh] = posIn(wave, B);
+          LSM.callout(tl, B, { kind: "box", rect: [wx, wy, ww * 0.34, wh], at: 4.7, dur: 0.5, color: "#22d3ee", stroke: 5, pad: 14 });
+          const hook = h("div", "ui-hook", { left: wx - 14, top: wy - 64 }, B, "HOOK · TIGHTENED");
+          LSM.maskReveal(tl, hook, { at: 5.0, dur: 0.35, shape: "wipe-left", ease: "quartOut" });
+
+          // ---------------------------------------------------------------- C: background removal
+          LSM.indexBadge(tl, C, { n: 3, label: "Background removal", x: 72, y: 196, at: 5.5, size: 120 });
+          LSM.kineticText(tl, C, { text: "Remove any\nbackground", style: "mask-up", at: 5.55, x: 72, y: 380, size: 112, width: 940, emphasis: [2] });
+          const tag = h("div", "tagline", null, C, "ON DEVICE · NO UPLOAD");
+          LSM.maskReveal(tl, tag, { at: 6.05, dur: 0.6, shape: "wipe-left" });
+          let num;
+          const card = LSM.card3d(tl, C, {
+            at: 5.6,
+            from: "depth",
+            x: 140,
+            y: 730,
+            width: 800,
+            height: 800,
+            tilt: 6,
+            content(el) {
+              LSM.cutout(tl, el, { src: "assets/product.png", at: 6.2, dur: 1.1, x: 70, y: 30, width: 660, height: 600, lumaKey: { threshold: 0.1, softness: 0.07 } });
+              const foot = h("div", "card-foot", null, el);
+              num = h("div", "card-num", null, foot);
+              h("div", "card-cap", null, foot, "background removed");
+            },
+          });
+          LSM.counter(tl, num, { from: 0, to: 100, at: 6.2, dur: 1.1, ease: "cubicInOut", format: "0%" });
+          LSM.lightSweep(tl, card.face, { at: 7.35, dur: 0.6, angle: 24, color: "rgba(255,255,255,0.22)" });
+
+          // ---------------------------------------------------------------- cuts, camera, captions, grain
+          LSM.transition(tl, { from: A, to: B, at: 2.75, kind: "whip-left", dur: 0.5 });
+          LSM.transition(tl, { from: B, to: C, at: 5.45, kind: "zoom-through", dur: 0.6 });
+          LSM.camera(tl, world, {
+            keys: [[0, { scale: 1 }], [2.74, { scale: 1.035 }, "linear"], [2.76, { scale: 1 }], [5.44, { scale: 1.035 }, "linear"], [5.46, { scale: 1 }], [8, { scale: 1.04 }, "linear"]],
+            punches: [{ at: 1.25, scale: 1.05, dur: 0.45 }, { at: 4.45, scale: 1.03, dur: 0.35 }, { at: 7.3, scale: 1.035, dur: 0.45 }],
+            shake: [{ start: 5.4, end: 5.85, amp: 9, freq: 11, seed: 3 }],
+          });
+          LSM.captionLine(tl, stage, { words: words("One clip in. Every format out.", 0.3, 2.45), style: "karaoke", y: 1640, size: 60 });
+          LSM.captionLine(tl, stage, { words: words("Type what you want changed.", 3.0, 5.15), style: "box", y: 1640, size: 60, activeColor: "#22d3ee" });
+          LSM.captionLine(tl, stage, { words: words("Clean cutouts in one pass.", 5.7, 7.6), style: "pop", y: 1640, size: 60 });
+          LSM.grain(tl, stage, { amount: 0.05, seed: 9 });
+        },
+      });
+    </script>
+  </body>
+</html>

@@ -8,7 +8,7 @@
  */
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
@@ -28,6 +28,7 @@ import {
 } from "@layerstage/core";
 import { analyzeVideo, type AnalyzeOptions } from "./analyze.ts";
 import { planAudioMix } from "./export.ts";
+import { EARSHOT_INSTALL_HINT, detectEarshot } from "./earshot.ts";
 import { resolveFfmpeg } from "./ffmpeg.ts";
 import { decodeAudioMono, extractFramePng, probeMedia } from "./media.ts";
 import { resolveInside } from "./paths.ts";
@@ -169,13 +170,40 @@ export async function detectCapabilities(store: ProjectStore, programs: string =
       have.add("webgl");
       details["html-renderer"] = "LayerStage's sandboxed Chromium renderer: HTML, CSS, SVG, Canvas 2D and WebGL (software), no network, no files outside the scene folder";
     } else missing["html-renderer"] = "The scene renderer is only available inside the LayerStage desktop app";
+    let ffPath: string | undefined;
     try {
       const ff = await resolveFfmpeg();
+      ffPath = ff.path;
       have.add("ffmpeg");
       details.ffmpeg = `${ff.path} (${ff.version}, ${ff.source})`;
     } catch (error) {
       missing.ffmpeg = `${(error as Error).message.split("\n")[0]} Install FFmpeg (winget install Gyan.FFmpeg) or set LAYERSTAGE_FFMPEG.`;
     }
+    // Optional extras for better results. Each shows as found or not found, with what it improves and how to
+    // get it. LayerStage works without them and never installs them itself.
+    const isFile = (file: string) => (file ? stat(file).then((s) => s.isFile(), () => false) : Promise.resolve(false));
+    const model = (process.env.LAYERSTAGE_WHISPER_MODEL ?? "").trim();
+    const cli = (process.env.LAYERSTAGE_WHISPER_CLI ?? "").trim();
+    const [modelOk, cliOk, filterOk] = await Promise.all([
+      isFile(model),
+      isFile(cli),
+      ffPath ? run(ffPath, ["-hide_banner", "-h", "filter=whisper"]).then((r) => /^Filter whisper/m.test(r.out)) : Promise.resolve(false),
+    ]);
+    if (modelOk && (filterOk || cliOk)) {
+      have.add("speech-to-text");
+      details["speech-to-text"] = `Captions timed from the voice, on this computer: ${cliOk ? "whisper.cpp" : "FFmpeg's whisper filter"} with ${path.basename(model)}`;
+    } else {
+      const needs = [
+        filterOk || cliOk ? "" : "an FFmpeg 8.0 or newer that includes the whisper filter, set as LAYERSTAGE_FFMPEG (check with: ffmpeg -hide_banner -h filter=whisper; on Windows the full build from winget install Gyan.FFmpeg has it)",
+        modelOk ? "" : `a whisper model such as ggml-base.en.bin (about 142 MB, MIT licence) from https://huggingface.co/ggerganov/whisper.cpp, with LAYERSTAGE_WHISPER_MODEL set to the file${model ? ` (${model} was not found)` : ""}`,
+      ].filter(Boolean);
+      missing["speech-to-text"] = `Optional: captions timed to your own recordings without an online service. Needs ${needs.join(", and ")}. Without it, captions use the word timing from the voice generator or a transcription service you connect, and are marked as estimated otherwise.`;
+    }
+    const earshot = await detectEarshot().catch(() => undefined);
+    if (earshot?.available) {
+      have.add("earshot");
+      details.earshot = `Earshot ${earshot.version ?? ""} with Python ${earshot.python_version ?? ""}: original sound effects designed for each moment, free to use`.replace(/\s+/g, " ");
+    } else missing.earshot = `Optional: sound effects designed for each moment. ${EARSHOT_INSTALL_HINT} Without it, LayerStage uses your own sound library and its bundled CC0 sounds.`;
     if (programs !== "never") {
       have.add("programs");
       details.programs = programs === "ask" ? "The person approves each program in the chat" : "Programs may run without asking";
@@ -218,6 +246,16 @@ export async function detectCapabilities(store: ProjectStore, programs: string =
   const audio = Object.entries(p.assets).filter(([, a]) => a.kind === "audio");
   if (audio.some(([id, a]) => /music|song|bed|track/i.test(`${id} ${a.path}`) || !/voice|vo|narrat/i.test(`${id} ${a.path}`))) have.add("music");
   if (audio.some(([id, a]) => /voice|vo\b|narrat|speech/i.test(`${id} ${a.path}`))) have.add("voiceover");
+  // A speech timeline measured from the audio (creative/speech/<id>.json, see speech.ts) gives word timing.
+  const speechDir = path.join(store.dir, "creative", "speech");
+  const timelines = (await readdir(speechDir).catch(() => [] as string[])).filter((f) => f.endsWith(".json")).slice(0, 20);
+  for (const f of timelines) {
+    const t = await readFile(path.join(speechDir, f), "utf8").then((s) => JSON.parse(s) as { timing?: string }, () => undefined);
+    if (t?.timing === "measured") {
+      have.add("word-timing");
+      break;
+    }
+  }
   return { have: [...have], details, missing };
 }
 

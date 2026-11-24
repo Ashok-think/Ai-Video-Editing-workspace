@@ -1,0 +1,419 @@
+{
+  "format": "layerstage.motion-kit",
+  "version": 2,
+  "description": "Deterministic motion vocabulary for LayerStage HTML scenes (window.LSM in motion.js, styles in motion.css). Every component takes the timeline first, creates its DOM, registers tweens and returns its root element. Times are seconds from the scene start; positions are px in the parent's coordinates.",
+  "placement": [
+    { "key": "x", "type": "number", "note": "Left edge in px; with x or y the root is absolutely positioned. Without them it flows in the parent." },
+    { "key": "y", "type": "number", "note": "Top edge in px." },
+    { "key": "anchor", "type": "string", "note": "\"center\" centres the root on x/y." },
+    { "key": "zIndex", "type": "number" },
+    { "key": "className", "type": "string" },
+    { "key": "css", "type": "object", "note": "Extra inline styles for the root." },
+    { "key": "id", "type": "string", "note": "Written as data-layerstage-id so the scene inspector can find it." }
+  ],
+  "components": [
+    {
+      "id": "kinetic-text",
+      "fn": "kineticText",
+      "description": "Headline built word by word (or character by character) inside clipped line masks. slot is a spring slide-up from a clipped line.",
+      "good_for": ["hook titles", "section headlines", "kinetic typography", "quotes"],
+      "params": [
+        { "key": "text", "type": "string", "note": "\\n starts a new line." },
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "style", "type": "string", "default": "slot", "note": "slot | mask-up | blur-in | scale-pop | typewriter | split-chars" },
+        { "key": "stagger", "type": "number", "note": "Seconds between words (chars for typewriter and split-chars). Defaults per style: 0.07, 0.06, 0.08, 0.09, 1/22, 0.028." },
+        { "key": "dur", "type": "number", "note": "Per-word duration; per-style default." },
+        { "key": "ease", "type": "ease", "note": "Overrides the style's ease (slot uses a spring)." },
+        { "key": "font", "type": "string", "default": "var(--lsm-font-display)" },
+        { "key": "size", "type": "number", "default": 120, "note": "px" },
+        { "key": "weight", "type": "number", "default": 700 },
+        { "key": "color", "type": "color", "default": "var(--lsm-fg)" },
+        { "key": "emphasis", "type": "number[]", "default": [], "note": "Word indices (0-based, across lines) drawn in emphasisColor." },
+        { "key": "emphasisColor", "type": "color", "default": "var(--lsm-accent)" },
+        { "key": "align", "type": "string", "default": "left" },
+        { "key": "width", "type": "number", "note": "Wrap width in px." },
+        { "key": "lineHeight", "type": "number", "default": 1.04 },
+        { "key": "letterSpacing", "type": "number", "note": "em" },
+        { "key": "cps", "type": "number", "note": "typewriter: characters per second." },
+        { "key": "caret", "type": "boolean", "default": true, "note": "typewriter only." }
+      ],
+      "returns": "root with .words and .chars arrays (use .words[i] with wordHit)"
+    },
+    {
+      "id": "word-hit",
+      "fn": "wordHit",
+      "description": "Punch on one word or element: fast scale-up, springy settle, optional colour change and lift. A scale below 1 reads as a button press.",
+      "good_for": ["emphasising a key word on the beat", "button presses", "stat highlights"],
+      "params": [
+        { "key": "el", "type": "element", "note": "Second argument: the element or a selector." },
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "scale", "type": "number", "default": 1.16 },
+        { "key": "color", "type": "color", "note": "Colour it changes to (and keeps)." },
+        { "key": "lift", "type": "number", "note": "px it rises during the hit." },
+        { "key": "dur", "type": "number", "default": 0.55, "note": "Settle time." }
+      ]
+    },
+    {
+      "id": "card-3d",
+      "fn": "card3d",
+      "description": "Glass card that flies in with 3D rotation (spring), then sways gently; a gloss band and shadow follow it.",
+      "good_for": ["feature cards", "product shots", "screenshots", "stat panels"],
+      "params": [
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "from", "type": "string", "default": "bottom", "note": "left | right | bottom | depth" },
+        { "key": "width", "type": "number", "default": 760 },
+        { "key": "height", "type": "number", "default": 960 },
+        { "key": "radius", "type": "number", "default": 44 },
+        { "key": "content", "type": "function", "note": "content(el) fills the card face." },
+        { "key": "tilt", "type": "number", "default": 8, "note": "Resting tilt and sway amount in degrees." },
+        { "key": "shadow", "type": "number", "default": 0.6, "note": "Shadow opacity 0..1." },
+        { "key": "gloss", "type": "boolean", "default": true },
+        { "key": "background", "type": "string", "note": "Face background (CSS)." },
+        { "key": "dur", "type": "number", "default": 1.15 },
+        { "key": "ease", "type": "ease", "default": "spring(120,19)" }
+      ],
+      "returns": "root with .content and .face"
+    },
+    {
+      "id": "device-frame",
+      "fn": "deviceFrame",
+      "description": "CSS-only phone, laptop or app window chrome that rises in with a slight 3D tilt; content(el) fills the screen.",
+      "good_for": ["UI mockups", "app demos", "screen recordings", "product walkthroughs"],
+      "params": [
+        { "key": "kind", "type": "string", "default": "phone", "note": "phone | laptop | window" },
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "width", "type": "number", "note": "phone 520, laptop 940, window 900" },
+        { "key": "height", "type": "number", "note": "phone: width*2.05; window: width*0.72; laptop screen is 16:10." },
+        { "key": "content", "type": "function", "note": "content(screenEl)" },
+        { "key": "title", "type": "string", "note": "window title bar text." },
+        { "key": "dur", "type": "number", "default": 0.95 },
+        { "key": "ease", "type": "ease", "default": "expoOut" }
+      ],
+      "returns": "root with .screen"
+    },
+    {
+      "id": "cursor",
+      "fn": "cursor",
+      "description": "Inline-SVG arrow cursor that glides along timed points and clicks with a press and a ripple.",
+      "good_for": ["UI walkthroughs", "click-to-generate moments", "tutorial reels"],
+      "params": [
+        { "key": "path", "type": "[t, x, y, ease?][]", "note": "Tip position in the parent's px at each time; segments ease with cubicInOut unless given." },
+        { "key": "clicks", "type": "number[]", "default": [] },
+        { "key": "size", "type": "number", "default": 54 },
+        { "key": "color", "type": "color", "default": "#ffffff" },
+        { "key": "rippleColor", "type": "color", "default": "rgba(255,255,255,0.9)" },
+        { "key": "hideAt", "type": "number", "note": "Fades out at this time." }
+      ]
+    },
+    {
+      "id": "type-on",
+      "fn": "typeOn",
+      "description": "Types text into an existing element with a seeded, humanised rhythm (pauses after spaces and punctuation) and a blinking caret.",
+      "good_for": ["prompt boxes", "search bars", "chat messages", "code"],
+      "params": [
+        { "key": "el", "type": "element", "note": "Second argument." },
+        { "key": "text", "type": "string" },
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "cps", "type": "number", "default": 18, "note": "Characters per second." },
+        { "key": "caret", "type": "boolean", "default": true },
+        { "key": "caretColor", "type": "color", "default": "currentColor" },
+        { "key": "humanize", "type": "number", "default": 0.35, "note": "0 = metronomic." },
+        { "key": "seed", "type": "number", "default": 11 }
+      ],
+      "returns": "the element, with .typedEnd (time the last character appears)"
+    },
+    {
+      "id": "waveform",
+      "fn": "waveform",
+      "description": "Audio waveform bars that grow from the centre outward; an optional playhead sweeps and colours the played bars, which bounce as it passes.",
+      "good_for": ["audio and podcast edits", "voice features", "timelines", "music cues"],
+      "params": [
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "bars", "type": "number", "default": 48 },
+        { "key": "seed", "type": "number", "default": 7, "note": "Shapes the generated speech-like envelope." },
+        { "key": "amplitudes", "type": "number[]", "note": "0..1 values (resampled to bars); replaces the generated shape." },
+        { "key": "color", "type": "color", "default": "rgba(255,255,255,0.32)" },
+        { "key": "playedColor", "type": "color", "default": "var(--lsm-accent)" },
+        { "key": "headColor", "type": "color", "default": "#ffffff" },
+        { "key": "width", "type": "number", "default": 760 },
+        { "key": "height", "type": "number", "default": 160 },
+        { "key": "gap", "type": "number", "default": 0.42, "note": "Share of each slot left empty." },
+        { "key": "playhead", "type": "[t0, t1]", "note": "Playhead sweep times." }
+      ],
+      "returns": "root with .bars"
+    },
+    {
+      "id": "counter",
+      "fn": "counter",
+      "description": "Counts a number into an element with tabular figures. Formatting is locale-independent (same output on every machine).",
+      "good_for": ["stats", "percentages", "prices", "growth numbers"],
+      "params": [
+        { "key": "el", "type": "element", "note": "Second argument." },
+        { "key": "from", "type": "number", "default": 0 },
+        { "key": "to", "type": "number", "default": 100 },
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "dur", "type": "number", "default": 1.2 },
+        { "key": "ease", "type": "ease", "default": "expoOut" },
+        { "key": "format", "type": "string|function", "note": "Pattern: prefix, 0 or 0,0 (grouping), optional .00 decimals, suffix, e.g. \"$0,0.0M\", \"0%\", \"+0x\"; or v => string." },
+        { "key": "decimals", "type": "number", "note": "When no format is given." },
+        { "key": "prefix", "type": "string" },
+        { "key": "suffix", "type": "string" }
+      ]
+    },
+    {
+      "id": "progress",
+      "fn": "progress",
+      "description": "Progress bar that fills over dur with a glowing head.",
+      "good_for": ["reel progress", "upload/render progress", "step indicators"],
+      "params": [
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "dur", "type": "number", "default": 1 },
+        { "key": "width", "type": "number", "default": 600 },
+        { "key": "height", "type": "number", "default": 8 },
+        { "key": "color", "type": "string", "default": "linear-gradient(90deg, var(--lsm-accent), var(--lsm-accent-2))" },
+        { "key": "track", "type": "color", "default": "rgba(255,255,255,0.14)" },
+        { "key": "ease", "type": "ease", "default": "linear" },
+        { "key": "head", "type": "boolean", "default": true }
+      ]
+    },
+    {
+      "id": "mask-reveal",
+      "fn": "maskReveal",
+      "description": "Reveals an element through an animated clip-path; the clip is removed once the reveal ends (shadows and overflow come back).",
+      "good_for": ["image and panel reveals", "taglines", "scene openers"],
+      "params": [
+        { "key": "el", "type": "element|selector", "note": "Second argument; a selector reveals every match." },
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "dur", "type": "number", "default": 0.8 },
+        { "key": "shape", "type": "string", "default": "wipe-left", "note": "wipe-left (from the left edge rightward) | wipe-up (from the bottom upward) | iris (circle from the centre) | diagonal (slanted edge from the left) | split (from the centre outward)" },
+        { "key": "ease", "type": "ease", "default": "quartInOut" },
+        { "key": "settle", "type": "number", "default": 0, "note": "Extra scale that settles to 1 during the reveal, e.g. 0.05." }
+      ]
+    },
+    {
+      "id": "transition",
+      "fn": "transition",
+      "description": "Cut between two full-frame layers centred on `at`. `to` is hidden until it enters; `from` is hidden after it leaves. whip = translate + blur + stretch; zoom-through = outgoing scales up and blurs while incoming scales from 0.85.",
+      "good_for": ["scene changes", "beat-synced cuts", "chapter breaks"],
+      "params": [
+        { "key": "from", "type": "element", "note": "Outgoing full-frame layer." },
+        { "key": "to", "type": "element", "note": "Incoming layer (for iris and slide-stack it must be later in the DOM)." },
+        { "key": "at", "type": "number", "default": 0, "note": "Midpoint of the transition." },
+        { "key": "kind", "type": "string", "default": "whip-left", "note": "whip-left | whip-up | zoom-through | flash | iris | slide-stack" },
+        { "key": "dur", "type": "number", "note": "Defaults: whip 0.5, zoom-through 0.6, flash 0.4, iris 0.7, slide-stack 0.7." },
+        { "key": "blur", "type": "number", "default": 28, "note": "whip blur in px." },
+        { "key": "color", "type": "color", "default": "#ffffff", "note": "flash colour." }
+      ],
+      "returns": "the incoming element (flash: the flash overlay)"
+    },
+    {
+      "id": "camera",
+      "fn": "camera",
+      "description": "Virtual camera on a full-frame world layer: keyed x/y/scale/rotate, scale punches on hits and seeded noise shake. It owns the layer's transform; keep overlays (captions, grain, HUD) outside the layer.",
+      "good_for": ["slow push-ins", "punch-ins on beats", "impact shake", "parallax against a static background"],
+      "params": [
+        { "key": "stageEl", "type": "element", "note": "Second argument: the layer to move (not the stage itself)." },
+        { "key": "keys", "type": "[t, { x, y, scale, rotate }, ease?][]", "note": "Missing fields carry over from the previous key; default ease cubicInOut." },
+        { "key": "punches", "type": "{ at, scale, dur }[]", "note": "scale default 1.06, dur 0.4." },
+        { "key": "shake", "type": "{ start, end, amp, freq, seed, rotate? }[]", "note": "amp px (default 10), freq Hz (default 9)." },
+        { "key": "origin", "type": "string", "default": "50% 50%" }
+      ]
+    },
+    {
+      "id": "light-sweep",
+      "fn": "lightSweep",
+      "description": "A soft band of light sweeping across an element, clipped to its box and border radius.",
+      "good_for": ["buttons", "cards", "device screens", "logo sheen"],
+      "params": [
+        { "key": "el", "type": "element", "note": "Second argument." },
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "dur", "type": "number", "default": 0.9 },
+        { "key": "angle", "type": "number", "default": 20, "note": "degrees" },
+        { "key": "color", "type": "color", "default": "rgba(255,255,255,0.34)" },
+        { "key": "width", "type": "number", "default": 0.32, "note": "Band width as a share of the element's width." }
+      ]
+    },
+    {
+      "id": "grain",
+      "fn": "grain",
+      "description": "Film grain: seeded noise tiles made once at build, tiled by CSS; the tile and offset are chosen per frame from the frame index.",
+      "good_for": ["filmic texture", "hiding gradient banding", "premium dark looks"],
+      "params": [
+        { "key": "amount", "type": "number", "default": 0.06, "note": "0.03 subtle .. 0.12 heavy." },
+        { "key": "seed", "type": "number", "default": 1 },
+        { "key": "fps", "type": "number", "default": 24, "note": "How often the grain changes." },
+        { "key": "size", "type": "number", "default": 160, "note": "Tile px." },
+        { "key": "scale", "type": "number", "default": 2, "note": "Grain pixel size." },
+        { "key": "tiles", "type": "number", "default": 6 }
+      ]
+    },
+    {
+      "id": "background",
+      "fn": "background",
+      "description": "Full-frame animated backdrop inserted behind the parent's other children.",
+      "good_for": ["scene backdrops", "tech grids", "brand gradients"],
+      "params": [
+        { "key": "kind", "type": "string", "default": "gradient-drift", "note": "gradient-drift | grid | dots | aurora" },
+        { "key": "colors", "type": "color[]", "default": ["#07080c", "#3b1f8f", "#0e5a74", "#5a1d5e"], "note": "[base, ...blobs]; grid/dots: [base, line colour, optional glow]." },
+        { "key": "speed", "type": "number", "default": 1 },
+        { "key": "cell", "type": "number", "note": "grid 96, dots 48 (px)." },
+        { "key": "seed", "type": "number", "default": 0, "note": "Phase of the blob drift." }
+      ]
+    },
+    {
+      "id": "callout",
+      "fn": "callout",
+      "description": "Hand-drawn SVG annotation that draws on: a loose circle, a rounded box, an underline swoosh or a curved arrow.",
+      "good_for": ["pointing at UI", "highlighting numbers", "annotating footage"],
+      "params": [
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "kind", "type": "string", "default": "circle", "note": "circle | box | underline | arrow (arrow runs from the rect's top-left to its bottom-right; negative w/h flip it)" },
+        { "key": "rect", "type": "[x, y, w, h]", "note": "Target box in the parent's px." },
+        { "key": "color", "type": "color", "default": "var(--lsm-accent)" },
+        { "key": "stroke", "type": "number", "default": 6 },
+        { "key": "dur", "type": "number", "default": 0.6 },
+        { "key": "pad", "type": "number", "default": 18 },
+        { "key": "bend", "type": "number", "default": 0.22, "note": "arrow curvature." },
+        { "key": "seed", "type": "number", "default": 5, "note": "circle wobble." },
+        { "key": "out", "type": "number", "note": "Fades out at this time." }
+      ]
+    },
+    {
+      "id": "chips",
+      "fn": "chips",
+      "description": "A wrapping row of pill chips that pop in one after another.",
+      "good_for": ["feature lists", "tags", "formats", "options"],
+      "params": [
+        { "key": "items", "type": "(string | { text, icon?, color? })[]" },
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "each", "type": "number", "default": 0.08 },
+        { "key": "style", "type": "string", "default": "glass", "note": "glass | solid | outline" },
+        { "key": "size", "type": "number", "default": 38 },
+        { "key": "gap", "type": "number", "default": 16 },
+        { "key": "width", "type": "number" },
+        { "key": "align", "type": "string", "note": "\"center\"" },
+        { "key": "dots", "type": "boolean", "default": true }
+      ]
+    },
+    {
+      "id": "index-badge",
+      "fn": "indexBadge",
+      "description": "Big outlined section number (\"01\") whose digits roll in, a growing rule and an uppercase label.",
+      "good_for": ["listicles", "step-by-step explainers", "chapter markers"],
+      "params": [
+        { "key": "n", "type": "number|string", "default": 1, "note": "Numbers are padded to 2 digits." },
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "label", "type": "string" },
+        { "key": "size", "type": "number", "default": 140 },
+        { "key": "color", "type": "color", "default": "var(--lsm-accent)" },
+        { "key": "outline", "type": "boolean", "default": true },
+        { "key": "ruleWidth", "type": "number", "default": 140 },
+        { "key": "labelSize", "type": "number", "default": 32 }
+      ]
+    },
+    {
+      "id": "reframe",
+      "fn": "reframe",
+      "description": "A landscape frame cropped to vertical around a subject: the outside dims, crop marks and a subject box track the crop, the ratio tag flips.",
+      "good_for": ["auto-reframe features", "aspect-ratio explainers", "social repurposing"],
+      "params": [
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "dur", "type": "number", "default": 1.2 },
+        { "key": "content", "type": "function", "note": "Called twice (dim layer and crop layer); draw the same picture both times." },
+        { "key": "from", "type": "[w, h]", "default": [16, 9] },
+        { "key": "to", "type": "[w, h]", "default": [9, 16] },
+        { "key": "width", "type": "number", "default": 940 },
+        { "key": "subject", "type": "[x%, y%, w%, h%]", "default": [40, 14, 22, 80] },
+        { "key": "subjectLabel", "type": "string", "default": "SUBJECT" },
+        { "key": "label", "type": "boolean", "default": true },
+        { "key": "ease", "type": "ease", "default": "quartInOut" }
+      ],
+      "returns": "root with .crop (final crop rect in px)"
+    },
+    {
+      "id": "cutout",
+      "fn": "cutout",
+      "description": "Background-removal demo: a black-background image is luma-keyed (or an alpha mask PNG applied) once at ready on a canvas, then a scan line sweeps down while the background disappears over a transparency checker.",
+      "good_for": ["background removal", "product isolation", "AI feature demos"],
+      "params": [
+        { "key": "src", "type": "string", "note": "Image inside the scene folder (list it in scene images)." },
+        { "key": "maskSrc", "type": "string", "note": "Alpha (or greyscale) mask PNG; replaces the luma key." },
+        { "key": "lumaKey", "type": "{ threshold, softness }", "default": { "threshold": 0.08, "softness": 0.06 }, "note": "Luminance 0..1." },
+        { "key": "at", "type": "number", "default": 0 },
+        { "key": "dur", "type": "number", "default": 1.2 },
+        { "key": "width", "type": "number", "default": 720 },
+        { "key": "height", "type": "number", "note": "Defaults to width; the image is contained." },
+        { "key": "scanColor", "type": "color", "default": "var(--lsm-accent-2)" },
+        { "key": "checkerOut", "type": "boolean", "default": true, "note": "Fade the checker after the scan." },
+        { "key": "ease", "type": "ease", "default": "cubicInOut" }
+      ]
+    },
+    {
+      "id": "caption-line",
+      "fn": "captionLine",
+      "description": "One caption line timed per word: karaoke fill, pop-in words, or a highlight box that jumps to the active word.",
+      "good_for": ["word-timed captions", "lyrics", "narration emphasis"],
+      "params": [
+        { "key": "words", "type": "{ text, start, end }[]" },
+        { "key": "style", "type": "string", "default": "karaoke", "note": "karaoke | pop | box" },
+        { "key": "font", "type": "string", "default": "var(--lsm-font-display)" },
+        { "key": "size", "type": "number", "default": 64 },
+        { "key": "weight", "type": "number", "default": 700 },
+        { "key": "color", "type": "color", "default": "#ffffff" },
+        { "key": "activeColor", "type": "color", "default": "var(--lsm-accent-2)" },
+        { "key": "boxTextColor", "type": "color", "default": "#0b0c10" },
+        { "key": "y", "type": "number", "default": "height - 330", "note": "Top of the line in px." },
+        { "key": "x", "type": "number", "note": "Defaults to centred." },
+        { "key": "width", "type": "number", "default": "width - 140" },
+        { "key": "in", "type": "number", "note": "Line appears (default first start - 0.12)." },
+        { "key": "out", "type": "number", "note": "Line fades (default last end + 0.35)." }
+      ]
+    },
+    {
+      "id": "beat-pulse",
+      "fn": "beatPulse",
+      "description": "Pulses an element's scale (and optionally brightness) on each beat. It owns the element's scale, so pulse a wrapper of anything that has its own scale tweens.",
+      "good_for": ["music sync", "logo pulses", "live indicators"],
+      "params": [
+        { "key": "el", "type": "element", "note": "Second argument." },
+        { "key": "beats", "type": "number[]" },
+        { "key": "amount", "type": "number", "default": 0.06 },
+        { "key": "attack", "type": "number", "default": 0.05 },
+        { "key": "decay", "type": "number", "default": 0.3 },
+        { "key": "glow", "type": "number", "default": 0, "note": "Extra brightness at the peak." }
+      ]
+    }
+  ],
+  "timeline": {
+    "create": "LSM.scene({ duration, width?, height?, fonts?: [{ family, url, weight? }], images?: [urls], build(tl, stage) }) or LSM.timeline({ duration })",
+    "methods": [
+      "tl.to(target, { start, dur, ease, from, to })",
+      "tl.set(target, at, props)",
+      "tl.stagger(targets, { start, each, dur, ease, from, to, order?: start|end|center|edges })",
+      "tl.keys(target, prop, [[t, value, ease?], ...])",
+      "tl.on(fn(t, tl))",
+      "tl.wait(promise)",
+      "tl.seek(t)",
+      "tl.value(target, prop, t)"
+    ],
+    "properties": ["x", "y", "z", "scale", "scaleX", "scaleY", "rotate", "rotateX", "rotateY", "skewX", "skewY", "opacity", "blur", "brightness", "saturate", "contrast", "clipInset", "clipCircle", "clipPolygon", "letterSpacing", "color", "background", "width", "height", "borderRadius", "strokeDashoffset", "--custom"],
+    "rule": "Per target and property the latest-starting tween that has begun wins; before the first tween its from holds; a tween without from starts from the value at its start."
+  },
+  "easing": [
+    "linear",
+    "quadIn", "quadOut", "quadInOut",
+    "cubicIn", "cubicOut", "cubicInOut",
+    "quartIn", "quartOut", "quartInOut",
+    "quintIn", "quintOut", "quintInOut",
+    "expoIn", "expoOut", "expoInOut",
+    "circIn", "circOut", "circInOut",
+    "sineIn", "sineOut", "sineInOut",
+    "in", "out", "inOut",
+    "back(overshoot=1.7)", "backIn(overshoot)", "backInOut(overshoot)",
+    "elastic(bounces=3, decay=6)",
+    "spring(stiffness=170, damping=18, mass=1)",
+    "steps(n=4)",
+    "cubicBezier(x1, y1, x2, y2)"
+  ],
+  "transitions": ["whip-left", "whip-up", "zoom-through", "flash", "iris", "slide-stack"]
+}

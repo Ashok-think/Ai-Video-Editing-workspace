@@ -1,0 +1,612 @@
+/*
+ * LayerStage motion kit v2: stage reset, theme and component styles.
+ * Original, written for LayerStage. Nothing here moves on its own (no CSS
+ * transitions or keyframe animations): motion.js computes every frame in
+ * window.layerstage.seek(t).
+ */
+:root {
+  --lsm-bg: #07080c;
+  --lsm-fg: #f4f5f8;
+  --lsm-muted: rgba(244, 245, 248, 0.62);
+  --lsm-accent: #7c5cff;
+  --lsm-accent-2: #22d3ee;
+  --lsm-surface: rgba(255, 255, 255, 0.06);
+  --lsm-line: rgba(255, 255, 255, 0.14);
+  --lsm-font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --lsm-font-body: "DM Sans", "Segoe UI", system-ui, sans-serif;
+  --lsm-radius: 28px;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--lsm-bg);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Time comes only from seek(t): switch off anything that would run on its own clock. */
+.lsm-stage,
+.lsm-stage *,
+.lsm-stage *::before,
+.lsm-stage *::after {
+  transition: none !important;
+  animation: none !important;
+  caret-color: transparent;
+}
+
+.lsm-stage {
+  position: relative;
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  perspective: 1600px;
+  background: var(--lsm-bg);
+  color: var(--lsm-fg);
+  font-family: var(--lsm-font-body);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+}
+
+/* A full-frame layer: scenes, the camera "world", overlays. */
+.lsm-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.lsm-caret {
+  display: inline-block;
+  width: 0.07em;
+  height: 1em;
+  margin-left: 0.04em;
+  vertical-align: -0.12em;
+  border-radius: 0.04em;
+}
+
+/* 1 kineticText */
+.lsm-ktext {
+  position: relative;
+  white-space: normal;
+}
+.lsm-kt-mask {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  padding: 0.14em 0.07em 0.18em;
+  margin: -0.14em -0.07em -0.18em;
+}
+.lsm-kt-blur-in .lsm-kt-mask,
+.lsm-kt-scale-pop .lsm-kt-mask,
+.lsm-kt-typewriter .lsm-kt-mask {
+  overflow: visible;
+}
+.lsm-kt-word {
+  display: inline-block;
+  white-space: nowrap;
+}
+.lsm-kt-char {
+  display: inline-block;
+  white-space: pre;
+}
+.lsm-kt-typewriter .lsm-kt-char {
+  display: inline;
+}
+.lsm-kt-caret {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+}
+
+/* 3 card3d */
+.lsm-card3d {
+  position: relative;
+  perspective: 1600px;
+}
+.lsm-card3d-body,
+.lsm-card3d-sway {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+.lsm-card3d-face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(38, 40, 54, 0.96), rgba(14, 15, 22, 0.98));
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+}
+.lsm-card3d-content {
+  position: absolute;
+  inset: 0;
+}
+.lsm-card3d-gloss {
+  position: absolute;
+  top: -10%;
+  left: -50%;
+  width: 200%;
+  height: 120%;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, 0.1) 47%, rgba(255, 255, 255, 0.03) 53%, transparent 60%);
+}
+
+/* 4 deviceFrame */
+.lsm-device {
+  position: relative;
+  perspective: 1800px;
+}
+.lsm-device-body {
+  position: relative;
+}
+.lsm-device-screen {
+  position: relative;
+  overflow: hidden;
+  background: #05060a;
+}
+.lsm-phone {
+  position: relative;
+  padding: var(--bezel);
+  border-radius: var(--r);
+  background: #0d0f14;
+  box-shadow: 0 0 0 2px #2b2e38, 0 0 0 6px #0a0b0f, 0 70px 120px -40px rgba(0, 0, 0, 0.75);
+}
+.lsm-phone > .lsm-device-screen {
+  width: 100%;
+  height: 100%;
+  border-radius: calc(var(--r) - var(--bezel));
+}
+.lsm-phone-island {
+  position: absolute;
+  top: calc(var(--bezel) + 2.2%);
+  left: 50%;
+  width: 30%;
+  height: 3.6%;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #000;
+  z-index: 3;
+}
+.lsm-phone-btn {
+  position: absolute;
+  width: 6px;
+  border-radius: 3px;
+  background: #23262f;
+}
+.lsm-phone-btn-a {
+  left: -9px;
+  top: 22%;
+  height: 9%;
+}
+.lsm-phone-btn-b {
+  right: -9px;
+  top: 28%;
+  height: 13%;
+}
+.lsm-laptop-lid {
+  position: relative;
+  padding: 22px 22px 30px;
+  border-radius: 28px 28px 6px 6px;
+  background: #111318;
+  box-shadow: 0 0 0 2px #2b2e38, 0 60px 120px -40px rgba(0, 0, 0, 0.75);
+}
+.lsm-laptop-lid > .lsm-device-screen {
+  aspect-ratio: 16 / 10;
+  border-radius: 8px;
+}
+.lsm-laptop-cam {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: #2a2e38;
+}
+.lsm-laptop-base {
+  position: relative;
+  width: 116%;
+  height: 28px;
+  margin-left: -8%;
+  border-radius: 4px 4px 26px 26px;
+  background: linear-gradient(#d4d7de, #8e929b);
+}
+.lsm-laptop-base::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 42%;
+  width: 16%;
+  height: 10px;
+  border-radius: 0 0 12px 12px;
+  background: #9fa3ab;
+}
+.lsm-window {
+  position: relative;
+  overflow: hidden;
+  border-radius: 24px;
+  background: #0f1118;
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 70px 120px -40px rgba(0, 0, 0, 0.8);
+}
+.lsm-window-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 64px;
+  padding: 0 24px;
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid var(--lsm-line);
+}
+.lsm-window-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.lsm-window-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font: 600 24px var(--lsm-font-body);
+  color: var(--lsm-muted);
+}
+.lsm-window > .lsm-device-screen {
+  height: calc(100% - 64px);
+  background: transparent;
+}
+
+/* 5 cursor */
+.lsm-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+.lsm-cursor > svg {
+  position: absolute;
+  overflow: visible;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+}
+.lsm-ripple {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border: 5px solid;
+  border-radius: 50%;
+  z-index: 39;
+  pointer-events: none;
+}
+
+/* 7 waveform */
+.lsm-wave {
+  position: relative;
+}
+.lsm-wave-bar {
+  position: absolute;
+}
+.lsm-wave-head {
+  position: absolute;
+  left: -2px;
+  width: 4px;
+  border-radius: 2px;
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.7);
+}
+
+/* 8 counter */
+.lsm-counter {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 9 progress */
+.lsm-progress {
+  position: relative;
+}
+.lsm-progress-fill {
+  position: absolute;
+  inset: 0;
+}
+.lsm-progress-head {
+  position: absolute;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 16px 4px var(--lsm-accent-2);
+}
+
+/* 11 transition */
+.lsm-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+/* 13 lightSweep */
+.lsm-sweep {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 5;
+}
+.lsm-sweep-band {
+  position: absolute;
+}
+
+/* 14 grain */
+.lsm-grain {
+  position: absolute;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+  background-repeat: repeat;
+}
+
+/* 15 background */
+.lsm-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.lsm-bg-blob,
+.lsm-bg-pattern,
+.lsm-bg-vignette {
+  position: absolute;
+}
+.lsm-bg-vignette {
+  inset: 0;
+}
+
+/* 16 callout */
+.lsm-callout {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 30;
+}
+
+/* 17 chips */
+.lsm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.lsm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.42em 0.85em;
+  border-radius: 999px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.lsm-chip-glass {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  color: var(--lsm-fg);
+}
+.lsm-chip-solid {
+  background: var(--lsm-accent);
+  color: #0b0c10;
+}
+.lsm-chip-outline {
+  border: 2px solid var(--lsm-accent);
+  color: var(--lsm-accent);
+}
+.lsm-chip-dot {
+  width: 0.42em;
+  height: 0.42em;
+  border-radius: 50%;
+}
+
+/* 18 indexBadge */
+.lsm-badge {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.lsm-badge-num {
+  font-family: var(--lsm-font-display);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.lsm-badge-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.lsm-badge-rule {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--lsm-fg);
+  transform-origin: 0 50%;
+}
+.lsm-badge-mask {
+  overflow: hidden;
+}
+.lsm-badge-label {
+  font-family: var(--lsm-font-body);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--lsm-muted);
+  line-height: 1.2;
+}
+
+/* 19 reframe */
+.lsm-reframe {
+  position: relative;
+  border-radius: 18px;
+}
+.lsm-reframe-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 18px;
+}
+.lsm-reframe-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 3px solid rgba(255, 255, 255, 0.9);
+  border-radius: 6px;
+  pointer-events: none;
+}
+.lsm-crop-mark {
+  position: absolute;
+  width: 46px;
+  height: 46px;
+  border: 0 solid var(--lsm-accent-2);
+}
+.lsm-crop-tl {
+  left: -10px;
+  top: -10px;
+  border-left-width: 8px;
+  border-top-width: 8px;
+}
+.lsm-crop-tr {
+  right: -10px;
+  top: -10px;
+  border-right-width: 8px;
+  border-top-width: 8px;
+}
+.lsm-crop-bl {
+  left: -10px;
+  bottom: -10px;
+  border-left-width: 8px;
+  border-bottom-width: 8px;
+}
+.lsm-crop-br {
+  right: -10px;
+  bottom: -10px;
+  border-right-width: 8px;
+  border-bottom-width: 8px;
+}
+.lsm-crop-third {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1.5px solid rgba(255, 255, 255, 0.28);
+}
+.lsm-crop-v1 {
+  left: 33.333%;
+}
+.lsm-crop-v2 {
+  left: 66.667%;
+}
+.lsm-reframe-subject {
+  position: absolute;
+  border: 3px dashed var(--lsm-accent-2);
+  border-radius: 10px;
+}
+.lsm-reframe-tag {
+  position: absolute;
+  left: -3px;
+  top: -40px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--lsm-accent-2);
+  color: #04141a;
+  font: 700 20px var(--lsm-font-body);
+  letter-spacing: 0.12em;
+}
+.lsm-reframe-ratio {
+  position: absolute;
+  right: 18px;
+  top: 18px;
+  display: grid;
+  padding: 8px 16px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.6);
+  font: 700 28px var(--lsm-font-display);
+  color: #fff;
+}
+.lsm-reframe-ratio > span {
+  grid-area: 1 / 1;
+  text-align: center;
+}
+
+/* 20 cutout */
+.lsm-cutout {
+  position: relative;
+}
+.lsm-cutout-checker {
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  background-color: rgba(255, 255, 255, 0.04);
+  background-image: conic-gradient(rgba(255, 255, 255, 0.09) 25%, transparent 0 50%, rgba(255, 255, 255, 0.09) 0 75%, transparent 0);
+  background-size: 48px 48px;
+}
+.lsm-cutout-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.lsm-cutout-scan {
+  position: absolute;
+  left: -4%;
+  right: -4%;
+  top: -90px;
+  height: 90px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--scan) 28%, transparent));
+  border-bottom: 4px solid var(--scan);
+  box-shadow: 0 8px 26px -4px var(--scan);
+}
+
+/* 21 captionLine */
+.lsm-caption {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0 0.08em;
+  font-weight: 700;
+  line-height: 1.18;
+  text-align: center;
+  text-shadow: 0 4px 22px rgba(0, 0, 0, 0.55);
+  isolation: isolate;
+}
+.lsm-cap-word {
+  position: relative;
+  display: inline-block;
+  padding: 0 0.12em;
+  z-index: 1;
+  white-space: nowrap;
+}
+.lsm-cap-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: inherit;
+  white-space: nowrap;
+}
+.lsm-cap-box {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 0.18em;
+  z-index: 0;
+}
