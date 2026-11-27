@@ -21,7 +21,20 @@ export const EXTRAS_DIR: string =
     ? path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), "AppData", "Local"), "LayerStage", "extras")
     : path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), ".local", "share"), "layerstage", "extras");
 
-const SCRIPT = fileURLToPath(new URL("../python/layerstage_extras.py", import.meta.url));
+function extrasScript(): string {
+  const local = fileURLToPath(new URL("../python/layerstage_extras.py", import.meta.url));
+  for (let dir = path.dirname(fileURLToPath(import.meta.url)); ; dir = path.dirname(dir)) {
+    for (const candidate of [
+      path.join(dir, "python", "layerstage_extras.py"),
+      path.join(dir, "packages", "engine", "python", "layerstage_extras.py"),
+    ]) {
+      if (existsSync(candidate)) return candidate;
+    }
+    if (path.dirname(dir) === dir) return local;
+  }
+}
+
+const SCRIPT = extrasScript();
 
 /** How a person installs the extras (shown when they are missing). About 1.5 GB with the models. */
 export const EXTRAS_INSTALL_GUIDE =
@@ -80,15 +93,21 @@ export async function detectExtras(): Promise<ExtrasStatus> {
   return status;
 }
 
-/** Word timestamps measured from the audio with faster-whisper (base.en by default). */
-export async function transcribeLocal(file: string, opts: { model?: string; language?: string; audioPath?: string; sha256?: string; timeoutMs?: number } = {}): Promise<SpeechTimeline> {
+/**
+ * Word timestamps measured from the audio with faster-whisper (base.en by default).
+ * `initialPrompt` is text Whisper reads before the audio: one with disfluencies
+ * ("Umm, so, uh, I mean...") keeps more um and uh in the text, which cut planning
+ * needs. faster-whisper only; the transformers fallback ignores it.
+ */
+export async function transcribeLocal(file: string, opts: { model?: string; language?: string; audioPath?: string; sha256?: string; timeoutMs?: number; initialPrompt?: string } = {}): Promise<SpeechTimeline> {
   const dir = path.join(EXTRAS_DIR, "work");
   await mkdir(dir, { recursive: true });
   const out = path.join(dir, `transcript-${process.pid}-${Date.now()}.json`);
-  await runPython(["transcribe", file, "--out", out, "--model", opts.model ?? "base.en", "--language", opts.language ?? "en"], opts.timeoutMs ?? 20 * 60_000);
+  const prompt = opts.initialPrompt?.replace(/\s+/g, " ").trim().slice(0, 800);
+  await runPython(["transcribe", file, "--out", out, "--model", opts.model ?? "base.en", "--language", opts.language ?? "en", ...(prompt ? ["--initial-prompt", prompt] : [])], opts.timeoutMs ?? 20 * 60_000);
   const raw = JSON.parse(await readFile(out, "utf8")) as { duration: number; language?: string };
   const timeline = importSpeechJson(raw, { path: opts.audioPath ?? file, duration: raw.duration, ...(opts.sha256 ? { sha256: opts.sha256 } : {}) }, { provider: "faster-whisper", ...(raw.language ? { language: raw.language } : {}) });
-  return { ...timeline, notes: [...(timeline.notes ?? []), `Transcribed on this computer with faster-whisper ${opts.model ?? "base.en"}.`] };
+  return { ...timeline, notes: [...(timeline.notes ?? []), `Transcribed on this computer with faster-whisper ${opts.model ?? "base.en"}${prompt ? " with an initial prompt" : ""}.`] };
 }
 
 export interface LocalVoice {

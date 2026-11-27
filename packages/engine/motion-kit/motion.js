@@ -1231,26 +1231,34 @@
     let showAt = at;
     let hideAt = at;
     let ret = B;
+    let fades = false;
     if (kind === "whip-left" || kind === "whip-up") {
-      // A whip pan: both layers travel as one strip (B starts just past A's edge), so no frame is empty;
-      // blur and stretch peak at the cut, where the motion is fastest.
+      // A whip pan: both layers travel as one strip, with blur and stretch peaking at the cut where the
+      // motion is fastest. The strip is shorter than a frame and the layers cross-fade around the cut,
+      // so the incoming layer is on screen before the outgoing one leaves: no frame is empty.
       const horiz = kind === "whip-left";
-      const dist = horiz ? W : H;
+      const dist = num(o.distance, (horiz ? W : H) * 0.4);
       const ax = horiz ? "x" : "y";
       const st = horiz ? "scaleX" : "scaleY";
-      const blur = num(o.blur, 28);
+      const blur = num(o.blur, 22);
       const ease = o.ease || "expoInOut";
       tl.to(A, { start: at - half, dur: d, ease, to: { [ax]: -dist } });
       tl.to(B, { start: at - half, dur: d, ease, from: { [ax]: dist }, to: { [ax]: 0 } });
-      tl.to(A, { start: at - half, dur: half, ease: "quadIn", to: { blur, [st]: 1.25 } });
-      tl.to(B, { start: at, dur: half, ease: "quadOut", from: { blur, [st]: 1.25 }, to: { blur: 0, [st]: 1 } });
-      showAt = at - half;
-      hideAt = at + half;
+      tl.to(A, { start: at - half, dur: half, ease: "quadIn", to: { blur, [st]: 1.2 } });
+      tl.to(B, { start: at, dur: half, ease: "quadOut", from: { blur, [st]: 1.2 }, to: { blur: 0, [st]: 1 } });
+      tl.to(B, { start: at - d * 0.3, dur: d * 0.35, ease: "quadOut", from: { opacity: 0 }, to: { opacity: 1 } });
+      tl.to(A, { start: at - d * 0.15, dur: d * 0.4, ease: "quadIn", from: { opacity: 1 }, to: { opacity: 0 } });
+      fades = true;
+      hideAt = at + d * 0.25;
     } else if (kind === "zoom-through") {
-      tl.to(A, { start: at - half, dur: half, ease: "expoIn", to: { scale: 2.4, blur: 18, opacity: 0 } });
-      tl.to(B, { start: at - d * 0.1, dur: d * 0.7, ease: "expoOut", from: { scale: 0.85, blur: 12 }, to: { scale: 1, blur: 0 } });
-      tl.to(B, { start: at - d * 0.1, dur: d * 0.3, ease: "quadOut", from: { opacity: 0 }, to: { opacity: 1 } });
-      showAt = at - d * 0.1;
+      // A pushes past the camera while B arrives from behind it. B is fully opaque before A has faded,
+      // so the frame always holds one of them (the earlier version had a nearly empty frame at the cut).
+      tl.to(A, { start: at - half, dur: half + d * 0.1, ease: "expoIn", to: { scale: 1.7, blur: 14 } });
+      tl.to(A, { start: at - d * 0.15, dur: d * 0.25, ease: "quadIn", from: { opacity: 1 }, to: { opacity: 0 } });
+      tl.to(B, { start: at - d * 0.45, dur: d * 1.0, ease: "expoOut", from: { scale: 0.82, blur: 10 }, to: { scale: 1, blur: 0 } });
+      tl.to(B, { start: at - d * 0.45, dur: d * 0.4, ease: "quadOut", from: { opacity: 0 }, to: { opacity: 1 } });
+      fades = true;
+      hideAt = at + d * 0.1;
     } else if (kind === "flash") {
       const P = LSM.stage || A.parentNode;
       const flash = h("div", "lsm-flash", { background: o.color || "#ffffff" }, P);
@@ -1272,7 +1280,7 @@
       hideAt = at + half;
     }
     tl.set(B, 0, { opacity: 0 });
-    if (kind !== "zoom-through") tl.set(B, showAt, { opacity: 1 });
+    if (!fades) tl.set(B, showAt, { opacity: 1 });
     tl.set(A, hideAt, { opacity: 0 });
     return ret;
   };

@@ -9,7 +9,7 @@ import { Canvas, GlobalFonts, ImageData, loadImage, type Image } from "@napi-rs/
 import { evaluateComposition, findComposition, resolveFont, ticksPerFrame, type FontRef, type Project, type Rational } from "@layerstage/core";
 import { fontAlias, layoutText, paintDisplayList, type Ctx2D } from "@layerstage/render";
 import { resolveFfmpeg } from "./ffmpeg.ts";
-import { VideoDecoder, decodeSize } from "./media.ts";
+import { VideoDecoder, alphaDecoder, decodeSize } from "./media.ts";
 import { resolveInside } from "./paths.ts";
 
 export class MissingMediaError extends Error {
@@ -37,6 +37,8 @@ export class LocalRenderer {
   private fonts = new Map<string, string>();
   private canvases = new Map<string, Canvas>();
   private videos = new Map<string, LayerVideo>();
+  /** Per video file (by hash): the decoder that keeps its alpha channel, if FFmpeg's default would drop it. */
+  private alphaDecoders = new Map<string, string | undefined>();
 
   constructor(
     private readonly projectDir: string,
@@ -93,7 +95,9 @@ export class LocalRenderer {
       const file = await resolveInside(this.projectDir, asset.path);
       const ffmpeg = await resolveFfmpeg(this.ffmpegPath);
       const size = decodeSize(asset.width ?? 2, asset.height ?? 2);
-      const decoder = new VideoDecoder(ffmpeg.path, file, sourceTicks, fps, size.width, size.height);
+      // A WebM with alpha (a keyed green screen) needs libvpx to keep its transparency.
+      if (!this.alphaDecoders.has(asset.sha256)) this.alphaDecoders.set(asset.sha256, await alphaDecoder(file, this.ffmpegPath));
+      const decoder = new VideoDecoder(ffmpeg.path, file, sourceTicks, fps, size.width, size.height, this.alphaDecoders.get(asset.sha256));
       layer = { decoder, canvas: layer?.key === key ? layer.canvas : new Canvas(size.width, size.height), key };
       this.videos.set(nodeId, layer);
     }

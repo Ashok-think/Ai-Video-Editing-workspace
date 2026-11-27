@@ -10,11 +10,20 @@ import { fileURLToPath } from "node:url";
 import { FONT_LIBRARY } from "@layerstage/fonts";
 import { fontsDir } from "./fonts.ts";
 
-/** packages/engine/motion-kit (LAYERSTAGE_MOTION_KIT_DIR overrides it, for packaged apps). */
-export const MOTION_KIT_DIR: string =
-  process.env.LAYERSTAGE_MOTION_KIT_DIR && existsSync(path.join(process.env.LAYERSTAGE_MOTION_KIT_DIR, "motion.js"))
-    ? path.resolve(process.env.LAYERSTAGE_MOTION_KIT_DIR)
-    : fileURLToPath(new URL("../motion-kit/", import.meta.url));
+/** Locate the kit from source, a bundled development server, or an installed application. */
+function motionKitDir(): string {
+  const override = process.env.LAYERSTAGE_MOTION_KIT_DIR;
+  if (override && existsSync(path.join(override, "motion.js"))) return path.resolve(override);
+  const local = fileURLToPath(new URL("../motion-kit/", import.meta.url));
+  for (let dir = path.dirname(fileURLToPath(import.meta.url)); ; dir = path.dirname(dir)) {
+    for (const candidate of [path.join(dir, "motion-kit"), path.join(dir, "packages", "engine", "motion-kit")]) {
+      if (existsSync(path.join(candidate, "motion.js"))) return candidate;
+    }
+    if (path.dirname(dir) === dir) return local;
+  }
+}
+
+export const MOTION_KIT_DIR = motionKitDir();
 
 export const MOTION_KIT_FILES = ["motion.js", "motion.css"] as const;
 

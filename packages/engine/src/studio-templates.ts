@@ -1,0 +1,503 @@
+/**
+ * Studio reel templates: the scene types the AI Creative Studio fills from a short reel spec
+ * (see studio-reel.ts). Each template is an HTML scene on motion kit v2
+ * (motion-kit/templates/<id>.js registers window.STUDIO_TEMPLATES[id]).
+ *
+ * The registry says what each template shows, which spec slots it reads, how long it may run,
+ * its energy (which sets the longest hold of the subshot plan), whether it shows the spoken
+ * words itself (native captions skip it), and the sound events it emits. Cue times are computed
+ * here, in seconds from the scene start, and handed to the scene, so every sound effect lands
+ * exactly where the picture changes. Pure: no I/O.
+ */
+import type { ShotEnergy, SoundEventKind } from "@layerstage/edits";
+
+export const STUDIO_TEMPLATE_IDS = [
+  "hook-title",
+  "list-badge",
+  "device-captions",
+  "transcript-edit",
+  "cutout-reveal",
+  "voice-wave",
+  "reframe",
+  "search-grid",
+  "beat-timeline",
+  "photo-focus",
+  "stat-counter",
+  "quote",
+  "chips-list",
+  "split-compare",
+  "cta-lockup",
+] as const;
+export type StudioTemplateId = (typeof STUDIO_TEMPLATE_IDS)[number];
+
+export type StudioSlot = "title" | "kicker" | "body" | "items" | "number" | "stat" | "quote" | "images" | "emphasis";
+export type SoundDensity = "low" | "mid" | "high";
+
+export interface SlotUse {
+  slot: StudioSlot;
+  required?: boolean;
+  use: string;
+}
+
+export interface TemplateSound {
+  /** Cue name (one time or a list of times). */
+  cue: string;
+  kind: SoundEventKind;
+  strength: number;
+  /** Lowest sfx density that includes it. */
+  density: SoundDensity;
+  what: string;
+}
+
+/** [start, end] in seconds from the scene start. */
+export type Span = [number, number];
+
+export interface CueInput {
+  duration: number;
+  /** Spoken time of each emphasis word, in spec order (undefined when it is not said in the scene). */
+  emphasis: (number | undefined)[];
+  spans: { title?: Span; kicker?: Span; body?: Span; quote?: Span; number?: Span; stat?: Span; stat_label?: Span; items: (Span | undefined)[] };
+  words: { text: string; start: number; end: number }[];
+  beats: number[];
+  downbeats: number[];
+  /** The music's stinger, when it falls inside the scene. */
+  stinger?: number;
+  slots: { title?: string; body?: string; items?: string[]; number?: string; quote?: string; emphasis?: string[] };
+}
+
+export type Cues = Record<string, number | number[]>;
+
+export interface StudioTemplate {
+  id: StudioTemplateId;
+  name: string;
+  /** What the viewer sees. */
+  shows: string;
+  slots: SlotUse[];
+  good_for: string[];
+  min_seconds: number;
+  max_seconds: number;
+  energy: ShotEnergy;
+  /** The scene shows the words being said, so native captions skip it. */
+  shows_spoken_words: boolean;
+  images: { max: number; without: string };
+  sounds: TemplateSound[];
+  cues(c: CueInput): Cues;
+}
+
+const fin = (...v: (number | undefined)[]) => v.find((x): x is number => typeof x === "number" && Number.isFinite(x));
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+/** A cue inside the scene: never before `lo`, never later than 0.12 s before the end. */
+const inside = (c: CueInput, t: number, lo = 0) => r3(Math.max(lo, Math.min(c.duration - 0.12, t)));
+const lastSpoken = (c: CueInput) => c.words.at(-1)?.end;
+/** The emphasis words spoken inside a span, else the span's last word. */
+function punchIn(c: CueInput, span: Span | undefined): number | undefined {
+  if (!span) return undefined;
+  const hit = c.emphasis.filter((t): t is number => t !== undefined && t >= span[0] - 0.02 && t <= span[1] + 0.02);
+  if (hit.length) return hit.at(-1);
+  const w = [...c.words].reverse().find((x) => x.start >= span[0] - 0.02 && x.start <= span[1]);
+  return w?.start;
+}
+/** Item times: spoken, else spread evenly from `from` to 85% of the scene. */
+function itemTimes(c: CueInput, n: number, from: number): number[] {
+  const out: number[] = [];
+  const end = c.duration * 0.85;
+  for (let i = 0; i < n; i++) {
+    const spoken = c.spans.items[i]?.[0];
+    out.push(inside(c, spoken !== undefined ? spoken - 0.05 : from + ((end - from) * i) / Math.max(1, n), 0));
+  }
+  return out;
+}
+
+const T: StudioTemplate[] = [
+  {
+    id: "hook-title",
+    name: "Hook title",
+    shows: "A statement built word by word with its key word punched in big; optionally a whip to a second beat with a giant number and a second line whose last emphasised word lands on its spoken time.",
+    slots: [
+      { slot: "title", required: true, use: "first statement; its emphasised (else last) word is the punch" },
+      { slot: "number", use: "giant accent number after the whip" },
+      { slot: "body", use: "second statement after the whip" },
+      { slot: "kicker", use: "small line above the statement" },
+      { slot: "emphasis", use: "words that punch on their spoken time" },
+    ],
+    good_for: ["opening hook", "bold claim", "before/after promise", "list intro"],
+    min_seconds: 2,
+    max_seconds: 7,
+    energy: "high",
+    shows_spoken_words: true,
+    images: { max: 0, without: "typography only" },
+    sounds: [
+      { cue: "punchA", kind: "hit", strength: 0.7, density: "low", what: "first punch word lands" },
+      { cue: "whip", kind: "whoosh", strength: 0.55, density: "mid", what: "whip to the second beat" },
+      { cue: "punchB", kind: "hit", strength: 0.75, density: "low", what: "second punch word lands" },
+    ],
+    cues(c): Cues {
+      const punchA = inside(c, fin(punchIn(c, c.spans.title), 0.35 * c.duration)!, 0.05);
+      const two = Boolean(c.slots.body || c.slots.number);
+      if (!two) return { punchA };
+      const titleEnd = c.spans.title?.[1] ?? punchA;
+      const next = c.words.find((w) => w.start > titleEnd + 0.01)?.start;
+      const whip = inside(c, fin(next !== undefined ? next - 0.03 : undefined, Math.max(punchA + 0.5, 0.5 * c.duration))!, punchA + 0.3);
+      // The number starts popping just before the whip shows it, so the incoming frame is never empty.
+      const numberIn = inside(c, fin(c.spans.number?.[0], whip + 0.03)! - 0.08, whip - 0.12);
+      const bodyIn = c.slots.number !== undefined ? inside(c, fin(c.spans.body?.[0], whip + 0.15)! - 0.12, whip) : inside(c, whip - 0.15, 0);
+      const punchB = inside(c, fin(punchIn(c, c.spans.body), c.spans.body?.[1], whip + 0.8)!, whip + 0.2);
+      return { punchA, whip, numberIn, bodyIn, punchB };
+    },
+  },
+  {
+    id: "list-badge",
+    name: "List item badge",
+    shows: "A big outlined index number with its label, the item's headline built word by word, an optional supporting line and chips that pop in as they are said.",
+    slots: [
+      { slot: "title", required: true, use: "item headline" },
+      { slot: "number", use: "index number (01, 02 ...)" },
+      { slot: "kicker", use: "label next to the number" },
+      { slot: "body", use: "supporting line" },
+      { slot: "items", use: "up to 4 chips" },
+      { slot: "emphasis", use: "headline words that land in the accent colour" },
+    ],
+    good_for: ["list item", "tip", "step", "habit", "rule"],
+    min_seconds: 1.2,
+    max_seconds: 6,
+    energy: "high",
+    shows_spoken_words: false,
+    images: { max: 0, without: "typography only" },
+    sounds: [
+      { cue: "hit", kind: "hit", strength: 0.6, density: "mid", what: "emphasised word lands" },
+      { cue: "items", kind: "pop", strength: 0.4, density: "high", what: "chip pops in" },
+    ],
+    cues(c): Cues {
+      const titleIn = inside(c, fin(c.spans.title?.[0], 0.15)! - 0.12, -0.12);
+      const hit = fin(c.emphasis.find((t) => t !== undefined));
+      const bodyIn = inside(c, fin(c.spans.body?.[0], titleIn + 0.55)! - 0.08, 0);
+      const items = itemTimes(c, Math.min(4, c.slots.items?.length ?? 0), Math.max(bodyIn, titleIn + 0.6));
+      return { titleIn, bodyIn, items, ...(hit !== undefined ? { hit: inside(c, hit, 0.05) } : {}) };
+    },
+  },
+  {
+    id: "device-captions",
+    name: "Phone with live captions",
+    shows: "A phone whose screen shows the spoken words as word-timed karaoke captions, with a drawn underline on an emphasised word.",
+    slots: [
+      { slot: "title", required: true, use: "badge label" },
+      { slot: "number", use: "badge number" },
+      { slot: "images", use: "what the phone screen shows (else a drawn presenter)" },
+      { slot: "emphasis", use: "word that gets the underline" },
+    ],
+    good_for: ["captions", "subtitles", "app feature", "social post demo"],
+    min_seconds: 1.5,
+    max_seconds: 6,
+    energy: "high",
+    shows_spoken_words: true,
+    images: { max: 1, without: "a drawn presenter silhouette on the screen" },
+    sounds: [{ cue: "underline", kind: "pop", strength: 0.45, density: "high", what: "underline draws under the word" }],
+    cues(c): Cues {
+      const underline = inside(c, fin(c.emphasis.find((t) => t !== undefined), 0.6 * c.duration)!, 0.2);
+      return { underline };
+    },
+  },
+  {
+    id: "transcript-edit",
+    name: "Edit by text",
+    shows: "An app window with transcript lines and a clip timeline: a cursor selects one line and deleting it removes its clip.",
+    slots: [
+      { slot: "title", required: true, use: "badge label" },
+      { slot: "number", use: "badge number" },
+      { slot: "items", use: "transcript lines; prefix the line to cut with ~ (else the second line)" },
+      { slot: "kicker", use: "window title" },
+      { slot: "emphasis", use: "first word: selection starts; second word: the cut" },
+    ],
+    good_for: ["text-based editing", "removing filler", "document edit", "before/after of a cut"],
+    min_seconds: 1.8,
+    max_seconds: 6,
+    energy: "high",
+    shows_spoken_words: false,
+    images: { max: 0, without: "drawn UI only" },
+    sounds: [
+      { cue: "select", kind: "click", strength: 0.5, density: "mid", what: "cursor selects the line" },
+      { cue: "cut", kind: "glitch", strength: 0.55, density: "low", what: "the line and its clip are deleted" },
+    ],
+    cues(c): Cues {
+      const select = inside(c, fin(c.emphasis[0], 0.35 * c.duration)! - 0.35, 0.3);
+      const cut = inside(c, fin(c.emphasis[1], select + 0.85)! - 0.05, select + 0.4);
+      return { select, cut };
+    },
+  },
+  {
+    id: "cutout-reveal",
+    name: "Cut-out reveal",
+    shows: "A 3D card where a scan line removes the background of a picture, then a new backdrop glows in behind the subject; chips below.",
+    slots: [
+      { slot: "title", required: true, use: "badge label" },
+      { slot: "number", use: "badge number" },
+      { slot: "images", use: "the subject picture (best on a dark background)" },
+      { slot: "items", use: "up to 3 chips" },
+      { slot: "emphasis", use: "first word: the scan starts; second: the new backdrop" },
+    ],
+    good_for: ["background removal", "product isolation", "subject focus"],
+    min_seconds: 1.5,
+    max_seconds: 5,
+    energy: "high",
+    shows_spoken_words: false,
+    images: { max: 1, without: "a drawn glossy sphere as the subject" },
+    sounds: [{ cue: "swap", kind: "pop", strength: 0.5, density: "low", what: "the new backdrop appears" }],
+    cues(c): Cues {
+      const scan = inside(c, fin(c.emphasis[0], 0.35)!, 0.15);
+      const swap = inside(c, fin(c.emphasis[1], scan + 0.6)!, scan + 0.25);
+      return { scan, swap, chips: inside(c, swap + 0.2) };
+    },
+  },
+  {
+    id: "voice-wave",
+    name: "Voice waveform",
+    shows: "The narration's real waveform drawn as bars with a playhead, a headline that slots in on its word and chips.",
+    slots: [
+      { slot: "title", required: true, use: "headline (its last emphasised word in the accent colour)" },
+      { slot: "number", use: "badge number" },
+      { slot: "kicker", use: "badge label (else the headline)" },
+      { slot: "items", use: "up to 4 chips (languages, voices ...)" },
+      { slot: "emphasis", use: "the headline lands on the last of these" },
+    ],
+    good_for: ["voice", "audio", "podcast", "narration", "languages"],
+    min_seconds: 1.5,
+    max_seconds: 5,
+    energy: "high",
+    shows_spoken_words: false,
+    images: { max: 0, without: "waveform only" },
+    sounds: [{ cue: "items", kind: "tick", strength: 0.3, density: "high", what: "chip pops in" }],
+    cues(c): Cues {
+      const spoken = c.emphasis.filter((t): t is number => t !== undefined);
+      const titleIn = inside(c, fin(spoken.at(-1), c.spans.title?.[0], 0.6)! - 0.15, 0);
+      return { titleIn, items: itemTimes(c, Math.min(4, c.slots.items?.length ?? 0), 0.3) };
+    },
+  },
+  {
+    id: "reframe",
+    name: "Auto reframe",
+    shows: "A landscape picture cropped to vertical around its subject, with crop marks and a ratio tag; chips below.",
+    slots: [
+      { slot: "title", required: true, use: "badge label" },
+      { slot: "number", use: "badge number" },
+      { slot: "images", use: "a landscape picture; image.focus [x,y,w,h] in % marks the subject" },
+      { slot: "items", use: "up to 3 chips" },
+      { slot: "emphasis", use: "first word: the crop moves; second: the chips" },
+    ],
+    good_for: ["reframing", "aspect ratio", "cropping", "focus on a subject"],
+    min_seconds: 1.5,
+    max_seconds: 5,
+    energy: "high",
+    shows_spoken_words: false,
+    images: { max: 1, without: "a drawn landscape with a subject" },
+    sounds: [{ cue: "crop", kind: "whoosh", strength: 0.4, density: "high", what: "the crop frame moves" }],
+    cues(c): Cues {
+      const crop = inside(c, fin(c.emphasis[0], 0.6)! - 0.12, 0.2);
+      return { crop, chips: inside(c, fin(c.emphasis[1], crop + 0.6)!, crop + 0.2) };
+    },
+  },
+  {
+    id: "search-grid",
+    name: "Search and pick",
+    shows: "A search bar types a query, a grid of results opens, one is boxed and grows to fill the frame.",
+    slots: [
+      { slot: "title", required: true, use: "badge label" },
+      { slot: "number", use: "badge number" },
+      { slot: "body", use: "the query typed into the search bar (else the title)" },
+      { slot: "images", use: "up to 6 results; the second is picked" },
+      { slot: "items", use: "result labels when there are no images" },
+      { slot: "emphasis", use: "first word: the results open; second: the pick" },
+    ],
+    good_for: ["search", "b-roll", "finding", "recommendations", "choosing"],
+    min_seconds: 1.8,
+    max_seconds: 5,
+    energy: "high",
+    shows_spoken_words: false,
+    images: { max: 6, without: "tinted result cards with the item labels" },
+    sounds: [{ cue: "pick", kind: "shutter", strength: 0.55, density: "low", what: "a result is picked" }],
+    cues(c): Cues {
+      const reveal = inside(c, fin(c.emphasis[0], 0.9)! - 0.25, 0.3);
+      const pick = inside(c, fin(c.emphasis[1], reveal + 0.65)!, reveal + 0.3);
+      return { reveal, pick, grow: inside(c, pick + 0.42) };
+    },
+  },
+  {
+    id: "beat-timeline",
+    name: "Beat timeline",
+    shows: "A timeline whose clips snap onto the music's beats under a picture frame that changes on every beat, with a headline on its word.",
+    slots: [
+      { slot: "title", required: true, use: "headline (its last emphasised word in the accent colour)" },
+      { slot: "number", use: "badge number" },
+      { slot: "kicker", use: "badge label (else the headline)" },
+      { slot: "images", use: "up to 4 pictures that change on the beats" },
+      { slot: "items", use: "card labels when there are no images" },
+      { slot: "emphasis", use: "the headline lands on the first of these" },
+    ],
+    good_for: ["rhythm", "music", "beat sync", "montage", "pacing"],
+    min_seconds: 1.5,
+    max_seconds: 5,
+    energy: "high",
+    shows_spoken_words: false,
+    images: { max: 4, without: "tinted cards with the item labels" },
+    sounds: [{ cue: "downbeats", kind: "hit", strength: 0.45, density: "mid", what: "a clip snaps onto the downbeat" }],
+    cues(c): Cues {
+      const titleIn = inside(c, fin(c.emphasis[0], c.spans.title?.[0], 0.8)! - 0.12, 0);
+      const downbeats = c.downbeats.filter((b) => b > 0.2 && b < c.duration - 0.1).map(r3);
+      return { titleIn, downbeats };
+    },
+  },
+  {
+    id: "photo-focus",
+    name: "Photo focus",
+    shows: "A large picture with a slow camera move, a hand-drawn circle around its subject on the spoken word and a label.",
+    slots: [
+      { slot: "images", use: "the picture; image.focus [x,y,w,h] in % marks the subject" },
+      { slot: "title", required: true, use: "label" },
+      { slot: "kicker", use: "small line above the label" },
+      { slot: "number", use: "badge number" },
+      { slot: "emphasis", use: "the circle draws on the first of these" },
+    ],
+    good_for: ["showing a place or product", "evidence", "detail", "b-roll"],
+    min_seconds: 1.2,
+    max_seconds: 6,
+    energy: "mid",
+    shows_spoken_words: false,
+    images: { max: 2, without: "a giant typographic card of the title" },
+    sounds: [{ cue: "focus", kind: "pop", strength: 0.45, density: "mid", what: "the circle draws around the subject" }],
+    cues(c): Cues {
+      return { labelIn: inside(c, fin(c.spans.title?.[0], 0.2)! - 0.1, 0), focus: inside(c, fin(c.emphasis[0], 0.45 * c.duration)!, 0.25), swap: inside(c, fin(c.emphasis[1], 0.62 * c.duration)!, 0.4) };
+    },
+  },
+  {
+    id: "stat-counter",
+    name: "Stat counter",
+    shows: "A giant number counts up and lands on its spoken time, with a filling bar and its label.",
+    slots: [
+      { slot: "stat", required: true, use: "{ value, prefix?, suffix?, label }" },
+      { slot: "kicker", use: "small line above" },
+      { slot: "title", use: "headline under the label" },
+      { slot: "emphasis", use: "the word where the number lands, when the number itself is not matched" },
+    ],
+    good_for: ["statistic", "result", "price", "time saved", "growth"],
+    min_seconds: 1.5,
+    max_seconds: 5,
+    energy: "high",
+    shows_spoken_words: false,
+    images: { max: 0, without: "typography only" },
+    sounds: [{ cue: "land", kind: "hit", strength: 0.8, density: "low", what: "the number lands" }],
+    cues(c): Cues {
+      const land = inside(c, fin(c.spans.stat?.[0], c.emphasis.find((t) => t !== undefined), 0.55 * c.duration)!, 0.45);
+      return { countFrom: inside(c, land - Math.min(1.1, land - 0.05), 0), land, labelIn: inside(c, fin(c.spans.stat_label?.[0], land + 0.1)! - 0.1, 0) };
+    },
+  },
+  {
+    id: "quote",
+    name: "Quote",
+    shows: "A large quote whose words light up as they are said, a drawn quote mark and the attribution.",
+    slots: [
+      { slot: "quote", required: true, use: "the words (best when they are the narration)" },
+      { slot: "kicker", use: "attribution" },
+      { slot: "emphasis", use: "words that punch in the accent colour" },
+    ],
+    good_for: ["quote", "testimonial", "principle", "key sentence"],
+    min_seconds: 2,
+    max_seconds: 7,
+    energy: "mid",
+    shows_spoken_words: true,
+    images: { max: 0, without: "typography only" },
+    sounds: [{ cue: "hit", kind: "pop", strength: 0.4, density: "high", what: "emphasised word lands" }],
+    cues(c): Cues {
+      const hit = fin(c.emphasis.find((t) => t !== undefined));
+      return hit !== undefined ? { hit: inside(c, hit, 0.05) } : {};
+    },
+  },
+  {
+    id: "chips-list",
+    name: "Checklist",
+    shows: "A headline and a stack of big pills that pop in one by one as each is said, the newest highlighted.",
+    slots: [
+      { slot: "title", required: true, use: "headline" },
+      { slot: "items", required: true, use: "2 to 5 points" },
+      { slot: "number", use: "badge number" },
+      { slot: "kicker", use: "badge label" },
+    ],
+    good_for: ["checklist", "summary", "features", "steps"],
+    min_seconds: 1.8,
+    max_seconds: 7,
+    energy: "high",
+    shows_spoken_words: false,
+    images: { max: 0, without: "typography only" },
+    sounds: [{ cue: "items", kind: "pop", strength: 0.4, density: "mid", what: "a point pops in" }],
+    cues(c): Cues {
+      const titleIn = inside(c, fin(c.spans.title?.[0], 0.1)! - 0.12, -0.12);
+      return { titleIn, items: itemTimes(c, Math.min(5, c.slots.items?.length ?? 0), titleIn + 0.45) };
+    },
+  },
+  {
+    id: "split-compare",
+    name: "Before and after",
+    shows: "Two stacked panels: the first state, then the second wipes in with an accent frame while the first dims.",
+    slots: [
+      { slot: "title", required: true, use: "headline" },
+      { slot: "items", use: "[first label, second label] (else Before / After)" },
+      { slot: "images", use: "[first picture, second picture]" },
+      { slot: "body", use: "line under the second panel" },
+      { slot: "emphasis", use: "the wipe happens on the first of these (else when the second label is said)" },
+    ],
+    good_for: ["before/after", "old vs new", "comparison", "problem/solution"],
+    min_seconds: 1.8,
+    max_seconds: 6,
+    energy: "mid",
+    shows_spoken_words: false,
+    images: { max: 2, without: "tinted panels with the labels" },
+    sounds: [{ cue: "wipe", kind: "whoosh", strength: 0.5, density: "low", what: "the second panel wipes in" }],
+    cues(c): Cues {
+      return { wipe: inside(c, fin(c.emphasis[0], c.spans.items[1]?.[0], 0.5 * c.duration)! - 0.08, 0.35) };
+    },
+  },
+  {
+    id: "cta-lockup",
+    name: "Call to action lockup",
+    shows: "A closing statement whose last word punches on its spoken time, then a zoom-through to the lockup: name, line and chips with a light sweep (on the music's stinger when there is one).",
+    slots: [
+      { slot: "body", use: "closing statement (its emphasised, else last, word punches)" },
+      { slot: "title", required: true, use: "lockup name" },
+      { slot: "kicker", use: "line under the name" },
+      { slot: "items", use: "up to 5 chips" },
+      { slot: "emphasis", use: "the punch word" },
+    ],
+    good_for: ["call to action", "brand lockup", "ending", "follow prompt"],
+    min_seconds: 2,
+    max_seconds: 6,
+    energy: "mid",
+    shows_spoken_words: true,
+    images: { max: 0, without: "typography only" },
+    sounds: [
+      { cue: "punch", kind: "hit", strength: 0.9, density: "low", what: "the closing word lands" },
+      { cue: "lockupFx", kind: "whoosh", strength: 0.5, density: "mid", what: "zoom-through to the lockup" },
+    ],
+    cues(c): Cues {
+      if (!c.slots.body) {
+        const lockup = inside(c, fin(c.stinger, 0.1)!, 0);
+        return { punch: inside(c, fin(c.emphasis[0], 0.4)!, 0.05), lockup };
+      }
+      const punch = inside(c, fin(punchIn(c, c.spans.body), c.emphasis[0], 0.4)!, 0.05);
+      const spokenEnd = fin(lastSpoken(c), punch + 0.3)!;
+      const st = c.stinger !== undefined && c.stinger > punch + 0.3 && c.stinger < c.duration - 0.8 ? c.stinger : undefined;
+      const lockup = inside(c, fin(st, Math.max(punch + 0.8, spokenEnd + 0.3))!, punch + 0.3);
+      return { punch, lockup, ...(st === undefined ? { lockupFx: lockup } : {}) };
+    },
+  },
+];
+
+export const STUDIO_TEMPLATES: Readonly<Record<StudioTemplateId, StudioTemplate>> = Object.fromEntries(T.map((t) => [t.id, t])) as Record<StudioTemplateId, StudioTemplate>;
+
+export function studioTemplate(id: string): StudioTemplate | undefined {
+  return (STUDIO_TEMPLATES as Record<string, StudioTemplate>)[id];
+}
+
+/** The registry without the cue functions, for agents. */
+export function studioTemplateCatalog() {
+  return T.map(({ cues: _cues, ...t }) => ({ ...t, sounds: t.sounds.map((s) => ({ kind: s.kind, density: s.density, when: s.what })) }));
+}
+
+export const SOUND_DENSITY_ORDER: Readonly<Record<SoundDensity, number>> = { low: 0, mid: 1, high: 2 };

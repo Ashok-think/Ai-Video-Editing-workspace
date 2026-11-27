@@ -121,17 +121,21 @@ export function segmentPhrases(words: readonly TimedSpeechWord[], opts: { pause?
 }
 
 export interface CaptionOptions {
-  /** Most words on screen at once (default 3). */
+  /** Most words on screen at once (default 3). To keep a phrase together a chunk may take one word more; with 1, every word is its own chunk. */
   maxWords?: number;
-  /** Most characters in a chunk, spaces included (default 18). A single longer word gets a chunk of its own. */
+  /**
+   * Most characters in a chunk, spaces included (default 18). To keep a phrase
+   * together a chunk may go up to 4 over, or up to 6 over when it also takes
+   * the extra word; never more. A single longer word gets a chunk of its own.
+   */
   maxChars?: number;
-  /** A silence longer than this between two words starts a new chunk (default 220 ms). */
+  /** A silence of at least this long between two words is a preferred break, and the word after it may stand alone (default 220 ms). */
   breakOnPauseMs?: number;
   /** Shortest time a chunk stays on screen when the next one leaves room (default 0.35 s). */
   minDuration?: number;
-  /** A chunk is closed before a word that would make its spoken span longer than this (default 1.6 s). */
+  /** Longest spoken span of a chunk, first word's start to last word's end (default 1.6 s). A single longer word still gets a chunk. */
   maxDuration?: number;
-  /** Word indices (SpeechWord.i) to emphasise, for example from emphasisWords in @layerstage/edits. */
+  /** Word indices (SpeechWord.i) to emphasise, for example from emphasisWords in @layerstage/edits. An emphasised word may stand alone. */
   emphasis?: readonly number[];
 }
 
@@ -146,52 +150,141 @@ export interface CaptionChunk {
   emphasis: number[];
 }
 
-/** A word after which a caption chunk ends: . ! ? : , ; or …, optionally followed by closing quotes or brackets. */
+/** A word after which a caption chunk prefers to break: . ! ? : , ; or …, optionally followed by closing quotes or brackets. */
 const CAPTION_BREAK = /[.!?:,;…]["'”’)\]]*$/;
-/** Gap to the next chunk that the current one bridges by staying on screen. */
-const BRIDGE = 0.25;
+/** Words a caption chunk does not end on, because the phrase continues past them. */
+const CAPTION_FUNCTION_WORDS: ReadonlySet<string> = new Set([
+  "a", "an", "the", "to", "of", "for", "by", "in", "on", "at", "with", "from", "into", "and", "or", "but", "that", "which",
+  "any", "every", "my", "your", "our", "its", "is", "are", "was", "were", "be", "can", "will", "just", "so", "very", "not", "no",
+  "this", "these", "those",
+]);
+/** Number words that may make a chunk of their own before a colon or comma, as in "One:". */
+const NUMBER_WORD = /^(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)$/;
+/** Gap to the next chunk that the current one bridges by staying on screen, seconds. */
+const BRIDGE = 0.6;
 /** Time a chunk stays after its last word when it does not bridge to the next. */
 const TAIL = 0.15;
+/**
+ * Costs of a caption split; the split with the lowest total wins. Each chunk
+ * also adds (characters / maxChars)², so of two splits into the same number
+ * of chunks the more even one wins.
+ */
+const SPLIT_COST = {
+  /** A chunk that ends on a function word without punctuation, before the last word. */
+  functionWordEnd: 1000,
+  /** A single-word chunk whose word is not emphasised, does not follow a pause and is not a number marker like "One:". */
+  orphan: 100,
+  /** Each punctuation mark or pause inside a chunk. */
+  spannedBreak: 30,
+  /** Each chunk: fewer chunks stay on screen longer. */
+  chunk: 10,
+  /** A chunk over maxWords or maxChars. Less than a chunk, so a phrase that fits a stretched chunk is not split further. */
+  stretch: 6,
+} as const;
+
+/** The word in lower case, without the punctuation and quotes around it. */
+const bareWord = (text: string) => text.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+/** A function word that leaves its phrase open: a chunk should not end on it. */
+const opensPhrase = (text: string) => !CAPTION_BREAK.test(text) && CAPTION_FUNCTION_WORDS.has(bareWord(text));
+/** A list marker such as "One:" or "Two,". */
+const numberMarker = (text: string) => /[:,]["'”’)\]]*$/.test(text) && NUMBER_WORD.test(bareWord(text));
+
+interface CaptionLimits {
+  maxWords: number;
+  maxChars: number;
+  pauseMs: number;
+  maxDuration: number;
+  emphasis: ReadonlySet<number>;
+}
 
 /**
- * Groups timed words into caption chunks. A chunk starts at its first word.
- * It ends at the next chunk's start when the gap is under 0.25 s, else 0.15 s
- * after its last word, never after the next chunk starts. Chunks never overlap.
+ * Where the caption chunks of `ws` begin and end, as [first, last] positions in
+ * `ws`: the split with the lowest SPLIT_COST, found by a dynamic program over
+ * the gaps between words. A chunk of two or more words never spans a sentence
+ * end (. ! ? …), and never holds more than maxWords + 1 words, maxChars + 4
+ * characters (maxChars + 6 with maxWords + 1 words) or a spoken span over
+ * maxDuration. A single word always fits, so a split always exists.
+ */
+function splitCaptions(ws: readonly TimedSpeechWord[], o: CaptionLimits): [number, number][] {
+  const n = ws.length;
+  // One word per chunk was asked for: the phrase rules do not apply.
+  if (o.maxWords === 1) return ws.map((_, k): [number, number] => [k, k]);
+  // A pause before each word, in whole milliseconds; the first word counts as following one.
+  const paused = ws.map((w, k) => {
+    const gap = k === 0 ? Infinity : Math.round((w.start - ws[k - 1]!.end) * 1000);
+    return gap > 0 && gap >= o.pauseMs;
+  });
+  const best: number[] = [0, ...ws.map(() => Infinity)];
+  const first: number[] = ws.map(() => 0);
+  for (let j = 0; j < n; j++) {
+    // Chunks ws[i..j] for i from j down; best[i] is the cheapest split of the words before i.
+    let chars = -1;
+    let spoken = -Infinity;
+    let spanned = 0;
+    for (let i = j; i >= 0 && j - i <= o.maxWords; i--) {
+      const w = ws[i]!;
+      if (i < j) {
+        if (endsSentence(w.text)) break;
+        if (CAPTION_BREAK.test(w.text) && !ABBREVIATION.test(w.text)) spanned++;
+        if (paused[i + 1]) spanned++;
+      }
+      chars += w.text.length + 1;
+      spoken = Math.max(spoken, w.end);
+      const count = j - i + 1;
+      if (count > 1 && (chars > o.maxChars + (count > o.maxWords ? 6 : 4) || spoken - w.start > o.maxDuration + 1e-9)) continue;
+      const orphan = count === 1 && !paused[i] && !o.emphasis.has(w.i) && !numberMarker(w.text);
+      const cost =
+        best[i]! +
+        SPLIT_COST.chunk +
+        (count > o.maxWords || chars > o.maxChars ? SPLIT_COST.stretch : 0) +
+        spanned * SPLIT_COST.spannedBreak +
+        (orphan ? SPLIT_COST.orphan : 0) +
+        (j < n - 1 && opensPhrase(ws[j]!.text) ? SPLIT_COST.functionWordEnd : 0) +
+        (chars / o.maxChars) ** 2;
+      if (cost < best[j + 1]!) {
+        best[j + 1] = cost;
+        first[j] = i;
+      }
+    }
+  }
+  const spans: [number, number][] = [];
+  for (let j = n - 1; j >= 0; j = first[j]! - 1) spans.push([first[j]!, j]);
+  return spans.reverse();
+}
+
+/**
+ * Groups timed words into caption chunks, choosing all breaks together
+ * (splitCaptions):
+ *   - a chunk does not end on a function word ("the", "for", "any" ...)
+ *     unless the word carries punctuation or is the last one;
+ *   - it always breaks at a sentence end, and at other punctuation and at
+ *     pauses of breakOnPauseMs or more where it can;
+ *   - a single-word chunk is avoided unless its word is emphasised, follows a
+ *     pause, or is a number word with a colon or comma ("One:");
+ *   - to keep a phrase together a chunk may take one word or a few characters
+ *     more than maxWords and maxChars;
+ *   - otherwise fewer and more even chunks win.
+ * A chunk starts at its first word. It ends at the next chunk's start when the
+ * gap is under 0.6 s, else 0.15 s after its last word; it stays at least
+ * minDuration when there is room and never runs past the next chunk's start.
  */
 export function groupCaptions(words: readonly TimedSpeechWord[], opts: CaptionOptions = {}): CaptionChunk[] {
   const maxWords = Math.max(1, Math.round(opts.maxWords ?? 3));
   const maxChars = Math.max(1, opts.maxChars ?? 18);
-  const pause = Math.max(0, opts.breakOnPauseMs ?? 220) / 1000;
+  const pauseMs = Math.max(0, opts.breakOnPauseMs ?? 220);
   const minDuration = Math.max(0, opts.minDuration ?? 0.35);
   const maxDuration = Math.max(0.05, opts.maxDuration ?? 1.6);
   const emphasis = new Set(opts.emphasis ?? []);
   const clean = words.filter(finite).map((w) => ({ ...w, text: w.text.trim(), end: Math.max(w.start, w.end) }));
-
-  const groups: (typeof clean)[] = [];
-  let current: typeof clean = [];
-  for (const w of clean) {
-    const prev = current.at(-1);
-    if (prev) {
-      const chars = current.reduce((n, x) => n + x.text.length + 1, 0) + w.text.length;
-      if (current.length >= maxWords || chars > maxChars || w.start - prev.end > pause || w.end - current[0]!.start > maxDuration) {
-        groups.push(current);
-        current = [];
-      }
-    }
-    current.push(w);
-    if (CAPTION_BREAK.test(w.text)) {
-      groups.push(current);
-      current = [];
-    }
-  }
-  if (current.length) groups.push(current);
+  const groups = splitCaptions(clean, { maxWords, maxChars, pauseMs, maxDuration, emphasis }).map(([a, b]) => clean.slice(a, b + 1));
 
   const out: CaptionChunk[] = [];
   groups.forEach((g, k) => {
     const start = r3(Math.max(g[0]!.start, out.at(-1)?.end ?? -Infinity));
     const spoken = g.reduce((m, w) => Math.max(m, w.end), g[0]!.end);
     const next = groups[k + 1]?.[0]!.start;
-    let end = next !== undefined && next - spoken < BRIDGE ? next : spoken + TAIL;
+    // The gap is compared in whole milliseconds, so 1.9 - 1.3 counts as 0.6 s.
+    let end = next !== undefined && r3(next - spoken) < BRIDGE ? next : spoken + TAIL;
     if (end - start < minDuration) end = start + minDuration;
     if (next !== undefined) end = Math.min(end, next);
     end = r3(end);

@@ -1,0 +1,321 @@
+/*
+ * Studio reel templates: shared styles (original, written for LayerStage).
+ * Like motion.css, nothing here moves on its own: no transitions, no keyframes.
+ * Safe zones on the 1080x1920 design: the HUD owns the top 220 px, captions the bottom 340 px;
+ * scene content stays between them. Text is at least 34 px.
+ */
+.studio-design {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  transform-origin: 0 0;
+}
+.studio-graded {
+  filter: var(--studio-grade, none);
+}
+
+/* HUD (outside the camera layer) */
+.studio-hud-brand {
+  position: absolute;
+  left: 72px;
+  top: 82px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font: 700 34px/1 var(--lsm-font-display);
+  letter-spacing: 0.04em;
+  color: var(--lsm-fg);
+  white-space: nowrap;
+  z-index: 50;
+}
+.studio-hud-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--lsm-accent);
+  box-shadow: 0 0 18px var(--lsm-accent);
+}
+.studio-hud-idx {
+  position: absolute;
+  right: 72px;
+  top: 82px;
+  font: 700 34px/1 var(--lsm-font-body);
+  letter-spacing: 0.14em;
+  color: var(--lsm-muted);
+  z-index: 50;
+}
+.studio-hud-track {
+  position: absolute;
+  left: 72px;
+  top: 46px;
+  width: 936px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--studio-line);
+  overflow: hidden;
+  z-index: 50;
+}
+.studio-hud-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: var(--lsm-accent);
+}
+.studio-credit {
+  position: absolute;
+  left: 72px;
+  right: 72px;
+  top: 1534px;
+  font: 700 34px/1.1 var(--lsm-font-body);
+  color: var(--lsm-muted);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.8;
+  z-index: 45;
+}
+
+/* Kit components at the 34 px minimum and on the theme's surfaces */
+.lsm-window-bar {
+  height: 78px;
+}
+.lsm-window > .lsm-device-screen {
+  height: calc(100% - 78px);
+}
+.lsm-window-title {
+  font: 700 34px var(--lsm-font-body);
+}
+.lsm-window {
+  background: var(--studio-panel);
+}
+.lsm-reframe-tag {
+  top: -60px;
+  padding: 6px 14px;
+  font: 700 34px var(--lsm-font-body);
+  background: var(--lsm-accent);
+  color: var(--studio-on-accent);
+}
+.lsm-reframe-tag:empty {
+  display: none;
+}
+.lsm-reframe-ratio {
+  font: 700 40px var(--lsm-font-display);
+}
+.lsm-chip {
+  font-family: var(--lsm-font-body);
+}
+.lsm-chip-glass {
+  background: var(--studio-chip);
+  border-color: var(--studio-line);
+  color: var(--lsm-fg);
+}
+.lsm-badge-label {
+  color: var(--lsm-muted);
+}
+.lsm-cap-word {
+  font-family: var(--lsm-font-display);
+}
+
+/* Cards, tiles, panels */
+.studio-card {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 28px;
+  background: var(--studio-panel);
+  box-shadow: 0 34px 70px -26px rgba(0, 0, 0, 0.7);
+}
+.studio-card > img,
+.studio-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.studio-art {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 30px 32px;
+  font: 700 40px/1.08 var(--lsm-font-display);
+  color: var(--lsm-fg);
+  overflow: hidden;
+}
+.studio-art-num {
+  position: absolute;
+  right: 22px;
+  top: 6px;
+  font: 700 150px/1 var(--lsm-font-display);
+  color: transparent;
+  -webkit-text-stroke: 3px var(--studio-line-strong);
+}
+.studio-label {
+  position: absolute;
+  left: 22px;
+  top: 22px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  font: 700 34px/1 var(--lsm-font-body);
+  letter-spacing: 0.06em;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  white-space: nowrap;
+  z-index: 3;
+}
+.studio-label.is-accent {
+  background: var(--lsm-accent);
+  color: var(--studio-on-accent);
+}
+
+/* search-grid */
+.studio-search {
+  position: absolute;
+  left: 72px;
+  width: 936px;
+  height: 120px;
+  border-radius: 60px;
+  background: var(--studio-chip);
+  border: 2px solid var(--studio-line);
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 44px;
+  font: 700 46px var(--lsm-font-body);
+  color: var(--lsm-fg);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.studio-search-icon {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+.studio-search-icon::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 26px;
+  height: 26px;
+  border: 5px solid var(--lsm-accent);
+  border-radius: 50%;
+}
+.studio-search-icon::after {
+  content: "";
+  position: absolute;
+  left: 27px;
+  top: 27px;
+  width: 15px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--lsm-accent);
+  transform: rotate(45deg);
+  transform-origin: 0 50%;
+}
+
+/* transcript-edit */
+.studio-tx-wrap {
+  position: absolute;
+  left: 48px;
+  right: 48px;
+  top: 40px;
+}
+.studio-tx {
+  overflow: hidden;
+  color: var(--lsm-fg);
+  white-space: nowrap;
+  font-family: var(--lsm-font-body);
+  font-weight: 700;
+}
+.studio-tx span {
+  border-radius: 10px;
+  padding: 0 6px;
+  margin: 0 -6px;
+}
+.studio-track {
+  position: absolute;
+  display: flex;
+  gap: 10px;
+}
+.studio-clip {
+  border-radius: 14px;
+}
+
+/* beat-timeline */
+.studio-tl-track {
+  position: absolute;
+  height: 120px;
+  border-radius: 18px;
+  background: var(--studio-chip);
+  border: 1.5px solid var(--studio-line);
+}
+.studio-tl-clip {
+  position: absolute;
+  top: 14px;
+  height: 92px;
+  border-radius: 12px;
+}
+.studio-tl-beat {
+  position: absolute;
+  top: -18px;
+  width: 3px;
+  height: 156px;
+  background: var(--lsm-accent);
+  opacity: 0.55;
+}
+.studio-tl-head {
+  position: absolute;
+  top: -30px;
+  width: 6px;
+  height: 180px;
+  border-radius: 3px;
+  background: var(--lsm-fg);
+  box-shadow: 0 0 16px rgba(255, 255, 255, 0.7);
+}
+
+/* chips-list */
+.studio-row {
+  position: absolute;
+  left: 72px;
+  width: 936px;
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  padding: 0 34px;
+  border-radius: 30px;
+  background: var(--studio-chip);
+  border: 2px solid var(--studio-line);
+  font: 700 52px/1.1 var(--lsm-font-display);
+  color: var(--lsm-fg);
+}
+.studio-row-mark {
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: var(--lsm-accent);
+  color: var(--studio-on-accent);
+  font: 700 34px/54px var(--lsm-font-body);
+  text-align: center;
+}
+.studio-row-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* phone screen art when there is no picture */
+.studio-presenter {
+  position: absolute;
+  left: 27%;
+  top: 16%;
+  width: 46%;
+  height: 62%;
+}

@@ -9,15 +9,57 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { ProjectStore, ProJobs, detectCapabilities, draftSceneSources, resolveInside, sceneBindings } from "@layerstage/engine";
-import { ASPECT_SIZES, PRO_ASPECTS, PRO_CATEGORIES, PRO_OUTPUTS, StudioDecision, StudioDirections, TICKS_PER_SECOND, aspectOf, findComposition, proTarget, summarizeTrace, type ProJob, type ProTarget } from "@layerstage/core";
+import { ASPECT_SIZES, PRO_ASPECTS, PRO_CATEGORIES, PRO_OUTPUTS, StudioDecision, StudioDirections, TICKS_PER_SECOND, aspectOf, findComposition, proTarget, summarizeTrace, type ProJob, type ProTarget, type ProTraceEntry } from "@layerstage/core";
 import { PRO_STRATEGIES, strategyBrief, techniqueStatus, type Capability } from "@layerstage/edits";
 import type { AgentEvent, AgentId, ModelSelection, TurnModel } from "@layerstage/agents";
+// Source path until @layerstage/engine exports quality-director.ts from its index.
+import { qualityReview, type QualityRequest, type QualityReview } from "../../../../packages/engine/src/quality-director.ts";
 import type { ProStartRequest, ProState } from "../shared/api.ts";
 
 const MAX_PROMPT = 20000;
 const MAX_FIXES = 2;
+/** Quality Director passes the service runs on a job's import; the "fix" requests of all but the last go back to the agent. */
+const MAX_QUALITY_PASSES = 2;
 type Running = { job_id: string; agent: AgentId; dir: string; selection: ModelSelection; model?: TurnModel; storyboard?: string; settling?: boolean };
 type SendResult = { ok: true } | { ok: false; error: string };
+type ProResult = NonNullable<ProJob["result"]>;
+/** A follow-up turn for the agent; `imported` is set when the import stands (the Quality Director's requests). */
+type FollowUp = { text: string; imported?: ProResult };
+
+/** The job got as far as production: it opened its workspace, or called studio_reel_build, which builds in the job's workspace and imports like production_import. */
+const startedProduction = (s: ReturnType<typeof summarizeTrace>) => s.pro_tools_used.includes("production_workspace") || s.tools.includes("studio_reel_build");
+
+/**
+ * The import into the job's target, from the trace: production_import records it, and a successful
+ * studio_reel_build imports into the running job's target too (the package's scene bindings name it).
+ */
+async function targetImport(dir: string, job: ProJob, entries: ProTraceEntry[]): Promise<ProResult | undefined> {
+  const imported = entries.findLastIndex((e) => e.ok && e.imported);
+  const built = entries.findLastIndex((e) => e.ok && e.tool === "studio_reel_build");
+  if (imported >= 0 && imported >= built) {
+    const i = entries[imported]!.imported!;
+    return i.composition_id === job.target.composition_id ? { composition_id: i.composition_id, production_id: i.production_id, creative_scenes: i.creative_scenes, techniques: i.techniques } : undefined;
+  }
+  if (built < 0) return undefined;
+  const p = (await sceneBindings(dir)).map((b) => b.production).filter((b) => b.composition_id === job.target.composition_id).sort((a, b) => (b.revision ?? 0) - (a.revision ?? 0))[0];
+  return p ? { composition_id: p.composition_id, production_id: p.production_id, creative_scenes: p.scenes.length, techniques: p.techniques ?? [] } : undefined;
+}
+
+/** The Quality Director's "fix" requests as one follow-up turn: time range, evidence and the change asked for (at most 12). */
+function qualityTurnText(job: ProJob, review: QualityReview): string | undefined {
+  const fixes = review.requests.filter((r) => r.severity === "fix");
+  if (!fixes.length) return undefined;
+  const t = job.target;
+  const evidence = (r: QualityRequest) => Object.entries(r.evidence.values).filter(([, v]) => v !== r.issue).map(([k, v]) => `${k} ${v}`).join(", ");
+  return [
+    `LayerStage Quality Director, pass ${review.pass} of ${review.max_passes} for Pro production job ${job.job_id}: ${fixes.length} fix request${fixes.length === 1 ? "" : "s"} on "${review.composition_id}", measured from the rendered frames and the mixed sound.`,
+    ...fixes.slice(0, 12).map((r, i) => `${i + 1}. ${r.at.toFixed(2)}${r.until !== undefined ? `-${r.until.toFixed(2)}` : ""} s [${r.skill}] ${r.issue}${evidence(r) ? ` Evidence: ${evidence(r)}.` : ""} Change: ${r.request} (${r.tool_hint})`),
+    fixes.length > 12 ? `${fixes.length - 12} more are in ${review.file ?? "creative/quality"}.` : null,
+    `Make these changes in "${t.composition_id}" (studio_skills has the playbook of each skill named): patch the layers, or improve the package and import it again with studio_reel_build or production_import. The target is unchanged: ${t.width}×${t.height}, ${t.fps} fps, ${t.duration_seconds} s. Then end your turn; LayerStage measures the result again.`,
+  ]
+    .filter((l): l is string => l !== null)
+    .join("\n");
+}
 
 async function loadDirections(dir: string, job: ProJob) {
   try {
@@ -36,6 +78,8 @@ export class ProService {
   private starting = new Set<string>();
   /** Follow-up turns sent per job after an unfinished import (at most MAX_FIXES). */
   private fixes = new Map<string, number>();
+  /** Quality Director passes run per job after its import (at most MAX_QUALITY_PASSES). */
+  private quality = new Map<string, number>();
 
   constructor(
     private readonly sendTurn: (dir: string, agent: AgentId, text: string, model: ModelSelection) => Promise<SendResult>,
@@ -133,9 +177,10 @@ export class ProService {
       const selection = job.model?.active ?? job.model?.requested;
       await this.validateModel(job.agent as AgentId, selection);
       if (job.status === "running" || job.status === "failed") {
-        const trace = summarizeTrace(await jobs.trace(job.job_id));
-        if (job.status === "failed" && !trace.pro_tools_used.includes("production_workspace")) return { ok: false, error: "This production has no saved workspace to resume." };
-        if (trace.imported?.composition_id === job.target.composition_id) {
+        const entries = await jobs.trace(job.job_id);
+        const trace = summarizeTrace(entries);
+        if (job.status === "failed" && !startedProduction(trace)) return { ok: false, error: "This production has no saved workspace to resume." };
+        if (await targetImport(dir, job, entries)) {
           if (job.status === "failed") await jobs.reopenFailed(job);
           await this.settle(dir, job.job_id, undefined);
         } else {
@@ -222,19 +267,22 @@ export class ProService {
         this.notify(r.dir);
         continue;
       }
-      const retry = await this.settle(r.dir, r.job_id, problem, r.model);
+      const retry = await this.settle(r.dir, r.job_id, problem, r.model, true);
       if (this.running.get(r.dir) !== r) continue;
       if (retry) {
-        // The agent stopped before a successful import: tell it what failed, once or twice, in the same job.
+        // The agent stopped before a successful import, or the Quality Director found "fix" requests in it: tell it what to change, in the same job.
         r.settling = false;
-        const sent = await this.sendTurn(r.dir, r.agent, retry, r.model?.active ?? r.selection);
+        const sent = await this.sendTurn(r.dir, r.agent, retry.text, r.model?.active ?? r.selection);
         if (!sent.ok) {
           this.running.delete(r.dir);
-          await new ProJobs(r.dir).finish(r.job_id, "failed", { error: `Could not ask the agent to fix the import: ${sent.error}`, model: r.model });
+          // The import stands when only the Quality Director's requests could not be sent.
+          if (retry.imported) await new ProJobs(r.dir).finish(r.job_id, "succeeded", { model: r.model, result: retry.imported });
+          else await new ProJobs(r.dir).finish(r.job_id, "failed", { error: `Could not ask the agent to fix the import: ${sent.error}`, model: r.model });
         }
       } else {
         this.running.delete(r.dir);
         this.fixes.delete(r.job_id);
+        this.quality.delete(r.job_id);
         const completed = await jobs.read(r.job_id);
         if (completed?.status === "succeeded" && completed.variant && completed.variant.index < completed.variant.count) {
           await this.nextVariant(r.dir, completed, completed.variant);
@@ -265,27 +313,40 @@ export class ProService {
     this.notify(dir);
   }
 
-  /** Decides the outcome from the trace. Returns a follow-up message when the agent should fix an unfinished import. */
-  private async settle(dir: string, jobId: string, problem: string | undefined, model?: TurnModel): Promise<string | undefined> {
+  /**
+   * Decides the outcome from the trace. Returns a follow-up turn when the agent should fix an unfinished import or,
+   * with `review` (the end of the agent's own turn), the Quality Director's "fix" requests on a finished one.
+   */
+  private async settle(dir: string, jobId: string, problem: string | undefined, model?: TurnModel, review = false): Promise<FollowUp | undefined> {
     const jobs = new ProJobs(dir);
     const job = await jobs.read(jobId);
     if (!job || job.status !== "running") return undefined;
-    const s = summarizeTrace(await jobs.trace(jobId));
+    const entries = await jobs.trace(jobId);
+    const s = summarizeTrace(entries);
     if (problem === "cancelled") {
       await jobs.finish(jobId, "cancelled", { error: "The agent's turn was cancelled", model });
       return undefined;
     }
-    if (s.imported && s.imported.composition_id === job.target.composition_id) {
-      await jobs.finish(jobId, "succeeded", { model, result: { composition_id: s.imported.composition_id, production_id: s.imported.production_id, creative_scenes: s.imported.creative_scenes, techniques: s.imported.techniques } });
+    const imported = await targetImport(dir, job, entries);
+    if (imported) {
+      if (review && !problem) {
+        const text = await this.qualityPass(dir, job);
+        if (text) return { text, imported };
+        // The person may have cancelled while the Quality Director measured.
+        if ((await jobs.read(jobId))?.status !== "running") return undefined;
+      }
+      await jobs.finish(jobId, "succeeded", { model, result: imported });
       return undefined;
     }
     const tries = this.fixes.get(jobId) ?? 0;
-    if (!problem && !s.native_builders_tried.length && s.pro_tools_used.includes("production_workspace") && tries < MAX_FIXES) {
+    if (!problem && !s.native_builders_tried.length && startedProduction(s) && tries < MAX_FIXES) {
       this.fixes.set(jobId, tries + 1);
-      return [
-        `LayerStage Pro production job ${jobId} is not finished: nothing was imported into "${job.target.composition_id}".${s.last_error ? ` The last error was: ${s.last_error}` : ""}`,
-        `Fix the package in the same workspace (production_write_file, production_add_media) and call production_import again. The target is unchanged: ${job.target.width}×${job.target.height}, ${job.target.fps} fps, ${job.target.duration_seconds} s. Do not use video_build.`,
-      ].join("\n");
+      return {
+        text: [
+          `LayerStage Pro production job ${jobId} is not finished: nothing was imported into "${job.target.composition_id}".${s.last_error ? ` The last error was: ${s.last_error}` : ""}`,
+          `${s.tools.includes("studio_reel_build") ? "Fix the reel spec (studio_reel_plan reports its problems) and call studio_reel_build again, or fix" : "Fix"} the package in the same workspace (production_write_file, production_add_media) and call production_import again. The target is unchanged: ${job.target.width}×${job.target.height}, ${job.target.fps} fps, ${job.target.duration_seconds} s. Do not use video_build.`,
+        ].join("\n"),
+      };
     }
     const why = problem
       ? `The agent stopped with an error: ${problem}`
@@ -298,14 +359,27 @@ export class ProService {
     return undefined;
   }
 
+  /** One Quality Director pass on the job's imported target: its "fix" requests as one follow-up turn, or nothing when none are left or the passes are used up. */
+  private async qualityPass(dir: string, job: ProJob): Promise<string | undefined> {
+    const pass = (this.quality.get(job.job_id) ?? 0) + 1;
+    if (pass > MAX_QUALITY_PASSES) return undefined;
+    this.quality.set(job.job_id, pass);
+    try {
+      const review = await qualityReview(await ProjectStore.open(dir), job.target.composition_id, { job_id: job.job_id, pass, max_passes: MAX_QUALITY_PASSES });
+      return review.done ? undefined : qualityTurnText(job, review);
+    } catch {
+      // Nothing could be measured: the import stands.
+      return undefined;
+    }
+  }
+
   /** What the Production panel shows for Pro jobs. */
   async state(dir: string): Promise<ProState | null> {
     const jobs = new ProJobs(dir);
     const all = await jobs.list();
     let job = all[0];
     if (job?.status === "running" && !this.running.has(dir) && !this.starting.has(dir)) {
-      const trace = summarizeTrace(await jobs.trace(job.job_id));
-      if (trace.imported?.composition_id === job.target.composition_id) {
+      if (await targetImport(dir, job, await jobs.trace(job.job_id))) {
         this.starting.add(dir);
         try {
           await this.settle(dir, job.job_id, undefined);
@@ -400,6 +474,8 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
       "Save directions.json before returning your timed picture beats, narration and sound cues, sources, and question if needed. LayerStage previews the draft sources directly. Skip encoding and importing production video at this checkpoint. Wait for approval before writing the final timeline.",
     ] : [
     "Steps:",
+    "Fast path for narrated explainers, listicles, tutorials and promos: read the playbooks with studio_skills, call studio_templates, check your reel spec with studio_reel_plan and fix every problem it reports, then build it with studio_reel_build, which imports it into the target. Then go to the review steps (7 and 8).",
+    "For custom scenes, follow steps 1 to 8.",
     "1. production_workspace: read the target, strategy, techniques (with what is available) and the README.",
     "2. Plan the visible subject, composition, licensed source or original artwork, animation, typography, and audio for each scene. Keep continuous narration independent from picture cuts. Use insert shots and reveals inside clauses where justified. Give each sequence a subject-driven layout, switching scale or spatial arrangement when the story moves from context to detail. Avoid repeating a single frame or card composition across chapters. Use music onsets as optional emphasis. Narration meaning and matched visual actions take precedence. List separate timings for picture, narration, music and effects.",
     "3. Write original creative scenes with production_write_file (scenes/<id>/index.html + scripts): HTML/CSS/SVG/Canvas 2D/WebGL, deterministic from window.layerstage.seek(t), designed for this brief. For source photos, copy the project asset with production_add_media and scene_id, then use scene_path in HTML. Design scenes with clear focal subjects, depth and purposeful motion. Declare parameters the person can change, and link HTML/SVG elements with data-layerstage-id and data-layerstage-param where supported.",

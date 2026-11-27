@@ -2,6 +2,10 @@
 
 Written 2026-11-24 so another session or account can continue. Deadline: 2026-12-04.
 
+## 2026-11-27 continuation
+
+The 4.5.0 Studio build is documented in [Windows and Studio verification](RELEASE_4.5.md). The sections below describe the earlier sprint state.
+
 ## Scope (from the person)
 - Only the AI Creative Studio engines ("prompt work"). The Home/UI is done: do not change UI or the Layer Editor.
 - Don't run tests that aren't needed. Run only the new tests and per-package typechecks.

@@ -42,6 +42,21 @@ extraResources:
       - catalog.json
       - "files/**"
 
+  - from: ../../packages/engine/motion-kit
+    to: motion-kit
+    filter:
+      - catalog.json
+      - motion.css
+      - motion.js
+      - "templates/**"
+
+  # Adapters for users with optional Python extras. Models and Python are external.
+  - from: ../../packages/engine/python
+    to: python
+    filter:
+      - layerstage_extras.py
+      - beatbed.py
+
 # FFmpeg is NOT bundled (licensing, see docs/specs/ENCODING_AND_LICENSING.md).
 # PNG export always works. Video export uses LAYERSTAGE_FFMPEG or ffmpeg on PATH.
 

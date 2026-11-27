@@ -1,0 +1,14 @@
+/* Demo C scene styles (original). Nothing here animates: motion.js and common.js set every frame from seek(t). */
+.dc-line { position: absolute; white-space: nowrap; font-family: "Poppins", sans-serif; font-weight: 700; }
+.dc-word { display: inline-block; }
+.dc-char { display: inline; }
+.dc-cursor { position: absolute; left: 0; top: 0; display: block; }
+.dc-img { position: absolute; left: 0; top: 0; display: block; }
+.dc-px { image-rendering: pixelated; }
+.dc-dash { position: absolute; left: -60px; width: 1200px; height: 0; border-top: 4px dashed; opacity: 0.85; }
+.dc-bar { position: absolute; left: 0; width: 1080px; }
+.dc-speed { position: absolute; left: 0; border-radius: 3px; }
+.dc-sel { position: absolute; border: 2px solid #1a1619; }
+.dc-sel i { position: absolute; width: 16px; height: 16px; margin: -9px 0 0 -9px; background: #f4f2f4; border: 2px solid #1a1619; }
+.dc-note { position: absolute; white-space: nowrap; font-family: "Caveat", cursive; font-weight: 700; }
+.dc-svg { position: absolute; left: 0; top: 0; overflow: visible; }

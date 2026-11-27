@@ -76,11 +76,14 @@ export class VideoDecoder {
     readonly fps: Rational,
     readonly width: number,
     readonly height: number,
+    /** Decoder to use instead of FFmpeg's default, for example libvpx-vp9 so a WebM's alpha channel is kept (see alphaDecoder). */
+    readonly decoder?: string,
   ) {
     this.frameBytes = width * height * 4;
     const args = [
       "-hide_banner", "-loglevel", "error", "-nostdin",
       "-ss", (startTicks / TICKS_PER_SECOND).toFixed(6),
+      ...(decoder ? ["-c:v", decoder] : []),
       "-i", file,
       "-an", "-sn",
       "-vf", `fps=${fps.num}/${fps.den},scale=${width}:${height}:flags=bicubic,format=rgba`,
@@ -148,6 +151,34 @@ export class VideoDecoder {
     this.child.stdout.destroy();
     this.child.kill("SIGKILL");
   }
+}
+
+/**
+ * FFmpeg's own VP8 and VP9 decoders drop the alpha channel of a WebM file
+ * (stream metadata alpha_mode 1); libvpx decodes it. The decoder to force for
+ * such a file, from the output of `ffmpeg -i`. Exported for tests.
+ */
+export function alphaDecoderFromProbe(stderr: string): "libvpx-vp9" | "libvpx" | undefined {
+  const lines = stderr.split("\n");
+  const at = lines.findIndex((l) => /Stream #\d+:\d+.*Video:/.test(l) && !/attached pic/i.test(l));
+  const codec = at >= 0 ? lines[at]!.match(/Video:\s*(vp[89])\b/)?.[1] : undefined;
+  if (!codec) return undefined;
+  for (const line of lines.slice(at + 1)) {
+    if (/Stream #\d+:\d+/.test(line)) break;
+    if (/^\s*alpha_mode\s*:\s*1\s*$/.test(line)) return codec === "vp9" ? "libvpx-vp9" : "libvpx";
+  }
+  return undefined;
+}
+
+/** The decoder that keeps a video file's alpha channel when FFmpeg's default one would drop it, or undefined. */
+export async function alphaDecoder(file: string, ffmpegPath?: string): Promise<string | undefined> {
+  const ffmpeg = await resolveFfmpeg(ffmpegPath);
+  if (!ffmpeg.configuration.includes("--enable-libvpx")) return undefined;
+  const stderr = await run(ffmpeg.path, ["-hide_banner", "-i", file], { timeout: 20000, maxBuffer: 2 * 1024 * 1024 }).then(
+    (r) => r.stderr,
+    (e: { stderr?: string }) => e.stderr ?? "",
+  );
+  return alphaDecoderFromProbe(stderr);
 }
 
 /** Decode size for a video asset: its own size, scaled down to at most 1920 px and rounded to even numbers. */

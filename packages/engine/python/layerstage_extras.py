@@ -1,8 +1,9 @@
 """LayerStage optional extras (Python). Run by packages/engine/src/python-extras.ts.
 
   probe                                  which extras are installed (JSON)
-  transcribe AUDIO --out JSON [--model base.en] [--language en]
-                                         word timestamps measured from the audio (faster-whisper, MIT)
+  transcribe AUDIO --out JSON [--model base.en] [--language en] [--initial-prompt TEXT]
+                                         word timestamps measured from the audio (faster-whisper, MIT);
+                                         an initial prompt with disfluencies ("Umm, uh, so...") helps keep um and uh in the text
   speak TEXTFILE --out WAV --words JSON [--voice af_heart] [--speed 1.0]
                                          local narration (Kokoro-82M, Apache-2.0) with the synthesizer's word times
 
@@ -113,7 +114,7 @@ def transcribe(a):
     if sr != 16000:
         audio = resample_poly(audio, 16000, sr).astype(np.float32)
     model = WhisperModel(a.model, device="cpu", compute_type="int8")
-    segments, info = model.transcribe(audio, language=a.language or None, word_timestamps=True, vad_filter=False, beam_size=5)
+    segments, info = model.transcribe(audio, language=a.language or None, word_timestamps=True, vad_filter=False, beam_size=5, initial_prompt=a.initial_prompt or None)
     out = {"language": info.language, "duration": info.duration, "segments": []}
     for s in segments:
         out["segments"].append({
@@ -184,6 +185,7 @@ def main():
     t.add_argument("--out", required=True)
     t.add_argument("--model", default="base.en")
     t.add_argument("--language", default="en")
+    t.add_argument("--initial-prompt", default=None, help="Text Whisper reads before the audio; disfluencies in it keep um and uh in the transcript")
     s = sub.add_parser("speak")
     s.add_argument("textfile")
     s.add_argument("--out", required=True)

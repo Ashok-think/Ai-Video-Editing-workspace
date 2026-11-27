@@ -96,6 +96,10 @@ import { MOTION_INSTRUCTIONS, registerMotionTools } from "./motion-tools.ts";
 export const SERVER_NAME = "layerstage";
 export const SERVER_VERSION = "0.1.0";
 
+import { STUDIO_INSTRUCTIONS, registerStudioTools } from "./studio-tools.ts";
+import { QUALITY_INSTRUCTIONS, registerQualityTools } from "./quality-tools.ts";
+import { EDITING_INSTRUCTIONS, registerEditingTools } from "./editing-tools.ts";
+
 export const INSTRUCTIONS = `You are editing one local editable media project (format layerstage.project v1).
 
 How the project works:
@@ -131,7 +135,10 @@ ${DIRECTOR_PLAYBOOK}
 ${REVIEW_INSTRUCTIONS}
 ${SPEECH_INSTRUCTIONS}
 ${SOUND_INSTRUCTIONS}
-${MOTION_INSTRUCTIONS}`;
+${MOTION_INSTRUCTIONS}
+${STUDIO_INSTRUCTIONS}
+${QUALITY_INSTRUCTIONS}
+${EDITING_INSTRUCTIONS}`;
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
@@ -198,7 +205,7 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
       const input = args[0] as { path?: string; source_dir?: string; seconds?: number } | undefined;
       const directionDraft = name === "production_write_file" && (input?.path === "directions.json" || /^scenes\/direction-[ab]\/(?:[a-zA-Z0-9_-]+\.(?:html|css|js|svg))$/.test(input?.path ?? ""));
       const directionReview = name === "production_render_scene" && /^scenes\/direction-[ab]$/.test(input?.source_dir ?? "") && typeof input?.seconds === "number" && input.seconds <= 2;
-      if (pro?.job.collaboration?.stage === "planning" && ["production_import", "production_render_scene", "production_write_file"].includes(name) && !directionDraft && !directionReview) {
+      if (pro?.job.collaboration?.stage === "planning" && ["production_import", "production_render_scene", "production_write_file", "studio_reel_build", "cut_apply"].includes(name) && !directionDraft && !directionReview) {
         await record(false, "waiting for storyboard approval");
         return json({ ok: false, error: "Present the storyboard and wait for approval in LayerStage before producing scenes." }, true);
       }
@@ -214,8 +221,9 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
         const ok = !result.isError;
         const issues = Array.isArray(parsed.issues) ? (parsed.issues as string[]).join("; ") : "";
         const errorText = typeof parsed.error === "string" ? parsed.error : parsed.error !== undefined ? JSON.stringify(parsed.error) : typeof parsed.reason === "string" ? `${parsed.reason}: ${JSON.stringify(parsed.issues ?? "")}` : "";
-        const detail = ok ? (name === "production_import" ? `imported ${String(parsed.production_id)} into ${String(parsed.composition_id)}` : name === "production_render_scene" ? `rendered ${String(parsed.frames ?? "?")} frames in ${String(parsed.ms ?? "?")} ms` : name === "production_write_file" ? `wrote ${String(parsed.path ?? "")}` : "ok") : errorText || issues || "failed";
-        const imported = ok && name === "production_import" && typeof parsed.composition_id === "string" ? { composition_id: parsed.composition_id, production_id: String(parsed.production_id), creative_scenes: Number(parsed.creative_scenes ?? 0), techniques: (parsed.techniques as string[] | undefined) ?? [] } : undefined;
+        const importsProduction = name === "production_import" || name === "studio_reel_build";
+        const detail = ok ? (importsProduction ? `imported ${String(parsed.production_id)} into ${String(parsed.composition_id)}` : name === "production_render_scene" ? `rendered ${String(parsed.frames ?? "?")} frames in ${String(parsed.ms ?? "?")} ms` : name === "production_write_file" ? `wrote ${String(parsed.path ?? "")}` : "ok") : errorText || issues || "failed";
+        const imported = ok && importsProduction && typeof parsed.production_id === "string" && typeof parsed.composition_id === "string" ? { composition_id: parsed.composition_id, production_id: String(parsed.production_id), creative_scenes: Number(parsed.creative_scenes ?? 0), techniques: (parsed.techniques as string[] | undefined) ?? [] } : undefined;
         await record(ok, detail || (ok ? "ok" : "failed"), imported);
       }
       return result;
@@ -1632,5 +1640,8 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
   registerSpeechTools(server, { current });
   registerSoundTools(server, { current });
   registerMotionTools(server, { current });
+  registerStudioTools(server, { current, actor, ...(options.importFolders ? { folders: options.importFolders } : {}) });
+  registerQualityTools(server, { current });
+  registerEditingTools(server, { current, actor });
   return server;
 }
