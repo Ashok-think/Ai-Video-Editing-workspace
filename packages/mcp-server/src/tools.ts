@@ -222,7 +222,7 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
         const issues = Array.isArray(parsed.issues) ? (parsed.issues as string[]).join("; ") : "";
         const errorText = typeof parsed.error === "string" ? parsed.error : parsed.error !== undefined ? JSON.stringify(parsed.error) : typeof parsed.reason === "string" ? `${parsed.reason}: ${JSON.stringify(parsed.issues ?? "")}` : "";
         const importsProduction = name === "production_import" || name === "studio_reel_build";
-        const detail = ok ? (importsProduction ? `imported ${String(parsed.production_id)} into ${String(parsed.composition_id)}` : name === "production_render_scene" ? `rendered ${String(parsed.frames ?? "?")} frames in ${String(parsed.ms ?? "?")} ms` : name === "production_write_file" ? `wrote ${String(parsed.path ?? "")}` : "ok") : errorText || issues || "failed";
+        const detail = ok ? (importsProduction ? `imported ${String(parsed.production_id)} into ${String(parsed.composition_id)}` : name === "production_render_scene" ? `rendered ${String(parsed.frames ?? "?")} frames` : name === "production_write_file" ? `wrote ${String(parsed.path ?? "")}` : "ok") : errorText || issues || "failed";
         const imported = ok && importsProduction && typeof parsed.production_id === "string" && typeof parsed.composition_id === "string" ? { composition_id: parsed.composition_id, production_id: String(parsed.production_id), creative_scenes: Number(parsed.creative_scenes ?? 0), techniques: (parsed.techniques as string[] | undefined) ?? [] } : undefined;
         await record(ok, detail || (ok ? "ok" : "failed"), imported);
       }

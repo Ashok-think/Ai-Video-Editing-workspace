@@ -32,14 +32,14 @@ test("approval survives a restart, keeps the requested model and builds three va
   const folder = path.join(dir, "projects", "studio-video");
   try {
     await page.getByTestId("creative-studio").click();
-    await page.getByTestId("ai-prompt").fill("Three visual directions about an orbital survey.");
+    await page.getByTestId("ai-prompt").fill("Make a 2-second video with three visual directions about an orbital survey.");
     await page.getByText("Advanced settings", {exact:true}).click();
-    await page.getByTestId("ai-duration").fill("2");
     await page.getByTestId("studio-workflow").selectOption("collaborative");
     await page.getByTestId("studio-variants").selectOption("3");
     await page.getByTestId("create-model").selectOption("test-deep");
     await page.getByTestId("create-effort").selectOption("high");
     await page.getByTestId("ai-start").click();
+    await page.getByTestId("open-pro").click();
     await expect(page.getByTestId("pro-status")).toHaveText("paused", { timeout: 45_000 });
     await expect(page.getByTestId("storyboard-approval").getByRole("img")).toHaveCount(2, { timeout: 20_000 });
     const firstPreview = await page.getByRole("img", { name: "Rendered preview for Orbital survey" }).getAttribute("src");
@@ -97,11 +97,11 @@ for (const failed of [false, true]) test(failed ? "a failed production can retry
   let { app, page } = await launch(dir);
   try {
     await page.getByTestId("creative-studio").click();
-    await page.getByTestId("ai-prompt").fill("Create a short orbital survey.");
+    await page.getByTestId("ai-prompt").fill("Create a 2-second orbital survey video.");
     await page.getByText("Advanced settings", {exact:true}).click();
-    await page.getByTestId("ai-duration").fill("2");
     await page.getByTestId("studio-workflow").selectOption("collaborative");
     await page.getByTestId("ai-start").click();
+    await page.getByTestId("open-pro").click();
     await expect(page.getByTestId("pro-status")).toHaveText("paused", { timeout: 45_000 });
     await app.close();
     const jobs = path.join(dir, "projects", "studio-video", "creative", "pro");
@@ -319,7 +319,6 @@ test("authenticated three-variant production and separate 15-second exports", as
     await page.getByTestId("creative-studio").click();
     if (media.length) await page.getByRole("button", { name: "Media", exact: true }).click();
     await page.getByText("Advanced settings", {exact:true}).click();
-    await page.getByTestId("ai-duration").fill("15");
     await page.getByTestId("studio-variants").selectOption("3");
     await page.getByTestId("ai-prompt").fill(
       "Create three 15-second vertical social films about what a Mars rover leaves behind. Variant 1 is an orbital field survey: map annotations, coordinates and route geometry. Variant 2 is an archival photo essay: tactile prints and staggered stacks. Variant 3 is a driver's-eye sequence: moving perspective, wheel detail and an oversized final title. Each has 3–5 picture changes and its own composition and timing. Some authorized NASA photos and music are attached. Use production_add_media with scene_id to put photos into the sandboxed scene folders. Keep titles native, music separate, and use simple deterministic HTML/SVG/Canvas. Keep the pack concise. Check representative rendered frames and import each variant into its requested composition.",

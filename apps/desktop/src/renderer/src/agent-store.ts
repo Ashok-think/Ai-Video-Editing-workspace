@@ -282,7 +282,8 @@ export const useAgent = create<AgentState>((set, get) => ({
     const turn: ChatTurn = { id: nextId++, agent, prompt, mentions: [], reply: "", thought: "", steps: [], plan: [], state: "working", started_at: Date.now(), pro: { target }, ...(before ? { before } : {}) };
     set((s) => ({ turns: [...s.turns, turn], status: "working" }));
     const model = agent === "codex" ? request.model ?? modelPreference(get().dir) : undefined;
-    const result = await backend.proStart({ ...request, agent: agent as AgentId, prompt, model });
+    const result = await backend.proStart({ ...request, agent: agent as AgentId, prompt, model })
+      .catch((error: unknown) => ({ ok: false as const, error: error instanceof Error ? error.message : String(error) }));
     if (!result.ok) {
       setAgentTurn(false);
       set((s) => ({ status: "idle", turns: s.turns.map((t) => (t.id === turn.id ? { ...t, state: "error", error: result.error } : t)) }));

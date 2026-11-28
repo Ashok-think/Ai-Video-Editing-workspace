@@ -22,7 +22,6 @@ export function StudioPreview({ dir }: { dir: string }) {
   return <div className="studio-preview">
     <div className="studio-view-controls" role="group" aria-label="Studio view">
       {views.map((name) => <button key={name} type="button" className="chip" aria-pressed={view === name} onClick={() => choose(name)}>{name}</button>)}
-      {comp && <span className="muted small">{comp.stage.width} × {comp.stage.height}</span>}
     </div>
     {view === "Main" ? <Viewer /> : <section className="studio-view-content" aria-label={view}>
       {view === "Storyboard" && <>
@@ -32,7 +31,7 @@ export function StudioPreview({ dir }: { dir: string }) {
           const url = backend?.assetUrl(project, shot.asset_id);
           return <button key={shot.node_id} className="studio-shot" type="button" onClick={() => { useEditor.getState().setTick(timing.start); choose("Main"); }}>
             {url && <video src={`${url}#t=${ticksToSeconds(shot.source_start ?? 0)}`} muted playsInline preload="metadata" aria-hidden="true" />}
-            <strong>{shot.name}</strong><span className="muted small">{ticksToSeconds(timing.start).toFixed(1)} s · {ticksToSeconds(timing.duration).toFixed(1)} s shot</span>
+            <strong>{shot.name}</strong>
           </button>;
         })}</div>
         {!shots.length && !activity?.draftScenes?.length && <p className="muted">Draft scenes and planned shots appear here as the production progresses.</p>}

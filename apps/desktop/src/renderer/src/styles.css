@@ -4869,9 +4869,9 @@ code {
 /* Pro production: chat mode bar, target strip, panel trace */
 .pro-bar { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border, #2a2a33); }
 .pro-bar .seg { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-.pro-target { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.pro-target select, .pro-target input { font-size: 12px; }
-.pro-len input { width: 56px; }
+.pro-target-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+.pro-target > .warning { margin: 6px 0 0; }
+.pro-target select { font-size: 12px; }
 .pro-trace { max-height: 260px; overflow: auto; padding-left: 18px; font-size: 12px; }
 .pro-trace li { margin: 2px 0; }
 .pro-trace li.warn code { color: var(--warn, #ffb454); }
@@ -5013,11 +5013,8 @@ code {
 .studio-form > p { margin: 0; }
 .studio-workspace textarea { border: 0; background: transparent; font-size: 15px; line-height: 1.5; padding: 8px; min-height: 76px; resize: vertical; }
 .studio-workspace textarea:focus { outline-offset: -2px; }
-.studio-app .workspace { position: relative; }
-.studio-app .agent-panel { border-inline-start: 0; border-inline-end: 1px solid var(--line); }
 .studio-app .bubble { font-size: 13px; line-height: 1.55; }
 .studio-progress { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--text-2); font-size: 12px; }
-.studio-app .activity-drawer { position: absolute; inset: 0 0 0 auto; width: min(360px, 47%); z-index: 12; box-shadow: -12px 0 28px #0005; }
 .studio-preview { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .studio-view-controls { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .studio-view-controls .chip[aria-pressed="true"] { background: var(--raised); color: var(--text); }
@@ -5100,3 +5097,15 @@ code {
 .studio-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 28px; padding: 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .studio-card h2 { display: flex; align-items: center; gap: 9px; font-size: 19px; margin: 0; }
 .studio-card p { margin: 7px 0 0; }
+
+.studio-output-fields { display: grid; gap: 8px; }
+.activity-drawer > details { margin-block: 12px; }
+.activity-drawer > details > summary { cursor: pointer; }
+.studio-app .transport-right [data-testid="canvas-ratio"] { flex: 0 0 auto; min-width: 64px; }
+@container (max-width: 820px) {
+  .studio-app .transport-right .frame-info { display: none; }
+}
+@container (max-width: 520px) {
+  .studio-app .transport { grid-template-columns: minmax(0, 1fr) auto; }
+  .studio-app .transport-right { grid-column: 1 / -1; }
+}

@@ -117,6 +117,7 @@ export interface ProCreateRequest {
 
 export interface ProState {
   job?: ProJob;
+  references?: Pick<ProJob["brief"], "reference_assets" | "reference_urls">;
   trace?: ProTraceEntry[];
   summary?: ReturnType<typeof summarizeTrace>;
   strategy?: string;

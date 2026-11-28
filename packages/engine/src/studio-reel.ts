@@ -295,6 +295,20 @@ export function findPhrase(words: readonly ReelWord[], phrase: string, from = 0,
       }
     }
   }
+  // Recognizers can split a name into two words (Remotion / re motion).
+  const wanted = want.join("");
+  for (let i = 0; i < flat.length; i++) {
+    const first = flat[i]!;
+    if (first.w < from || (i > 0 && flat[i - 1]!.w === first.w)) continue;
+    let joined = "";
+    for (let j = i; j < Math.min(flat.length, i + want.length + 1); j++) {
+      const part = flat[j]!;
+      if (j > i && part.w !== flat[j - 1]!.w && words[part.w]!.start - words[flat[j - 1]!.w]!.end > 0.22) break;
+      joined += part.tok;
+      if (!wanted.startsWith(joined)) break;
+      if (joined === wanted && (flat[j + 1]?.w !== part.w)) return [first.w, part.w];
+    }
+  }
   return undefined;
 }
 
@@ -499,7 +513,7 @@ export function planReel(spec: ReelSpec, ctx: ReelContext): ReelPlan {
     if (spec.duration !== undefined && Math.abs(spec.duration - target.duration_seconds) > 0.05) problems.push({ severity: "error", kind: "target", message: `The running Pro job is ${target.duration_seconds} s long; the spec's duration is ${spec.duration} s. Leave duration out or set it to ${target.duration_seconds}.` });
     total = q(target.duration_seconds);
   }
-  if (narration > total + 0.01) problems.push({ severity: "error", kind: "narration_too_long", message: `The narration is ${narration.toFixed(2)} s, longer than the ${total} s video.` });
+  if (narration > total + 0.01) problems.push({ severity: "error", kind: "narration_too_long", message: `The narration is ${narration.toFixed(2)} s, longer than the ${total} s video. Shorten the narration and measure it again to keep every word.` });
   const look = resolveLook(spec.look);
   const words = prepareWords(ctx.words ?? []);
   const timing: ReelPlan["speech"]["timing"] = words.length ? (ctx.timing ?? "measured") : "none";
@@ -686,25 +700,29 @@ export function planReel(spec: ReelSpec, ctx: ReelContext): ReelPlan {
     const style = spec.captions.style;
     const numberTok = (w: string) => reelTokens(w).some((t) => /^\d/.test(t));
     const emph = new Set(segs.flatMap((s) => (s.emphasis ?? []).flatMap((e) => reelTokens(e))));
-    for (const [i, seg] of segments.entries()) {
+    for (const seg of segments) {
       if (!seg.captions) continue;
       const ws = words.map((w, k) => ({ ...w, i: k })).filter((w) => w.start >= seg.start - 0.02 && w.start < seg.end - 0.02);
-      const chunks = groupCaptions(ws, { maxWords: 3, maxChars: 18 });
+      const chunks = groupCaptions(ws, { maxWords: 4, maxChars: 24, minDuration: 0.8, maxDuration: 2.1 });
       chunks.forEach((c, k) => {
         const next = chunks[k + 1];
-        const endAt = Math.min(seg.end, next && next.start - c.end < 0.45 ? next.start : c.end);
         const raw = c.text.replace(/[,.:;!?…]+$/g, "").replace(/[,:;]/g, "").trim();
         if (!raw) return;
+        const start = Math.max(seg.start, q(c.start));
+        const limit = Math.min(seg.end, next ? q(next.start) : seg.end);
+        const readingEnd = q(start + Math.max(0.8, raw.length / 16));
+        const end = Math.min(limit, Math.max(q(c.end), readingEnd, start + 1 / fps));
+        if (end <= start) return;
         const text = style === "bold" ? raw.toUpperCase() : raw.charAt(0).toUpperCase() + raw.slice(1);
         const hot = c.text.split(/\s+/).some((w) => numberTok(w) || reelTokens(w).some((t) => emph.has(t)));
         captions.push({
           id: `cap-${captions.length}`,
           role: "caption",
           text,
-          start: r3(c.start),
-          duration: r3(Math.max(0.2, endAt - c.start)),
-          box: [8, 83, 84, 7],
-          size: style === "bold" ? 80 : style === "clean" ? 60 : 72,
+          start: r3(start),
+          duration: r3(end - start),
+          box: [8, 82, 84, 10],
+          size: Math.round(Math.min(stage.height * 0.055, stage.width / 1080 * (style === "bold" ? 80 : style === "clean" ? 60 : 72))),
           font: style === "clean" ? look.body.name : look.display.name,
           color: hot ? look.accent.toUpperCase() : look.theme === "paper" && style === "clean" ? "#15171C" : "#FFFFFF",
           align: "center",
@@ -712,7 +730,6 @@ export function planReel(spec: ReelSpec, ctx: ReelContext): ReelPlan {
           ...(style === "clean" ? {} : { style: "bold" as const }),
         });
       });
-      void i;
     }
   }
   if (spec.captions !== false && timing === "none") notes.push("Built without captions: nothing measured the word times (captions are never estimated from the text).");
@@ -931,6 +948,7 @@ export async function buildReel(store: ProjectStore, specInput: ReelSpec, opts: 
   // Narration.
   let narr: Media;
   let ttsWords: ReelWord[] | undefined;
+  let narrationRate = 1;
   const narrationRaw = path.join(media, "narration-source.wav");
   const n = spec.narration;
   if ("text" in n) {
@@ -939,6 +957,16 @@ export async function buildReel(store: ProjectStore, specInput: ReelSpec, opts: 
     progress("Speaking the narration on this computer (Kokoro)");
     const voice = await speakLocal(n.text, narrationRaw, { voice: n.voice ?? "af_heart", speed: n.speed ?? 1.1 });
     ttsWords = punctuateWords(voice.words, n.text);
+    const limit = target?.duration_seconds ?? spec.duration;
+    if (spec.transcript === undefined && limit !== undefined && voice.seconds > limit) {
+      // Keep a short musical finish. Preserve the voice's pitch and measure text on the fitted audio.
+      const fittedRate = voice.seconds / Math.max(limit * 0.98, limit - 0.35);
+      if (fittedRate <= 1.12) {
+        narrationRate = fittedRate;
+        ttsWords = ttsWords.map((word) => ({ ...word, start: word.start / narrationRate, end: word.end / narrationRate }));
+        notes.push(`Generated narration fitted at ${narrationRate.toFixed(3)}× without trimming speech.`);
+      }
+    }
     narr = { file: narrationRaw, origin: `Generated on this computer with Kokoro-82M (voice ${voice.voice}, speed ${n.speed ?? 1.1}); loudness normalised to -16 LUFS with FFmpeg`, license: "Kokoro-82M weights Apache-2.0; output free to use", usage: "generated" };
   } else if ("asset_id" in n) {
     const a = await projectAsset(store, n.asset_id, ["audio", "video"]);
@@ -947,7 +975,8 @@ export async function buildReel(store: ProjectStore, specInput: ReelSpec, opts: 
     narr = { file: path.resolve(n.file), origin: n.origin ?? `The person's file ${path.basename(n.file)}; loudness normalised to -16 LUFS with FFmpeg`, license: n.license ?? "supplied by the person (licence not stated)", usage: n.license && /generated|apache|cc0|free/i.test(n.license) ? "generated" : "user-supplied" };
   }
   const narrationFile = path.join(media, "narration.wav");
-  await run(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", narr.file, "-vn", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000", narrationFile]);
+  const voiceFilters = [narrationRate === 1 ? "" : `atempo=${narrationRate.toFixed(6)}`, "loudnorm=I=-16:TP=-1.5:LRA=11"].filter(Boolean).join(",");
+  await run(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", narr.file, "-vn", "-af", voiceFilters, "-ar", "48000", narrationFile]);
   const narrationSeconds = r3((await probeMedia(narrationFile, ffmpeg)).duration / 705_600_000);
 
   // Word times: the given transcript, then faster-whisper here, then the synthesiser's own times.

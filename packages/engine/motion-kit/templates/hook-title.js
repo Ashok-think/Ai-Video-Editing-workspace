@@ -24,7 +24,7 @@
       const lead = D.kt(tl, A, { text: p.lead, style: "mask-up", at: -0.12, x: 72, y, size: 96, min: 54, width: 936, maxLines: 3, maxHeight: Math.max(110, 1000 - pf.height - 430) });
       y += lead.h + 28;
     }
-    const punch = D.kt(tl, A, { text: punchText, style: "scale-pop", at: punchA - 0.1, x: 66, y, size: pf.size, min: 96, width: 948, maxLines: 2 });
+    const punch = D.kt(tl, A, { text: punchText, style: "scale-pop", at: p.lead ? punchA - 0.1 : -0.1, x: 66, y, size: pf.size, min: 96, width: 948, maxLines: 2 });
     LSM.wordHit(tl, punch.words[0], { at: punchA, scale: 1.08 });
     y += pf.height + 70;
 
@@ -64,7 +64,7 @@
         yb += lead.h + 24;
       }
       if (bpText) {
-        const pb = D.kt(tl, B, { text: bpText, style: "slot", at: punchB - 0.08, x: 66, y: yb, size: bf.size, min: 72, width: 948, maxLines: 2, color: "var(--lsm-accent)" });
+        const pb = D.kt(tl, B, { text: bpText, style: "slot", at: bp.lead || S.slots.number != null ? punchB - 0.08 : Math.min(bodyIn, punchB - 0.08), x: 66, y: yb, size: bf.size, min: 72, width: 948, maxLines: 2, color: "var(--lsm-accent)" });
         LSM.wordHit(tl, pb.words[0], { at: punchB + 0.05, scale: 1.08 });
         camera.punches.push({ at: punchB, scale: 1.04, dur: 0.35 });
       }

@@ -175,7 +175,7 @@ export function registerSpeechTools(server: McpServer, ctx: SpeechToolContext): 
     {
       title: "Transcribe speech locally",
       description:
-        "Transcribes an audio or video asset (or an allowed local file) on this computer with whisper.cpp: FFmpeg's whisper filter, or whisper-cli when LAYERSTAGE_WHISPER_CLI is set. Needs a ggml model file in LAYERSTAGE_WHISPER_MODEL (or model); LayerStage never downloads one, so when it is missing this answers with that error and you should ask the person, or use speech_timeline_import with a transcript from another tool. Words that whisper only gives as part of a longer segment are placed against the voiced energy and marked interpolated. The timeline is validated and saved like speech_timeline_import.",
+        "Transcribes an audio or video asset (or an allowed local file) locally. Uses the installed LayerStage Python speech extras when available. An explicit GGML model uses whisper.cpp through the FFmpeg whisper filter or whisper-cli. If neither route is configured, use speech_timeline_import with measured speech timings. Words that whisper only gives as part of a longer segment are placed against the voiced energy and marked interpolated. The timeline is validated and saved like speech_timeline_import.",
       inputSchema: z.object({
         ...AudioInput,
         language: z.string().min(2).max(12).optional().describe("e.g. en, de; default auto-detect"),

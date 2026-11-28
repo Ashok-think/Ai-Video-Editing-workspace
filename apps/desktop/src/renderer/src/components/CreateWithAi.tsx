@@ -1,5 +1,5 @@
 import { readStyles, styleDirection } from "../saved-styles.ts";
-import { preferredRatio, targetSeconds } from "../studio-target.ts";
+import { preferredRatio, requestedRatio, targetSeconds } from "../studio-target.ts";
 /**
  * Home → Create with AI: nine creation formats and the creative brief.
  * Start creates the project folder, saves the brief and runs the AI Director
@@ -109,13 +109,11 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
   const [styleId, setStyleId] = useState("");
   const style = styles.find((item) => item.id === styleId);
   const [chosenAspect, setChosenAspect] = useState<(typeof RATIOS)[number]>();
-  const explicit = prompt.match(/\b(16:9|9:16|1:1|4:5)\b/)?.[1];
-  const inferred = explicit ?? (/\b(landscape|widescreen)\b/i.test(prompt) ? "16:9" : /\bsquare\b/i.test(prompt) ? "1:1" : /\b(vertical|reel|shorts)\b/i.test(prompt) ? "9:16" : undefined);
+  const inferred = requestedRatio(prompt) ?? (/\b(reel|shorts)\b/i.test(prompt) ? "9:16" : undefined);
   const saved = localStorage.getItem("layerstage.studio.aspect." + kind);
   const aspect = chosenAspect ?? RATIOS.find((ratio) => ratio === inferred) ?? RATIOS.find((ratio) => ratio === saved) ?? preferredRatio(kind);
   const setAspect = (ratio: typeof aspect) => { setChosenAspect(ratio); localStorage.setItem("layerstage.studio.aspect." + kind, ratio); };
-  const [override, setSeconds] = useState("");
-  const seconds = override || String(targetSeconds(prompt));
+  const seconds = targetSeconds(prompt);
   const [media, setMedia] = useState<PickedMedia[]>([]);
   const [reference, setReference] = useState<PickedMedia>();
   const [referenceUrl, setReferenceUrl] = useState("");
@@ -129,8 +127,7 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
   useEffect(() => { void useAgent.getState().load(); }, []);
   useEffect(() => { sessionStorage.setItem("layerstage.studio.draft", prompt); }, [prompt]);
   const connected = backend.kind === "desktop" && agents.some((item) => item.id === agent && item.available);
-  const canStart = connected && !busy && !homeBusy && Boolean(prompt.trim()) && (kind === "image" || Number(seconds) >= 1 && Number(seconds) <= 600);
-  const size = ASPECT_SIZES[aspect];
+  const canStart = connected && !busy && !homeBusy && Boolean(prompt.trim());
   const addMedia = (files: PickedMedia[]) => setMedia((current) => [...current, ...files].slice(0, 200));
   const pick = async (type: "footage" | "reference" | "music") => {
     setError("");
@@ -151,7 +148,7 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
     try {
       const opened = await backend.proCreate({
         name: name.trim() || (kind === "video" ? "Studio video" : "Studio poster"),
-        kind, agent, model, aspect, style_reference_ids: style?.references, duration_seconds: kind === "video" ? Number(seconds) : 1,
+        kind, agent, model, aspect, style_reference_ids: style?.references, duration_seconds: kind === "video" ? seconds : 1,
         footage: media.map((file) => file.token), ...(reference ? { reference: reference.token } : {}),
       });
       const editor = useEditor.getState();
@@ -167,14 +164,15 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
       } else {
         const category = opened.reference_assets.length || referenceUrl.trim() ? "edit_from_reference" : "creative_brief";
         chat.setMode("pro");
-        chat.setPro({ aspect, duration_seconds: Number(seconds), category });
+        chat.setPro({ aspect, duration_seconds: seconds, category });
         void chat.sendPro(brief, {
-          aspect, category, duration_seconds: Number(seconds), model, output: "general",
+          aspect, category, duration_seconds: seconds, model, output: "general",
           collaborative: workflow === "collaborative", variants,
           composition_id: opened.composition_id, assets: opened.assets, reference_assets: opened.reference_assets,
           ...(referenceUrl.trim() ? { reference_urls: [referenceUrl.trim()] } : {}),
         });
-        usePro.getState().show();
+        usePro.getState().hide();
+        void usePro.getState().refresh();
       }
       if (opened.errors.length) useEditor.getState().setNotice({ kind: "error", text: opened.errors.join(" · ") });
       sessionStorage.removeItem("layerstage.studio.draft");
@@ -204,20 +202,21 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
         {kind === "video" && <button className="btn small ghost" disabled={backend.kind !== "desktop"} onClick={() => void pick("music")}><Music size={14} /> Audio</button>}
         <button className="btn small ghost" disabled={backend.kind !== "desktop"} onClick={() => void pick("reference")}><Repeat size={14} /> Reference video</button>
         <span className="tl-spacer" />
-        <span className="muted small studio-size studio-start">{size.width} × {size.height}{kind === "video" ? ` · ${seconds} s · 30 fps` : ""}</span>
         <button className="btn primary" data-testid={focused ? "ai-start" : "studio-home-start"} disabled={!canStart} onClick={() => void start()}><Sparkles size={14} />{busy ? "Starting…" : kind === "video" && workflow === "collaborative" ? "Plan storyboard" : "Auto Create"}</button>
       </div>
       <div className="studio-options">
+        <div className="studio-output-fields">
         <label className="field"><span className="field-label">Output</span>
           <select data-testid="studio-kind" value={kind} onChange={(event) => { setKind(event.target.value as typeof kind); setChosenAspect(undefined); }}>
             <option value="video">Video</option><option value="image">Image / Poster</option>
           </select>
         </label>
         <label className="field"><span className="field-label">Aspect ratio</span>
-          <select value={aspect} onChange={(event) => setAspect(event.target.value as typeof aspect)}>
+          <select data-testid="studio-ratio" value={aspect} onChange={(event) => setAspect(event.target.value as typeof aspect)}>
             {RATIOS.map((ratio) => <option key={ratio}>{ratio}</option>)}
           </select>
         </label>
+        </div>
       <label className="field"><span className="field-label">Agent</span>
         <select data-testid={focused ? "ai-maker" : "studio-home-agent"} value={agent} onChange={(event) => setAgent(event.target.value as AgentId)}>
           <option value="codex">Codex{agents.length && !connected && agent === "codex" ? " (disconnected)" : ""}</option>
@@ -249,9 +248,6 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
         {styles.length > 0 && <label className="field">Saved style<select value={styleId} onChange={(e) => setStyleId(e.currentTarget.value)}>
           <option value="">Adapt to this brief</option>{styles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>{style?.thumbnail && <img className="studio-style-thumb" src={style.thumbnail} alt={style.name}/>}</label>}
-        {kind === "video" && <label className="field"><span className="field-label">Target duration (seconds)</span>
-          <input type="number" data-testid={focused ? "ai-duration" : "studio-home-duration"} min={1} max={600} value={override} placeholder={String(targetSeconds(prompt))} onChange={(event) => setSeconds(event.target.value)} />
-        </label>}
         <label className="field"><span className="field-label">Project name</span><input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} /></label>
         {kind === "video" && <label className="field"><span className="field-label">Reference link</span><input type="url" value={referenceUrl} maxLength={1000} onChange={(event) => setReferenceUrl(event.target.value)} /></label>}
       </details>

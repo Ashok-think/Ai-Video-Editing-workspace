@@ -22,7 +22,10 @@ test("original Home and right-side editor chat remain separate from Creative Stu
     expect(await page.evaluate(() => devicePixelRatio)).toBe(1.25);
     await page.getByTestId("creative-studio").click();
     await page.getByTestId("ai-prompt").fill("Make a 25-second vertical launch film.");
-    await expect(page.locator(".studio-size")).toContainText("1080 × 1920 · 25 s");
+    await expect(page.getByTestId("studio-ratio")).toHaveValue("9:16");
+    await page.getByText("Advanced settings", { exact: true }).click();
+    await expect(page.getByTestId("ai-duration")).toHaveCount(0);
+    await page.getByText("Advanced settings", { exact: true }).click();
     const box = (await page.getByTestId("ai-prompt").boundingBox())!;
     const session = await page.context().newCDPSession(page);
     try {

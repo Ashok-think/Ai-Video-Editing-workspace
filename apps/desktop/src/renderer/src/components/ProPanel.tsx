@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { Check, CircleAlert, Clapperboard, Square, X } from "lucide-react";
+import { Check, CircleAlert, Square, X } from "lucide-react";
 import type { ProState, SceneFrameResult } from "../../../shared/api.ts";
 import { useEditor } from "../store.ts";
 
@@ -16,6 +16,7 @@ import { useAgent } from "../agent-store.ts";
 
 interface ProUi {
   open: boolean;
+  dir: string;
   state: ProState | null | undefined;
   show(): void;
   hide(): void;
@@ -27,6 +28,7 @@ const opened = new Set<string>();
 
 export const usePro = create<ProUi>((set, get) => ({
   open: false,
+  dir: "",
   state: undefined,
   show: () => {
     set({ open: true });
@@ -35,6 +37,7 @@ export const usePro = create<ProUi>((set, get) => ({
   hide: () => set({ open: false }),
   async refresh() {
     const { backend, dir } = useEditor.getState();
+    if (dir !== get().dir) set({ dir, state: undefined });
     if (!backend) return;
     const state = await backend.proState().catch(() => null);
     if (useEditor.getState().dir !== dir) return;
@@ -85,7 +88,8 @@ export function ProPanel() {
   if (!open || !backend) return null;
   const job = state?.job;
   const t = job?.target;
-  const canRetry = job?.status === "failed" && state?.summary?.pro_tools_used.includes("production_workspace");
+  const references = state?.references ?? job?.brief;
+  const canRetry = job?.status === "failed" && (state?.summary?.pro_tools_used.includes("production_workspace") || state?.summary?.tools.includes("studio_reel_build"));
   return (
     <aside className="activity-drawer" aria-label="Production activity" data-testid="pro-panel"><header><h2>Production activity</h2><button aria-label="Close activity" data-testid="modal-close" className="icon-btn" onClick={hide}><X size={18}/></button></header>
       {!job && <p className="muted">No Pro production in this project yet. Choose Pro in the chat, or Create with AI with Codex or Claude Code.</p>}
@@ -99,7 +103,7 @@ export function ProPanel() {
               {job.status}
             </span>
             <span className="muted small" data-testid="pro-target">
-              {job.agent} → “{t.composition_id}”{t.new_composition ? " (new)" : ""} · {t.width}×{t.height} ({t.aspect}) · {t.fps} fps · {t.duration_seconds} s · {state.strategy}
+              {t.new_composition ? "New video" : "Selected video"} · {state.strategy}
             </span>
             <div className="tl-spacer" />
             {(job.status === "running" || job.status === "paused") && (
@@ -124,10 +128,9 @@ export function ProPanel() {
               </div>;
             })}
           </div>}
-          <p className="small">
-            <strong>Brief:</strong> {job.brief.prompt.slice(0, 400)}
+          <details className="activity-brief"><summary>Creative brief</summary><p className="small"> {job.brief.prompt.slice(0, 400)}
             {job.brief.prompt.length > 400 ? "…" : ""}
-          </p>
+          </p></details>
           {job.status === "failed" && (
             <p className="warning" data-testid="pro-error">
               <CircleAlert size={13} /> Pro production failed: {job.error}
@@ -148,9 +151,16 @@ export function ProPanel() {
               {state.summary.native_builders_tried.length ? ` · native builders refused: ${state.summary.native_builders_tried.join(", ")}` : ""}
             </p>
           )}
-          {state.sources && (
-            <>
-              <h4>Sources and licences</h4>
+          <section aria-label="Reference and credits">
+            <h4>Reference and credits</h4>
+            {Boolean(references?.reference_assets?.length || references?.reference_urls?.length) && <ul className="small" data-testid="pro-references">
+              {references?.reference_assets?.map((id) => {
+                const asset = project?.assets[id];
+                return <li key={id}>{asset?.path.split("/").at(-1) ?? id}{asset?.license ? ` · ${asset.license.name}` : ""}</li>;
+              })}
+              {references?.reference_urls?.map((url) => <li key={url}>{url}</li>)}
+            </ul>}
+            {state.sources?.length ? (
               <ul className="small" data-testid="pro-sources">
                 {state.sources.map((s) => (
                   <li key={s.id}>
@@ -160,15 +170,14 @@ export function ProPanel() {
                     {s.source_url ? ` · ${s.source_url}` : s.origin ? ` · ${s.origin}` : ""}
                   </li>
                 ))}
-                {!state.sources.length && <li className="muted">No source files: every picture was made by the agent's scenes.</li>}
               </ul>
-            </>
-          )}
+            ) : <p className="muted small">Source credits appear after the cut is imported.</p>}
+          </section>
           <details className="activity-trace"><summary>Tool trace ({state.trace?.length ?? 0})</summary>
           <ol className="pro-trace" data-testid="pro-trace">
             {(state.trace ?? []).map((e, i) => (
               <li key={i} className={e.ok ? "" : "warn"}>
-                {e.ok ? <Check size={12} /> : <X size={12} />} <code>{e.tool}</code> <span className="muted small">{e.detail}</span> <span className="muted small">{(e.ms / 1000).toFixed(1)} s</span>
+                {e.ok ? <Check size={12} /> : <X size={12} />} <code>{e.tool}</code> <span className="muted small">{e.ok && e.tool === "production_render_scene" ? e.detail?.replace(/\s+in \d+ ms$/, "") : e.detail}</span>
               </li>
             ))}
             {!state.trace?.length && <li className="muted small">No LayerStage tool calls yet.</li>}
@@ -177,9 +186,7 @@ export function ProPanel() {
       )}
       {state && (
         <>
-          <h4>
-            <Clapperboard size={13} /> Techniques {t ? `for ${state.strategy}` : ""}
-          </h4>
+          <details><summary>Techniques and local tools</summary>
           <ul className="pro-techniques" data-testid="pro-techniques">
             {state.techniques.map((x) => (
               <li key={x.id} className={x.available ? "" : "muted"}>
@@ -201,6 +208,7 @@ export function ProPanel() {
               </li>
             ))}
           </ul>
+          </details>
         </>
       )}
     </aside>
@@ -250,7 +258,7 @@ export function DraftScenePreview({ scenes, fps }: { scenes: NonNullable<ProStat
     </div>
     {frame?.ok && <img src={frame.url} alt="Live draft scene" data-testid="draft-scene-frame" />}
     <input aria-label="Draft scene frame" type="range" min={0} max={last} step={1} value={seek} onChange={(event) => setPosition(Number(event.target.value))} />
-    <p className="muted small" role="status">{!frame ? "Loading scene source…" : frame.ok ? `Frame ${frame.frame} · ${Math.round(frame.ms)} ms` : frame.error}</p>
+    <p className="muted small" role="status">{!frame ? "Loading scene source…" : frame.ok ? `Frame ${frame.frame}` : frame.error}</p>
   </details>;
 }
 

@@ -95,6 +95,7 @@ export function Viewer() {
   const compositionId = useEditor((s) => s.compositionId);
   const selectComposition = useEditor((s) => s.selectComposition);
   const fullscreen = useFullscreen();
+  const studio = useEditor((s) => s.workspace === "studio");
   if (!project || !comp) return <div className="viewer" />;
   return (
     <div className="viewer" data-testid="viewer" data-fullscreen-target="preview">
@@ -110,7 +111,7 @@ export function Viewer() {
             <span className="comp-name">{c.name}</span>
             <span className="comp-meta">
               {c.stage.width}×{c.stage.height}
-              {c.kind === "video" ? ` · ${Math.round(c.duration / TICKS_PER_SECOND)}s` : ""}
+              {c.kind === "video" && !studio ? ` · ${Math.round(c.duration / TICKS_PER_SECOND)}s` : ""}
             </span>
           </button>
         ))}

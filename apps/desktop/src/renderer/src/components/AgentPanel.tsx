@@ -8,28 +8,20 @@ import { ModelControls, ModelReceipt } from "./ModelControls.tsx";
 import { useComposition, useEditor } from "../store.ts";
 import { MenuButton } from "./common.tsx";
 import { usePro } from "./ProPanel.tsx";
-import { ASPECT_SIZES, PRO_ASPECTS, TICKS_PER_SECOND, aspectOf, type ProCategory } from "@layerstage/core";
+import { TICKS_PER_SECOND, aspectOf, findComposition, type ProCategory } from "@layerstage/core";
 import { PRO_STRATEGIES } from "@layerstage/edits";
+import { preferredRatio, requestedRatio, requestedSeconds } from "../studio-target.ts";
 
 /**
- * Native edit or Pro production for the next message. Pro shows the target the
- * agent will be held to: ratio, size, length, strategy and the destination.
+ * Editing mode and creative approach for the next message.
  */
 function ProBar({ agent, available }: { agent: AgentChoice; available: boolean }) {
   const mode = useAgent((s) => s.mode);
   const setMode = useAgent((s) => s.setMode);
   const pro = useAgent((s) => s.pro);
   const setPro = useAgent((s) => s.setPro);
-  const comp = useComposition();
   const job = usePro((s) => s.state?.job);
-  // Default the target to the selected composition's format.
-  useEffect(() => {
-    if (!comp || comp.kind !== "video") return;
-    const aspect = aspectOf(comp.stage.width, comp.stage.height);
-    if (aspect) setPro({ aspect, duration_seconds: Math.max(1, Math.round(comp.duration / TICKS_PER_SECOND)) });
-  }, [comp?.composition_id]);
-  const size = ASPECT_SIZES[pro.aspect];
-  const into = comp && comp.kind === "video" && comp.nodes.length === 0 && comp.stage.width === size.width && comp.stage.height === size.height ? `“${comp.name}” (selected, empty)` : `a new ${pro.aspect} composition`;
+  const studio = useEditor((s) => s.workspace === "studio");
   const reason = agent === "demo" ? "Pro production needs Codex, Claude Code or another connected agent." : !available ? "This agent is not available on this computer (Settings → Connections)." : undefined;
   return (
     <div className="pro-bar" data-testid="pro-bar">
@@ -40,7 +32,7 @@ function ProBar({ agent, available }: { agent: AgentChoice; available: boolean }
         <button role="radio" aria-checked={mode === "pro"} className={`chip${mode === "pro" ? " on" : ""}`} data-testid="mode-pro" onClick={() => setMode("pro")} title="The agent produces an original video with its own techniques, then LayerStage imports it as an editable timeline">
           Pro production
         </button>
-        {job && (
+        {job && !studio && (
           <button className="link small" data-testid="pro-open-panel" onClick={() => usePro.getState().show()}>
             Last Pro job: {job.status}
           </button>
@@ -48,27 +40,17 @@ function ProBar({ agent, available }: { agent: AgentChoice; available: boolean }
       </div>
       {mode === "pro" && (
         <details className="pro-target" data-testid="pro-target-bar"><summary>Production settings</summary>
-          <div className="seg" role="radiogroup" aria-label="Aspect ratio">
-            {PRO_ASPECTS.map((a) => (
-              <button key={a} role="radio" aria-checked={pro.aspect === a} className={`chip${pro.aspect === a ? " on" : ""}`} data-testid={`pro-aspect-${a}`} onClick={() => setPro({ aspect: a })}>
-                {a}
-              </button>
-            ))}
-          </div>
-          <label className="pro-len">
-            <input type="number" min={1} max={600} value={pro.duration_seconds} data-testid="pro-duration" onChange={(e) => setPro({ duration_seconds: Math.max(1, Math.min(600, Number(e.target.value) || 1)) })} /> s
-          </label>
-          <select value={pro.category} data-testid="pro-category" onChange={(e) => setPro({ category: e.target.value as ProCategory })}>
+          <div className="pro-target-controls">
+          <select aria-label="Creative approach" value={pro.category} data-testid="pro-category" onChange={(e) => setPro({ category: e.target.value as ProCategory })}>
             {Object.values(PRO_STRATEGIES).map((s) => (
               <option key={s.category} value={s.category}>
                 {s.name}
               </option>
             ))}
           </select>
-          <span className="muted small" data-testid="pro-destination">
-            {size.width}×{size.height} · 30 fps · {pro.duration_seconds} s → {into}
-          </span>
-          {reason && <span className="warning small" data-testid="pro-unavailable">{reason}</span>}
+          <button className="link small" type="button" onClick={() => usePro.getState().show()}>Reference and credits</button>
+          </div>
+          {reason && <p className="warning small" data-testid="pro-unavailable">{reason}</p>}
         </details>
       )}
     </div>
@@ -130,18 +112,23 @@ export function AgentPanel() {
   }, [backend, load, handle]);
 
   useEffect(() => {
-    if (pinned.current) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+    if (!turns.length) scrollRef.current?.scrollTo({ top: 0 });
+    else if (pinned.current) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [turns]);
 
   const current = agents.find((a) => a.id === agent);
   const working = status === "working" || status === "connecting";
   const job = studio ? production?.job : undefined;
-  const lastTool = production?.trace?.filter((tool) => tool.ok).at(-1)?.tool;
+  const lastStep = production?.trace?.at(-1);
+  const lastTool = lastStep?.tool;
   const progress = job?.status === "paused" ? "Storyboard ready for review"
     : job?.status === "failed" ? "Production needs attention"
     : job?.status === "cancelled" ? "Production cancelled"
     : job?.status === "succeeded" ? "Editable cut ready"
     : job && !production?.running ? "Saved production can resume"
+    : lastStep && !lastStep.ok ? "Revising the production"
+    : lastTool === "export_composition" ? "Exporting the cut"
+    : lastTool === "studio_reel_plan" ? "Planning the cut"
     : lastTool === "production_add_media" ? "Collecting scene assets"
     : lastTool?.startsWith("reference_") ? "Studying the reference"
     : lastTool === "production_render_scene" ? "Reviewing rendered scenes"
@@ -257,11 +244,36 @@ export function AgentPanel() {
         onSend={(text, mentions) => {
           if (mode !== "pro") return void send(text, mentions);
           const pro = useAgent.getState().pro;
-          const project = useEditor.getState().project;
+          const { project, compositionId } = useEditor.getState();
+          const comp = project && findComposition(project, compositionId);
+          const selected = comp?.kind === "video" ? comp : undefined;
+          const aspect = requestedRatio(text) ?? (selected && aspectOf(selected.stage.width, selected.stage.height)) ?? preferredRatio("video");
+          const duration_seconds = requestedSeconds(text) ?? (selected ? Math.max(1, Math.round(selected.duration / TICKS_PER_SECOND)) : pro.duration_seconds);
+          const activity = usePro.getState();
+          const production = activity.dir === useEditor.getState().dir ? activity.state : undefined;
+          const priorJob = production?.job;
+          const prior = production?.references ?? priorJob?.brief;
           const attachments = mentions.filter((id) => project?.assets[id]);
-          void useAgent
-            .getState()
-            .sendPro(text, { ...pro, assets: attachments, ...(useEditor.getState().compositionId ? { composition_id: useEditor.getState().compositionId! } : {}) })
+          const attachedReferences = pro.category === "edit_from_reference" && /\breference\b/i.test(text)
+            ? attachments.filter((id) => ["video", "image"].includes(project?.assets[id]?.kind ?? ""))
+            : [];
+          const reference_assets = attachedReferences.length ? attachedReferences : (prior?.reference_assets ?? []).filter((id) => project?.assets[id]);
+          const assets = attachments.filter((id) => !reference_assets.includes(id));
+          const continuation = /^\s*(?:please\s+)?(?:continue|resume|retry)(?:\s+(?:the\s+)?(?:production|video|reel))?[.!]?\s*$/i.test(text);
+          if (continuation && priorJob && (priorJob.status === "running" || priorJob.status === "failed") && !usePro.getState().state?.running && backend) {
+            void backend.proResume().then((result) => {
+              if (!result.ok) useEditor.getState().setNotice({ kind: "error", text: result.error });
+              void usePro.getState().refresh();
+            }).catch((error: Error) => useEditor.getState().setNotice({ kind: "error", text: error.message }));
+            return;
+          }
+          void useAgent.getState().sendPro(text, {
+            aspect, duration_seconds, category: reference_assets.length || prior?.reference_urls?.length ? "edit_from_reference" : pro.category,
+            ...(selected ? { composition_id: selected.composition_id, fps: selected.fps.den === 1 ? selected.fps.num : 30 } : {}),
+            ...(assets.length ? { assets } : {}),
+            ...(reference_assets.length ? { reference_assets } : {}),
+            ...(prior?.reference_urls?.length ? { reference_urls: prior.reference_urls } : {}),
+          })
             .then((r) => {
               if (r.ok) void usePro.getState().refresh();
             });
@@ -285,7 +297,7 @@ function Turn({ turn, name }: { turn: ChatTurn; name: string }) {
       <div className="bubble user">
         {turn.pro && (
           <span className="pill" data-testid="turn-pro">
-            Pro production · {turn.pro.target}
+            Pro production
           </span>
         )}{" "}
         {turn.prompt}
@@ -304,7 +316,7 @@ function Turn({ turn, name }: { turn: ChatTurn; name: string }) {
         <button className="steps-head" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="steps-toggle">
           {turn.state === "working" ? <Loader2 size={13} className="spin" /> : turn.state === "error" ? <CircleAlert size={13} className="err" /> : <Wrench size={13} />}
           <span>
-            {turn.state === "working" ? `${name} is working` : turn.state === "error" ? `${name} hit a problem` : turn.state === "cancelled" ? "Stopped" : `Worked ${((turn.elapsed_ms ?? 0) / 1000).toFixed(1)}s`}
+            {turn.state === "working" ? `${name} is working` : turn.state === "error" ? `${name} hit a problem` : turn.state === "cancelled" ? "Stopped" : "Completed"}
             {turn.steps.length > 0 && ` · ${turn.steps.length} step${turn.steps.length === 1 ? "" : "s"}`}
             {failed > 0 && ` · ${failed} failed`}
           </span>

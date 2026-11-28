@@ -24,3 +24,11 @@ The talking-head tools work with project video and audio assets. They plan and a
 - The separate Pro-mode Electron suite timed out waiting for Home during its shared launch. Its scenarios remain unverified.
 - Smart App Control blocked the unsigned NSIS setup executable during its build. The unpacked Windows app was installed per user at `%LOCALAPPDATA%/Programs/LayerStage`, with a Start menu shortcut. No Windows security settings were changed.
 - FFmpeg remains external. Local Python extras are optional. This machine could not load Kokoro. The second reel used Windows synthesized narration and a cached transcription model. No models were downloaded during this continuation.
+
+## 4.5.1 correction
+
+Studio and the Layer Editor now share the right-hand chat layout. The media panel, centered viewer, and lower timeline stay in that order, and the separate activity panel has a grid column when opened. Production settings show the creative approach and a link to reference credits. Aspect ratio is next to the output choice on creation and below the player in the editor. The Studio reads explicit duration and framing from a new chat brief and restores saved reference context across jobs.
+
+The failed 30-second brief had a 32.08-second saved narration. The new engine can fit a modest overrun on generated narration without trimming speech. For the recovery export, FFmpeg fitted the saved narration and the installed Python faster-whisper model timed the resulting audio. The separate editable proof is at `C:/LayerStage/Studio-Proof/studio-451-reel-30`. It exported a 30-second MP4 at 720 × 1280, 30 fps. The opening strip shows the title through the transition. Audio review found no defects. Visual review still flagged nine short captions, and 20 of 24 sound effects measured within one frame. The original project was used as the source for the proof.
+
+The browser suite and the Electron development tests for the layout and production reopen passed. Windows Code Integrity rejected the unsigned 4.5.1 executable and blocked a Kokoro dependency during a fresh voice generation attempt. The Windows package is in `apps/desktop/release/4.5.1-verified/win-unpacked`; the existing per-user install remains 4.5.0.

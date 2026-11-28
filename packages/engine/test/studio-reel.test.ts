@@ -193,6 +193,8 @@ describe("studio reel helpers", () => {
     expect(words.map((w) => w.text)).toEqual(["Six,", "b-roll", "finds"]);
     expect(findPhrase(words, "6, B-roll")).toEqual([0, 1]);
     expect(findPhrase(words, "nothing here")).toBeUndefined();
+    expect(findPhrase([{ text: "re", start: 0, end: 0.1 }, { text: "motion", start: 0.12, end: 0.4 }], "Remotion")).toEqual([0, 1]);
+    expect(findPhrase([{ text: "re", start: 0, end: 0.1 }, { text: "motion", start: 1, end: 1.4 }], "Remotion")).toBeUndefined();
     expect(punctuateWords([{ text: "Ship", start: 0, end: 1 }, { text: "it", start: 1, end: 2 }, { text: "then", start: 2, end: 3 }], "Ship it, then.").map((w) => w.text)).toEqual(["Ship", "it,", "then."]);
     expect(hudBrand("7 AI tools that transform video editing")).toBe("7 AI TOOLS");
     expect(hudBrand("3 habits of editors who finish fast")).toBe("3 HABITS");

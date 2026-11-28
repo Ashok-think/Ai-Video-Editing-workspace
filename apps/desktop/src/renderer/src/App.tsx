@@ -387,37 +387,32 @@ export function App() {
 
   // Stills: Canva-style side rail. Videos: CapCut-style tab strip inside the library, no rail.
   const video = comp?.kind === "video";
-  const activity = activityOpen ? Math.min(activityWidth, Math.max(255, viewportWidth * .32)) : 0;
-  const topActivity = studio ? 0 : activity;
-  const showInspector = layout.showInspector && (studio ? !layout.showAgent || viewportWidth >= 1150 : !(activityOpen && layout.showAgent));
+  const activity = activityOpen ? Math.min(activityWidth, Math.max(250, viewportWidth * .26)) : 0;
+  const showInspector = layout.showInspector && !activityOpen && (!studio || !layout.showAgent || viewportWidth >= 1150);
   const showMedia = layout.showLeft && !(activityOpen && viewportWidth < 1120);
-  const sides = fitPanels(viewportWidth - (topActivity ? topActivity + 5 : 0), {
+  const sides = fitPanels(viewportWidth - (activity ? activity + 5 : 0), {
     rail: video ? 0 : 52,
     left: showMedia ? layout.left : 0,
     inspector: showInspector ? layout.inspector : 0,
     agent: layout.showAgent ? layout.agent : 0,
   });
   const columns = [
-    studio && layout.showAgent ? `${sides.agent}px` : null,
-    studio && layout.showAgent ? "5px" : null,
     video ? null : "52px",
     showMedia ? `${sides.left}px` : null,
     showMedia ? "5px" : null,
     "minmax(0, 1fr)",
     showInspector ? "5px" : null,
     showInspector ? `${sides.inspector}px` : null,
-    topActivity ? "5px" : null,
-    topActivity ? `${topActivity}px` : null,
-    !studio && layout.showAgent ? "5px" : null,
-    !studio && layout.showAgent ? `${sides.agent}px` : null,
+    activity ? "5px" : null,
+    activity ? `${activity}px` : null,
+    layout.showAgent ? "5px" : null,
+    layout.showAgent ? `${sides.agent}px` : null,
   ].filter(Boolean);
 
   return (
     <div className={`app${video ? " video-app" : ""}${studio ? " studio-app" : ""}`} style={{ gridTemplateRows: `40px minmax(0, 1fr) ${layout.timelineCollapsed ? "0px 0px" : `5px ${layout.timeline}px`}` }}>
       <TitleBar />
       <div className="workspace" style={{ gridTemplateColumns: columns.join(" ") }}>
-        {studio && layout.showAgent && <AgentPanel />}
-        {studio && layout.showAgent && <Splitter axis="x" testId="studio-chat-splitter" onDrag={(d) => setLayout({ agent: clamp(layout.agent + d, 300, 560) })} />}
         {!video && <Rail />}
         {showMedia && <LeftPanel />}
         {showMedia && <Splitter axis="x" onDrag={(d) => setLayout({ left: clamp(layout.left + d, 220, 520) })} />}
@@ -434,10 +429,10 @@ export function App() {
         </main>
         {showInspector && <Splitter axis="x" onDrag={(d) => setLayout({ inspector: clamp(layout.inspector - d, 250, 480) })} />}
         {showInspector && <Inspector />}
-        {topActivity > 0 && <Splitter axis="x" onDrag={(delta) => setActivityWidth((width) => clamp(width - delta, 260, 520))} />}
+        {activity > 0 && <Splitter axis="x" onDrag={(delta) => setActivityWidth((width) => clamp(width - delta, 260, 520))} />}
         <ProPanel />
-        {!studio && layout.showAgent && <Splitter axis="x" onDrag={(d) => setLayout({ agent: clamp(layout.agent - d, 280, 560) })} />}
-        {!studio && layout.showAgent && <AgentPanel />}
+        {layout.showAgent && <Splitter axis="x" testId={studio ? "studio-chat-splitter" : undefined} onDrag={(d) => setLayout({ agent: clamp(layout.agent - d, 280, 560) })} />}
+        {layout.showAgent && <AgentPanel />}
       </div>
       {!layout.timelineCollapsed && <Splitter axis="y" testId="timeline-splitter" onDrag={(d) => setLayout({ timeline: clamp(layout.timeline - d, 96, 560) })} onDoubleClick={() => setLayout({ timeline: studio ? 238 : 260 })} />}
       <section className="bottom" data-kind={comp?.kind} hidden={layout.timelineCollapsed}>

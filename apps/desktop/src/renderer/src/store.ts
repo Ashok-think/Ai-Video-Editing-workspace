@@ -40,7 +40,7 @@ const LAYOUT_KEY = "layerstage.layout.v1";
 
 function loadLayout(key = LAYOUT_KEY, studio = false): Layout {
   const fallback: Layout = studio
-    ? { left: 245, inspector: 280, agent: 360, timeline: 238, showLeft: false, showInspector: false, showAgent: true }
+    ? { left: 245, inspector: 280, agent: 360, timeline: 238, showLeft: true, showInspector: false, showAgent: true }
     : { left: 245, inspector: 260, agent: 425, timeline: 260, showLeft: true, showInspector: true, showAgent: true };
   try {
     const raw = typeof localStorage !== "undefined" ? localStorage.getItem(key) : null;
