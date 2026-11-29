@@ -3,6 +3,7 @@ import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BrowserWindow, screen, session } from "electron";
+import { SCENE_ASSETS_READY } from "./scene-assets.ts";
 import type { SceneElement, SceneFrameResult } from "../shared/api.ts";
 
 type PreviewInput = {
@@ -82,10 +83,12 @@ export class ScenePreview {
   async frame(input: PreviewInput, resolution: 540 | 720): Promise<SceneFrameResult> {
     if (this.busy) return { ok: false, error: "The previous preview is still loading." };
     this.busy = true;
+    const generation = this.generation;
     const started = performance.now();
     const timing: Record<string, number> = {};
     try {
       const source = await sourceVersion(input.root);
+      if (generation !== this.generation) return { ok: false, error: "The preview was closed." };
       timing.sourceScan = performance.now() - started;
       const key = JSON.stringify([source, input.entry, input.width, input.height, input.fps, input.params, resolution, process.versions.chrome]);
       const frameKey = JSON.stringify([key, input.frame]);
@@ -103,6 +106,7 @@ export class ScenePreview {
         const scene = window.layerstage;
         if (typeof scene?.seek === "function") await scene.seek(time);
         else for (const animation of document.getAnimations()) { animation.pause(); animation.currentTime = time * 1000; }
+        await ${SCENE_ASSETS_READY};
         // Use the same paint sequence as final rendering so the canvas and DOM
         // are committed at the requested time before the preview is captured.
         await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));

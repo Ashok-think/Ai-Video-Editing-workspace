@@ -17,12 +17,16 @@
  * buildReel does the I/O around it.
  */
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { Canvas, GlobalFonts } from "@napi-rs/canvas";
 import { findComposition, groupCaptions, type Project, type ProTarget, type SpeechTimeline } from "@layerstage/core";
 import { beatClock, detectBeats, findMentions, planSoundDesign, planSubshots, speechEvents, type LexiconEntry, type ShotSpan, type SoundAsset, type SoundEvent, type SoundPlan, type SubshotKind, type SubshotPlan } from "@layerstage/edits";
 import { findLibraryFont } from "@layerstage/fonts";
 import { exportVideo } from "./export.ts";
+import { fitCaptionText } from "./caption-fit.ts";
+import { withReelBuildLock } from "./reel-build-lock.ts";
 import { resolveFfmpeg } from "./ffmpeg.ts";
 import { fontsDir } from "./fonts.ts";
 import { decodeAudioMono, probeMedia } from "./media.ts";
@@ -114,7 +118,7 @@ export interface ReelSpec {
 
 export interface ReelProblem {
   severity: "error" | "warning";
-  kind: "spec" | "unmatched_at" | "too_short" | "too_long" | "hold_over_limit" | "missing_slot" | "emphasis_not_spoken" | "no_timing" | "narration_too_long" | "target";
+  kind: "spec" | "unmatched_at" | "too_short" | "too_long" | "hold_over_limit" | "missing_slot" | "emphasis_not_spoken" | "no_timing" | "narration_too_long" | "invalid_timing" | "caption_layout" | "target";
   segment?: string;
   message: string;
 }
@@ -696,14 +700,16 @@ export function planReel(spec: ReelSpec, ctx: ReelContext): ReelPlan {
 
   // 4. Native word-timed captions over the segments that do not show the words themselves.
   const captions: CaptionText[] = [];
-  if (captionsOn && spec.captions) {
-    const style = spec.captions.style;
+  if (captionsOn) {
+    const style = spec.captions ? spec.captions.style : "pop";
     const numberTok = (w: string) => reelTokens(w).some((t) => /^\d/.test(t));
     const emph = new Set(segs.flatMap((s) => (s.emphasis ?? []).flatMap((e) => reelTokens(e))));
     for (const seg of segments) {
       if (!seg.captions) continue;
       const ws = words.map((w, k) => ({ ...w, i: k })).filter((w) => w.start >= seg.start - 0.02 && w.start < seg.end - 0.02);
-      const chunks = groupCaptions(ws, { maxWords: 4, maxChars: 24, minDuration: 0.8, maxDuration: 2.1 });
+      // Native captions can wrap to two lines. Give a spoken clause enough
+      // room before splitting it into fragments such as "One seriously".
+      const chunks = groupCaptions(ws, { maxWords: 5, maxChars: 30, minDuration: 0.8, maxDuration: 2.1 });
       chunks.forEach((c, k) => {
         const next = chunks[k + 1];
         const raw = c.text.replace(/[,.:;!?…]+$/g, "").replace(/[,:;]/g, "").trim();
@@ -931,7 +937,6 @@ function gridFrom(raw: unknown, where: string): ReelMusicClock {
 
 /** Builds the reel into the project: package, import, reviews and (optionally) export. */
 export async function buildReel(store: ProjectStore, specInput: ReelSpec, opts: BuildReelOptions = {}): Promise<BuildReelResult> {
-  const progress = (s: string) => opts.onProgress?.(s);
   const notes: string[] = [];
   const empty = { cuts_per_minute: 0, median_shot: 0, max_hold: 0, captions: 0, sfx: 0 };
   const checked = checkReelSpec(specInput);
@@ -942,6 +947,13 @@ export async function buildReel(store: ProjectStore, specInput: ReelSpec, opts: 
   const job = opts.target === null ? undefined : opts.target ? undefined : await new ProJobs(store.dir).active().catch(() => undefined);
   const target = opts.target ?? job?.target;
   const ws = await productionWorkspace(store.dir, job?.job_id);
+  return withReelBuildLock(ws, () => buildReelInWorkspace(store, spec, opts, ffmpeg, ws, target));
+}
+
+async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: BuildReelOptions, ffmpeg: string, ws: string, target: ProTarget | undefined): Promise<BuildReelResult> {
+  const progress = (s: string) => opts.onProgress?.(s);
+  const notes: string[] = [];
+  const empty = { cuts_per_minute: 0, median_shot: 0, max_hold: 0, captions: 0, sfx: 0 };
   const media = path.join(ws, "media");
   progress(`Workspace ${ws}`);
 
@@ -1004,7 +1016,12 @@ export async function buildReel(store: ProjectStore, specInput: ReelSpec, opts: 
   let words: ReelWord[] | undefined;
   if (timeline) {
     timeline.validation = await validateSpeechTimeline(timeline, narrationFile, { ffmpegPath: ffmpeg });
-    if (!timeline.validation.ok) notes.push(`The word times do not fully match the audio: ${timeline.validation.notes.slice(0, 2).join(" ")}`);
+    if (!timeline.validation.ok || timeline.timing === "estimated") {
+      const message = timeline.timing === "estimated"
+        ? "The supplied word timing is estimated. Measure this narration or supply its TTS alignment before building speech-timed cuts and captions."
+        : `The word timing failed validation against this narration. ${timeline.validation.notes.slice(0, 3).join(" ")} Re-measure the same audio or supply a corrected alignment.`;
+      return { ok: false, workspace: ws, stats: empty, reviews: {}, problems: [{ severity: "error", kind: "invalid_timing", message }], issues: [message], notes };
+    }
     words = timeline.words.map((w) => ({ text: w.text, start: w.start, end: w.end }));
   }
 
@@ -1090,6 +1107,28 @@ export async function buildReel(store: ProjectStore, specInput: ReelSpec, opts: 
   notes.push(...plan.notes);
   const errors = plan.problems.filter((p) => p.severity === "error");
   if (errors.length) return { ok: false, workspace: ws, stats: { ...empty, ...plan.stats }, reviews: {}, problems: plan.problems, issues: errors.map((e) => e.message), notes };
+  // Measure native captions with the very same font files and text layout as
+  // export. A longer grammatical phrase must not introduce clipped text.
+  if (plan.captions.length) {
+    const lib = opts.fontsDir ?? fontsDir();
+    if (!lib) throw new Error("The bundled fonts are required to fit the reel's captions.");
+    const canvas = new Canvas(1, 1);
+    let fitted = 0;
+    for (const caption of plan.captions) {
+      const font = findLibraryFont(caption.font);
+      if (!font) throw new Error(`The caption font "${caption.font}" was not found.`);
+      const file = path.join(lib, font.file);
+      const family = `ls-caption-${createHash("sha256").update(file).digest("hex").slice(0, 16)}`;
+      if (!GlobalFonts.has(family) && !GlobalFonts.registerFromPath(file, family)) throw new Error(`The caption font "${caption.font}" could not be loaded.`);
+      const fit = fitCaptionText(canvas.getContext("2d"), { text: caption.text, fontFamily: family, width: plan.stage.width * caption.box[2] / 100, height: plan.stage.height * caption.box[3] / 100, maxSize: caption.size });
+      if (!fit.fits) {
+        const message = `Caption "${caption.text}" cannot fit its box at a readable size. Shorten the caption or use a larger box.`;
+        return { ok: false, workspace: ws, stats: { ...empty, ...plan.stats }, reviews: {}, problems: [...plan.problems, { severity: "error", kind: "caption_layout", message }], issues: [message], notes };
+      }
+      if (fit.size !== caption.size) { caption.size = fit.size; fitted++; }
+    }
+    if (fitted) notes.push(`Fitted ${fitted} native captions using their bundled font metrics; word timing is unchanged.`);
+  }
   progress(`Plan: ${plan.segments.length} segments, ${plan.subshots.subshots.length} subshots, ${plan.stats.cuts_per_minute} cuts/min, ${plan.captions.length} captions, ${plan.sound.plan?.placements.length ?? 0} sounds`);
 
   // Scenes.

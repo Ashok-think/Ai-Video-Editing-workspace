@@ -23,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BrowserWindow, app, session } from "electron";
 import { resolveFfmpeg } from "@layerstage/engine";
+import { SCENE_ASSETS_READY } from "./scene-assets.ts";
 
 export interface SceneRenderRequest {
   /** Folder the scene may read; nothing outside it loads. */
@@ -131,6 +132,7 @@ export async function renderHtmlScene(req: SceneRenderRequest): Promise<SceneRen
           const ls = window.layerstage;
           if (ls && typeof ls.seek === "function") await ls.seek(t);
           else for (const a of document.getAnimations()) { a.pause(); a.currentTime = t * 1000; }
+          await ${SCENE_ASSETS_READY};
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           return true;
         })()`),

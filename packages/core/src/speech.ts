@@ -131,7 +131,7 @@ export interface CaptionOptions {
   maxChars?: number;
   /** A silence of at least this long between two words is a preferred break, and the word after it may stand alone (default 220 ms). */
   breakOnPauseMs?: number;
-  /** Shortest time a chunk stays on screen when the next one leaves room (default 0.35 s). */
+  /** Prefer groups that can stay on screen this long, then extend the display when the next one leaves room (default 0.35 s). */
   minDuration?: number;
   /** Longest spoken span of a chunk, first word's start to last word's end (default 1.6 s). A single longer word still gets a chunk. */
   maxDuration?: number;
@@ -157,6 +157,9 @@ const CAPTION_FUNCTION_WORDS: ReadonlySet<string> = new Set([
   "a", "an", "the", "to", "of", "for", "by", "in", "on", "at", "with", "from", "into", "and", "or", "but", "that", "which",
   "any", "every", "my", "your", "our", "its", "is", "are", "was", "were", "be", "can", "will", "just", "so", "very", "not", "no",
   "this", "these", "those",
+  "as", "than", "while", "because", "if", "when", "unless", "although", "until", "whether", "who", "whose",
+  "has", "have", "had", "been", "being", "could", "would", "should", "must", "may", "might", "do", "does", "did",
+  "really", "seriously", "highly", "fully", "quite", "even", "only", "more", "less", "most", "least",
 ]);
 /** Number words that may make a chunk of their own before a colon or comma, as in "One:". */
 const NUMBER_WORD = /^(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)$/;
@@ -174,6 +177,8 @@ const SPLIT_COST = {
   functionWordEnd: 1000,
   /** A single-word chunk whose word is not emphasised, does not follow a pause and is not a number marker like "One:". */
   orphan: 100,
+  /** A chunk displayed for less than minDuration before the next spoken word. */
+  shortDisplay: 80,
   /** Each punctuation mark or pause inside a chunk. */
   spannedBreak: 30,
   /** Each chunk: fewer chunks stay on screen longer. */
@@ -194,6 +199,7 @@ interface CaptionLimits {
   maxChars: number;
   pauseMs: number;
   maxDuration: number;
+  minDuration: number;
   emphasis: ReadonlySet<number>;
 }
 
@@ -233,12 +239,16 @@ function splitCaptions(ws: readonly TimedSpeechWord[], o: CaptionLimits): [numbe
       const count = j - i + 1;
       if (count > 1 && (chars > o.maxChars + (count > o.maxWords ? 6 : 4) || spoken - w.start > o.maxDuration + 1e-9)) continue;
       const orphan = count === 1 && !paused[i] && !o.emphasis.has(w.i) && !numberMarker(w.text);
+      const available = ws[j + 1] ? Math.max(0, ws[j + 1]!.start - w.start) : Infinity;
+      const intentionalWord = count === 1 && (o.emphasis.has(w.i) || numberMarker(w.text));
+      const shortfall = !intentionalWord && o.minDuration > 0 ? Math.max(0, 1 - available / o.minDuration) : 0;
       const cost =
         best[i]! +
         SPLIT_COST.chunk +
         (count > o.maxWords || chars > o.maxChars ? SPLIT_COST.stretch : 0) +
         spanned * SPLIT_COST.spannedBreak +
         (orphan ? SPLIT_COST.orphan : 0) +
+        shortfall * SPLIT_COST.shortDisplay +
         (j < n - 1 && opensPhrase(ws[j]!.text) ? SPLIT_COST.functionWordEnd : 0) +
         (chars / o.maxChars) ** 2;
       if (cost < best[j + 1]!) {
@@ -263,7 +273,8 @@ function splitCaptions(ws: readonly TimedSpeechWord[], o: CaptionLimits): [numbe
  *     pause, or is a number word with a colon or comma ("One:");
  *   - to keep a phrase together a chunk may take one word or a few characters
  *     more than maxWords and maxChars;
- *   - otherwise fewer and more even chunks win.
+ *   - groups that would disappear before minDuration are avoided when a
+ *     longer phrase fits; otherwise fewer and more even chunks win.
  * A chunk starts at its first word. It ends at the next chunk's start when the
  * gap is under 0.6 s, else 0.15 s after its last word; it stays at least
  * minDuration when there is room and never runs past the next chunk's start.
@@ -276,7 +287,7 @@ export function groupCaptions(words: readonly TimedSpeechWord[], opts: CaptionOp
   const maxDuration = Math.max(0.05, opts.maxDuration ?? 1.6);
   const emphasis = new Set(opts.emphasis ?? []);
   const clean = words.filter(finite).map((w) => ({ ...w, text: w.text.trim(), end: Math.max(w.start, w.end) }));
-  const groups = splitCaptions(clean, { maxWords, maxChars, pauseMs, maxDuration, emphasis }).map(([a, b]) => clean.slice(a, b + 1));
+  const groups = splitCaptions(clean, { maxWords, maxChars, pauseMs, maxDuration, minDuration, emphasis }).map(([a, b]) => clean.slice(a, b + 1));
 
   const out: CaptionChunk[] = [];
   groups.forEach((g, k) => {

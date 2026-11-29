@@ -1,0 +1,234 @@
+{
+  "date": "2026-11-29",
+  "baseline": "efa0420d37a079bc6230fa758fae48658f9a213f",
+  "scope": "Source audit, public-site REA observation and focused automated rendering. Desktop manual inspection was interrupted and could not resume because the computer-use helper remained stopped. This is not an exhaustive defect inventory.",
+  "fixed": [
+    {
+      "id": "A01",
+      "issue": "Caption splits left brief comma fragments and dangling modifiers.",
+      "change": "Minimum display time participates in grouping; expanded phrase continuation words.",
+      "files": [
+        "packages/core/src/speech.ts",
+        "packages/core/test/speech.test.ts"
+      ]
+    },
+    {
+      "id": "A02",
+      "issue": "Reel caption limits fragmented longer spoken clauses.",
+      "change": "Longer grammatical groups are allowed without changing word times.",
+      "files": [
+        "packages/engine/src/studio-reel.ts",
+        "packages/engine/test/studio-reel.test.ts"
+      ]
+    },
+    {
+      "id": "A03",
+      "issue": "Longer native captions can overflow their real font and box.",
+      "change": "Fit native captions using the bundled font file and shared export text layout, with a minimum size and explicit failure when unfit.",
+      "files": [
+        "packages/engine/src/caption-fit.ts",
+        "packages/engine/src/studio-reel.ts",
+        "packages/engine/test/caption-fit.test.ts"
+      ]
+    },
+    {
+      "id": "A04",
+      "issue": "Omitting optional captions marked segments enabled but generated no captions.",
+      "change": "Omitted settings consistently use pop captions; explicit false disables them.",
+      "files": [
+        "packages/engine/src/studio-reel.ts",
+        "packages/engine/test/studio-reel.test.ts"
+      ]
+    },
+    {
+      "id": "A05",
+      "issue": "Rejected or estimated speech timing could drive supposedly speech-timed edits.",
+      "change": "Reel build rejects it before import and preserves the existing project.",
+      "files": [
+        "packages/engine/src/studio-reel.ts",
+        "packages/engine/test/studio-reel-build.test.ts"
+      ]
+    },
+    {
+      "id": "A06",
+      "issue": "Concurrent builds for an active job could overwrite the same workspace files.",
+      "change": "Exclusive workspace lock covers the build and releases after success or failure.",
+      "files": [
+        "packages/engine/src/reel-build-lock.ts",
+        "packages/engine/src/studio-reel.ts",
+        "packages/engine/test/reel-build-lock.test.ts"
+      ]
+    },
+    {
+      "id": "A07",
+      "issue": "A scene seek can introduce or replace images after page load, before pixels are ready.",
+      "change": "Preview/export share an image and SVG-image decode barrier, reuse completed decoding and report missing images.",
+      "files": [
+        "apps/desktop/src/main/scene-assets.ts",
+        "apps/desktop/src/main/scene-preview.ts",
+        "apps/desktop/src/main/scene-render.ts",
+        "apps/desktop/e2e/scene-assets.spec.ts"
+      ]
+    },
+    {
+      "id": "A08",
+      "issue": "Closing a preview during its recursive source scan could reopen the old project scene.",
+      "change": "Check request generation after the scan before cache access or window creation.",
+      "files": [
+        "apps/desktop/src/main/scene-preview.ts",
+        "apps/desktop/test/scene-preview.test.ts"
+      ]
+    },
+    {
+      "id": "A09",
+      "issue": "The legacy data recipe showed arbitrary bar heights without actual data.",
+      "change": "Editable labels, values and units drive proportional positive/negative bars; empty/invalid data has a clear state.",
+      "files": [
+        "packages/mcp-server/src/scene-recipes.ts",
+        "packages/mcp-server/test/scene-recipes.test.ts"
+      ]
+    }
+  ],
+  "remaining": [
+    {
+      "id": "R01",
+      "priority": "high",
+      "issue": "A portable measured-speech path for users without this machine's Python/extras remains incomplete.",
+      "basis": "Current speech tools and saved release evidence.",
+      "next": "Use TTS alignment or an optional packaged local engine with a consented model download; never silently label estimates measured."
+    },
+    {
+      "id": "R02",
+      "priority": "high",
+      "issue": "The latest unsigned installed-app upgrade and installer smoke test remain unverified; prior 4.5.1 release hit Windows Code Integrity.",
+      "basis": "docs/studio/RELEASE_4.5.md. This turn's rebuilt development Electron renderer passed; that does not prove a new installer works.",
+      "next": "Resolve supported packaging/signing and test a new candidate without overwriting the old installer or changing security settings."
+    },
+    {
+      "id": "R03",
+      "priority": "high",
+      "issue": "Full desktop manual inspection did not complete.",
+      "basis": "Computer-use helper returned stopped state even after explicit user resume.",
+      "next": "Resume in a fresh computer-use turn; inspect Home, Studio, model selector, manual edits, save/reopen and export without changing layout."
+    },
+    {
+      "id": "R04",
+      "priority": "medium",
+      "issue": "Source-backed HTML text still needs systematic glyph, clipping, contrast and transition-time checks.",
+      "basis": "Current Quality Director mainly reasons about native text and sampled pixels.",
+      "next": "Extend existing review with DOM metrics and focused transition strips."
+    },
+    {
+      "id": "R05",
+      "priority": "medium",
+      "issue": "Some final caption phrases still have insufficient time within a fixed segment or target duration.",
+      "basis": "Saved 4.5.1 reel and current clipping to segment end.",
+      "next": "Reserve speech/reading time during planning or shorten narration; preserve real audio synchronization."
+    },
+    {
+      "id": "R06",
+      "priority": "medium",
+      "issue": "Matched cold/warm preview performance has not been reprofiled in this pass.",
+      "basis": "Preview still recursively fingerprints scene files before cache lookup.",
+      "next": "Measure stages and memory under matched conditions before changing invalidation."
+    },
+    {
+      "id": "R07",
+      "priority": "medium",
+      "issue": "Creative superiority over HyperFrames or OrionEdits is unproven.",
+      "basis": "No new independent controlled creative generation comparison.",
+      "next": "Use identical briefs/assets/reference/audio and blind playback review; report losses as well as wins."
+    },
+    {
+      "id": "R08",
+      "priority": "medium",
+      "issue": "Other legacy recipe visuals, especially geography, remain illustrative until bound to real subject data.",
+      "basis": "packages/mcp-server/src/scene-recipes.ts.",
+      "next": "Add verified locations/geometry with provenance rather than presenting decorative paths as facts."
+    },
+    {
+      "id": "R09",
+      "priority": "low",
+      "issue": "A crashed process can leave a reel-build lock.",
+      "basis": "Exclusive locks deliberately never expire during a long render.",
+      "next": "Confirm the recorded process is no longer building before removing its stale workspace lock; unknown locks remain protected."
+    },
+    {
+      "id": "R10",
+      "priority": "low",
+      "issue": "Renderer CLI creates throwaway user-data profiles; older closed profiles may accumulate.",
+      "basis": "apps/desktop/src/main/index.ts renderMode path under TEMP.",
+      "next": "Design bounded parent-process cleanup after child exit, preserving all project/source folders."
+    }
+  ],
+  "verification": {
+    "date": "2026-11-29",
+    "base_commit": "efa0420d37a079bc6230fa758fae48658f9a213f",
+    "typecheck": {
+      "command": "pnpm typecheck",
+      "exit_code": 0
+    },
+    "unit": {
+      "command": "pnpm test",
+      "exit_code": 0,
+      "passed": 417,
+      "skipped": 2,
+      "test_files_passed": 63
+    },
+    "browser": {
+      "command": "PLAYWRIGHT_CHANNEL=msedge pnpm exec playwright test e2e/scene-assets.spec.ts --workers=1",
+      "passed": 3,
+      "exit_code": 0
+    },
+    "desktop_manual_audit": {
+      "status": "not_completed",
+      "reason": "Computer-use helper remained in stopped state after the user resumed; no UI screenshot or manual-edit inspection obtained."
+    },
+    "not_run": [
+      "Installed application upgrade",
+      "New installer smoke test",
+      "Independent creative-quality benchmark"
+    ],
+    "render_examples": [
+      {
+        "kind": "Windows Electron scene render",
+        "request": "render-request.json",
+        "output": "data-chart-windows.mp4",
+        "result": {
+          "ok": true,
+          "frames": 30,
+          "ms": 1502,
+          "blocked": []
+        },
+        "note": "One-second synthetic chart demonstration; not a quality or speed benchmark."
+      }
+    ],
+    "desktop_build": {
+      "command": "pnpm --filter @layerstage/desktop run build",
+      "exit_code": 0
+    }
+  },
+  "cleanup": {
+    "receipt": "C:/LayerStage/research/orion-followup-2026-11-29/cleanup-receipt.json",
+    "bytes_recycled": 375119474,
+    "items_recycled": 17,
+    "bin_items_verified": 17,
+    "permanent_deletion": false,
+    "bin_emptied": false
+  },
+  "research": {
+    "source": "https://www.orionedits.com/",
+    "documentation": "https://www.orionedits.com/docs/",
+    "rights": "https://www.orionedits.com/terms/",
+    "rea_parent": "ev_87192fdace2c0be81377960e0fb79c28398db8f75b1b840439831d935ac59afd",
+    "private_engine_verified": false,
+    "paid_skills_copied": false
+  },
+  "preserved": [
+    "Home and React editor layout",
+    "Right-hand chat in both modes",
+    "Three pre-existing dirty files",
+    "User projects, media and histories",
+    "Installed application and previous LayerStage installers"
+  ]
+}

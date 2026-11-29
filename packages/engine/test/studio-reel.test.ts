@@ -146,6 +146,32 @@ describe("planReel", () => {
     expect(none.notes.join(" ")).toMatch(/without captions/);
   });
 
+  it("keeps a readable clause together in native captions without changing its word timing", () => {
+    const words = speak("One seriously powerful workflow.");
+    const plan = planReel(spec({
+      narration: { text: "One seriously powerful workflow." },
+      duration: 4,
+      segments: [{ id: "workflow", template: "voice-wave", title: "Workflow" }],
+    }), ctx({ words, narration_seconds: words.at(-1)!.end }));
+    expect(plan.captions.map((c) => c.text)).toEqual(["One seriously powerful workflow"]);
+    expect(plan.captions[0]!.start).toBeCloseTo(words[0]!.start, 2);
+    expect(plan.captions[0]!.duration).toBeGreaterThanOrEqual(1.8);
+    expect(plan.captions[0]!.start + plan.captions[0]!.duration).toBeLessThanOrEqual(4);
+    expect(plan.scenes[0]!.words.map(({ start, end }) => ({ start, end }))).toEqual(words.map(({ start, end }) => ({ start, end })));
+  });
+
+  it("defaults omitted captions to pop, while explicit false keeps them off", () => {
+    const input = spec();
+    delete input.captions;
+    const defaulted = planReel(input, ctx());
+    const explicit = planReel(spec({ captions: { style: "pop" } }), ctx());
+    expect(defaulted.captions).toEqual(explicit.captions);
+    expect(defaulted.captions.length).toBeGreaterThan(0);
+    const disabled = planReel(spec({ captions: false }), ctx());
+    expect(disabled.captions).toEqual([]);
+    expect(disabled.segments.every((s) => !s.captions)).toBe(true);
+  });
+
   it("anchors every sound to what happens on screen and lands its hit on it", () => {
     const plan = planReel(spec(), ctx());
     const sc = plan.scenes.find((s) => s.id === "text")!;

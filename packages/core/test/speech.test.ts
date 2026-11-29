@@ -74,6 +74,21 @@ describe("groupCaptions", () => {
   it("gives every word a chunk of its own with maxWords 1", () => {
     expect(groupCaptions(script, { maxWords: 1 }).map((c) => c.text)).toEqual(script.map((w) => w.text));
   });
+
+  it("keeps a quick comma introduction with the phrase when the requested reading time fits", () => {
+    const timed = words([["Today,", 0, .1], ["captions", .14, .45], ["stay", .45, .6], ["readable.", .6, .9]]);
+    const captions = groupCaptions(timed, { maxWords: 4, maxChars: 40, minDuration: .8 });
+    expect(captions).toHaveLength(1);
+    expect(captions[0]).toMatchObject({ text: "Today, captions stay readable.", start: 0, words: [0, 3] });
+    expect(groupCaptions(timed.map((word) => word.i === 0 ? { ...word, text: "Today." } : word), { maxWords: 4, maxChars: 40, minDuration: .8 }).map((caption) => caption.text)).toEqual(["Today.", "captions stay readable."]);
+  });
+
+  it("keeps an auxiliary with its verb instead of ending on should", () => {
+    const timed = "Your workflow should become more efficient.".split(" ").map((text, i) => ({ i, text, start: i * .2, end: i * .2 + .19 }));
+    const captions = groupCaptions(timed, { maxWords: 4, maxChars: 24, minDuration: .8 });
+    expect(captions.map((caption) => caption.text)).toEqual(["Your workflow should become", "more efficient."]);
+    expect(captions.flatMap((caption) => timed.slice(caption.words[0], caption.words[1] + 1))).toEqual(timed);
+  });
 });
 
 /**
