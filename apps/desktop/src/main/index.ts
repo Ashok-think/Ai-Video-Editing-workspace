@@ -36,6 +36,18 @@ if (renderMode) {
 else if (process.env.LAYERSTAGE_USER_DATA) app.setPath("userData", path.resolve(process.env.LAYERSTAGE_USER_DATA));
 // Agents and MCP servers started from here can render creative scenes with this app.
 if (!renderMode) process.env.LAYERSTAGE_SCENE_RENDERER = JSON.stringify(sceneRendererCommand());
+// One editor per profile: a second launch (Start menu twice, the installer's "run" step) focuses the first
+// window instead of opening another editor on the same data, cache and project watchers.
+const primary = renderMode || app.requestSingleInstanceLock();
+if (!primary) app.quit();
+else if (!renderMode) {
+  app.on("second-instance", () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+}
 
 protocol.registerSchemesAsPrivileged([
   { scheme: ASSET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
@@ -470,7 +482,7 @@ function createWindow() {
 }
 
 if (renderMode) void app.whenReady().then(() => runSceneRenderCli(process.argv[renderSceneArg + 1]!));
-else app.whenReady().then(() => {
+else if (primary) app.whenReady().then(() => {
   recent = new RecentProjects(app.getPath("userData"), exampleTarget());
   protocol.handle(ASSET_SCHEME, async (request) => {
     const url = new URL(request.url);

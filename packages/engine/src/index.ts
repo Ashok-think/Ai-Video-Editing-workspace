@@ -31,3 +31,4 @@ export * from "./managed-speech.ts";
 export * from "./beat-asset-plan.ts";
 export * from "./reference-assets.ts";
 export * from "./poster.ts";
+export * from "./open-media.ts";

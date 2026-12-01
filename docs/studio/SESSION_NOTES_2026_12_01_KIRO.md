@@ -75,3 +75,14 @@ Plan:
   - v1 found contrast failures in 3 of 5: accent kickers and CTAs (3.27 to 4.31:1), plus credits 21 px from the edge.
   - v2 adds readable accent/CTA tokens, a scrim placed relative to the text block, and lifted credits. All 5 pass: minimum contrast 4.58 to 8.08, no findings.
   - I looked at the strip: real NASA photos, credits shown, text fitted with no overflow.
+
+## Round 2 (person's request, 2026-12-01 evening)
+1. Install the newest version on this PC and remove the previous one (the person asked for this explicitly). Keep the user data, projects and old installers.
+2. Keep the two modes separate:
+   - **AI Creative Studio** generates the video itself with agents (images, SFX, fonts, colours, speech, cuts, B-roll, motion), reviews and corrects itself, asks the person questions when unsure, and is revised by circle + prompt (not layer editing).
+   - **Normal editor** makes editable videos with tools.
+3. Review and correct everywhere.
+4. Posters must look professional and less "AI": add open-licence poster stills/photos, more layouts and tools, and Canva-like editing.
+
+Progress:
+- [ ] Build an installer from HEAD as 4.5.3, uninstall 4.5.1, install 4.5.3, launch-check it
