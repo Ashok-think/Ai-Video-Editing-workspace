@@ -21,7 +21,8 @@ const POSTER_SIZES: Record<string, [number, number]> = { "4:5": [1080, 1350], "9
 
 /**
  * A Pro production request for a poster or an image: it goes to the open poster composition (or a new one in
- * the size asked for), and the agent gets the finished-poster brief instead of a video job.
+ * the size asked for), and the agent gets the finished-poster brief instead of a video job. Pro output is always
+ * finished (one locked picture revised by circle and prompt); editable posters come from Edit mode.
  */
 async function startPosterProduction(text: string, mentions: string[], type: "poster" | "image") {
   const editor = useEditor.getState();
@@ -48,7 +49,7 @@ async function startPosterProduction(text: string, mentions: string[], type: "po
   const references = /\breference\b/i.test(text) ? attachments.filter((id) => current.assets[id]?.kind === "image") : [];
   const assets = attachments.filter((id) => !references.includes(id));
   const brand = Object.entries(current.tokens).filter(([name]) => name.startsWith("brand.") || name.startsWith("font.")).map(([name]) => name);
-  void useAgent.getState().send(studioPosterPrompt({ brief: text, compositionId: comp.composition_id, aspect, assets, referenceAssets: references, mediaType: type, finish: useEditor.getState().workspace === "studio" ? "flat" : "layers", knownBrand: brand }), attachments);
+  void useAgent.getState().send(studioPosterPrompt({ brief: text, compositionId: comp.composition_id, aspect, assets, referenceAssets: references, mediaType: type, finish: "flat", knownBrand: brand }), attachments);
 }
 
 function ProBar({ agent, available }: { agent: AgentChoice; available: boolean }) {
@@ -65,7 +66,7 @@ function ProBar({ agent, available }: { agent: AgentChoice; available: boolean }
         <button role="radio" aria-checked={mode === "native"} className={`chip${mode === "native" ? " on" : ""}`} data-testid="mode-native" onClick={() => setMode("native")} title="Edit with LayerStage's own tools">
           Edit
         </button>
-        <button role="radio" aria-checked={mode === "pro"} className={`chip${mode === "pro" ? " on" : ""}`} data-testid="mode-pro" onClick={() => setMode("pro")} title="The agent produces an original video with its own techniques, then LayerStage imports it as an editable timeline">
+        <button role="radio" aria-checked={mode === "pro"} className={`chip${mode === "pro" ? " on" : ""}`} data-testid="mode-pro" onClick={() => setMode("pro")} title="The AI makes a finished video or poster with its own techniques (not editable layers). Change it with the Circle to change brush and a prompt. For editable layers, use Edit.">
           Pro production
         </button>
         {job && !studio && (

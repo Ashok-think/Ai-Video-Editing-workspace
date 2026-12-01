@@ -1,6 +1,6 @@
 import { dropMediaFiles } from "../drop-media.ts";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { Film, Image as ImageIcon, Maximize, Minimize2, Pause, Play, Repeat, SkipBack, SkipForward, StepBack, StepForward, Grid3x3 } from "lucide-react";
+import { Brush, Film, Image as ImageIcon, Maximize, Minimize2, Pause, Play, Repeat, SkipBack, SkipForward, StepBack, StepForward, Grid3x3 } from "lucide-react";
 import { exitFullscreen, toggleFullscreen, useFullscreen } from "../fullscreen.ts";
 import { MOD } from "../shortcuts.ts";
 import {
@@ -513,13 +513,14 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
         className={`stage-meta comment-toggle${commenting ? " on" : ""}`}
         data-testid="comment-tool"
         aria-pressed={commenting}
-        title={commenting ? "Stop commenting (Esc)" : "Annotate the current frame"}
+        title={commenting ? "Stop drawing (Esc)" : "Brush: circle what should change on this frame, write what to change, and send it to the agent"}
         onClick={() => {
           setPlaying(false);
           setCommenting(!commenting);
         }}
       >
-        {commenting ? "Annotating" : "Comment"}
+        <Brush size={14} aria-hidden="true" />
+        <span>{commenting ? "Drawing: circle it" : "Circle to change"}</span>
       </button>
     </div>
   );

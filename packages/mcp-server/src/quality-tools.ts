@@ -13,6 +13,7 @@ import { Id, ReferenceStyleProfile } from "@layerstage/core";
 import type { ProjectStore } from "@layerstage/engine";
 // Source paths until @layerstage/edits and @layerstage/engine export these modules from their index.
 import { QUALITY_LIMITS, STUDIO_SKILL_IDS, skillPlaybook, skillsSummary } from "../../edits/src/studio-skills.ts";
+import { STUDIO_STYLES, matchStyles, stylePlaybook, stylesSummary } from "../../edits/src/style-library.ts";
 import { qualityReview } from "../../engine/src/quality-director.ts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -28,6 +29,7 @@ async function guard(fn: () => Promise<ToolResult>): Promise<ToolResult> {
 
 export const QUALITY_INSTRUCTIONS = `
 Studio skills and the Quality Director: studio_skills lists the AI Creative Studio's specialists (director, reference, research, story, cut, look, motion, caption, sound, quality, you); studio_skills with an id returns that skill's playbook: when to use it, its steps with the tools to call and the measured bar its work must clear. Follow the playbooks of the skills the job needs.
+- studio_styles with the person's request returns the trained styles that fit it (for example "motion graphics", a history story, a product promo, a poster ad), each as a recipe: palette, type, devices, motion, measured rhythm and sound cues. When one fits and the person gave no other style or reference, follow it, and say which style you used.
 - After every import or revision, run studio_quality_review on the composition (with its energy, or the reference it follows). It measures rendered frames and mixed samples and returns timecoded requests, each with the skill to hand it to, the evidence and the change asked for.
 - Fix every "fix" request first (each one breaks the bar), then the "improve" ones worth doing, and run studio_quality_review again. It stops after max_passes (2): when it reports done with requests still open, list them for the person in plain words and never say they were fixed.`;
 
@@ -49,6 +51,33 @@ export function registerQualityTools(server: McpServer, ctx: QualityToolContext)
       annotations: { readOnlyHint: true },
     },
     ({ id }) => guard(async () => text(id ? skillPlaybook(id) : skillsSummary())),
+  );
+
+  server.registerTool(
+    "studio_styles",
+    {
+      title: "Studio styles",
+      description:
+        "Styles LayerStage learned from the person's training videos and posters (motion graphics, documentary, product promo, poster type, ads, art). " +
+        "With request: the styles that fit it, best first, each with its playbook. With id: one style's playbook: palette, background, type and library fonts, the devices to build, motion, the measured rhythm (cuts a minute, median shot, camera, hook), sound cues and, for posters, the Poster Studio layout to start from. " +
+        "Without either: one line per style. Make original work in the style; the training media is never placed in a video or poster.",
+      inputSchema: z.object({
+        request: z.string().max(4000).optional().describe("The person's request, to find the styles that fit it"),
+        id: z.enum(STUDIO_STYLES.map((s) => s.id) as [string, ...string[]]).optional().describe("A style id for its playbook"),
+        kind: z.enum(["video", "poster"]).optional().describe("Only video or only poster styles"),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ request, id, kind }) =>
+      guard(async () => {
+        if (id) return text(stylePlaybook(id));
+        if (request) {
+          const found = matchStyles(request, kind).slice(0, 3);
+          if (!found.length) return text(`No trained style matches this request. Styles:\n${stylesSummary(kind)}`);
+          return text(found.map((m, i) => `${i === 0 ? "Best fit" : "Also fits"} (matched: ${m.matched.join(", ")}):\n${stylePlaybook(m.style.id)}`).join("\n\n"));
+        }
+        return text(stylesSummary(kind));
+      }),
   );
 
   server.registerTool(

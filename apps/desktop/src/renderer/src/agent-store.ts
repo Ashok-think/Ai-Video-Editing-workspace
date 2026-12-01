@@ -335,8 +335,10 @@ export const useAgent = create<AgentState>((set, get) => ({
     // Changes made through MCP reach the editor through the file watcher a moment later.
     if (event.type === "done" || event.type === "error") {
       const id = get().turns.at(-1)?.id;
+      // The turn is over: editing unlocks now. An edit made before the agent's last file change arrives
+      // conflicts on the revision and reloads, so it can never overwrite the agent's work.
+      setAgentTurn(false);
       setTimeout(() => {
-        setAgentTurn(false);
         const p = useEditor.getState().project;
         set((s) => ({ turns: s.turns.map((t) => (t.id === id && t.before && p ? { ...t, changes: diffSnapshots(t.before, p) } : t)) }));
       }, 700);

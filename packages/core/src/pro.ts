@@ -141,7 +141,7 @@ export const NATIVE_BUILDERS = ["video_build", "video_from_reference", "storyboa
 export const PRO_TOOLS = [
   "production_workspace", "production_write_file", "production_add_media", "production_render_scene", "production_import", "production_techniques", "reference_analyze", "reference_profile", "reference_interpret", "audio_review", "preview_sheet", "visual_review",
   // Studio tools a Pro job may use: the reel fast path, the skills and the Quality Director, speech, sound, motion and media.
-  "studio_templates", "studio_reel_plan", "studio_reel_build", "studio_skills", "studio_quality_review",
+  "studio_templates", "studio_reel_plan", "studio_reel_build", "studio_skills", "studio_styles", "studio_quality_review",
   "speech_timeline_import", "speech_transcribe", "speech_captions", "speech_semantic", "subshot_plan",
   "sound_library_index", "sound_plan", "sound_ducking", "sound_verify_sync", "earshot_status",
   "motion_kit", "motion_kit_install", "music_bed", "speech_cut_plan", "cut_apply", "green_screen_key", "look_match", "voice_clean",

@@ -115,6 +115,7 @@ describe("Video Director MCP over stdio", () => {
       "studio_reel_build",
       "studio_reel_plan",
       "studio_skills",
+      "studio_styles",
       "studio_templates",
       "style_apply",
       "subshot_plan",

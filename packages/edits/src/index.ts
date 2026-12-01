@@ -25,3 +25,4 @@ export * from "./sound-design.ts";
 export * from "./cut.ts";
 export * from "./poster-layouts.ts";
 export * from "./poster-templates.ts";
+export * from "./style-library.ts";
