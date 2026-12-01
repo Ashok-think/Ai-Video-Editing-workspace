@@ -245,7 +245,8 @@ export function Home() {
               ))}
             </div>
           </section>
-          <PosterTemplates busy={Boolean(busy)} create={(request) => void create(request)} />
+          {/* Templates are laid out by the desktop main process (fonts, sample photos, measured review). */}
+          {backend.kind === "desktop" && <PosterTemplates busy={Boolean(busy)} create={(request) => void create(request)} />}
           <CreateWithAiSection busy={Boolean(busy)} onError={setError} />
         </>}
       </main>
