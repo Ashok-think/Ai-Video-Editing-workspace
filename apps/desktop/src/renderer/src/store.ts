@@ -73,6 +73,8 @@ interface EditorState {
   redoStack: HistoryEntry[];
   busy: boolean;
   notice: Notice | undefined;
+  /** Set while an agent turn or a production works on this project: editing waits until it ends (or Stop). */
+  agentLock: { label: string } | undefined;
   lastIssues: ValidationIssue[];
   exporting: ExportState | undefined;
   assetsVersion: number;
@@ -135,15 +137,32 @@ const MAX_HISTORY = 200;
 
 /** While an agent in the chat is replying, its edits are reported in the chat, not as an "updated from outside" note. */
 let agentTurn = false;
+/** A production of this project is still running (import fixes, Quality Director passes). */
+let proRunning = false;
+function syncLock() {
+  const lock = agentTurn || proRunning ? { label: proRunning ? "Production working" : "Agent working" } : undefined;
+  const current = useEditor.getState().agentLock;
+  if (current?.label !== lock?.label) useEditor.setState({ agentLock: lock });
+}
 /** Edits from this editor are saved one after another, each on the revision the one before produced. */
 let queue: Promise<unknown> = Promise.resolve();
 export function setAgentTurn(active: boolean) {
   agentTurn = active;
+  syncLock();
+}
+export function setProRunning(active: boolean) {
+  proRunning = active;
+  syncLock();
 }
 
 export const useEditor = create<EditorState>((set, get) => {
   /** Applies ops at the current revision. On a revision conflict, reloads and reports it instead of overwriting. */
   function run(label: string, ops: PatchOp[], push: "undo" | "redo" | "fresh"): Promise<boolean> {
+    // The agent is changing this project: the person's edits would conflict with it, so they wait.
+    if (get().agentLock) {
+      set({ notice: { kind: "info", text: "The agent is working on this project, so editing is paused until it finishes. Press Stop to end it now." } });
+      return Promise.resolve(false);
+    }
     const next = queue.then(() => runNow(label, ops, push));
     queue = next.catch(() => undefined);
     return next;
@@ -211,6 +230,7 @@ export const useEditor = create<EditorState>((set, get) => {
     redoStack: [],
     busy: false,
     notice: undefined,
+    agentLock: undefined,
     lastIssues: [],
     exporting: undefined,
     assetsVersion: 0,

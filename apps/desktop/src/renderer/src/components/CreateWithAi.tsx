@@ -164,7 +164,7 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
       if (model) saveModelPreference(model, opened.dir);
       if (kind === "image") {
         chat.setMode("native");
-        void chat.send(studioPosterPrompt({ brief, compositionId: opened.composition_id, aspect, assets: opened.assets, referenceAssets: opened.reference_assets }), opened.assets);
+        void chat.send(studioPosterPrompt({ brief, compositionId: opened.composition_id, aspect, assets: opened.assets, referenceAssets: opened.reference_assets, finish: "flat", mediaType: /\b(illustration|image|picture|photo)\b/i.test(prompt) && !/\b(poster|flyer|banner|thumbnail|cover)\b/i.test(prompt) ? "image" : "poster", knownBrand: Object.keys(opened.project.tokens) }), [...opened.assets, ...opened.reference_assets]);
       } else {
         const category = opened.reference_assets.length || referenceUrl.trim() ? "edit_from_reference" : "creative_brief";
         chat.setMode("pro");

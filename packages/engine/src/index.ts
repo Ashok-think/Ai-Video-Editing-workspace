@@ -33,3 +33,4 @@ export * from "./reference-assets.ts";
 export * from "./poster.ts";
 export * from "./open-media.ts";
 export * from "./poster-templates.ts";
+export * from "./poster-reference.ts";

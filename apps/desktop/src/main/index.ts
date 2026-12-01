@@ -86,6 +86,7 @@ const pro = new ProService(
   (dir) => mainWindow?.webContents.send(IPC.proChanged, dir),
   () => mcpServers.runPrograms(),
   (agent, model) => agents.validateModel(agent, model),
+  async () => (await mcpServers.enabled().catch(() => [])).map((s) => `${s.name} ${"url" in s && s.url ? s.url : ""} ${"command" in s && s.command ? s.command : ""} ${"args" in s && Array.isArray(s.args) ? s.args.join(" ") : ""}`),
 );
 /**
  * LayerStage's version. Installed builds know it. Started from out/main (development,

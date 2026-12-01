@@ -21,7 +21,7 @@ export const POSTER_FORMATS: Record<PosterFormat, { width: number; height: numbe
   a4: { width: 1240, height: 1754, label: "A4 print, 150 dpi" },
 };
 
-export type PosterLayoutId = "full-bleed" | "hero-top" | "split" | "type-only" | "editorial" | "big-stat" | "magazine" | "swiss" | "duotone" | "collage";
+export type PosterLayoutId = "full-bleed" | "hero-top" | "split" | "type-only" | "editorial" | "big-stat" | "magazine" | "swiss" | "duotone" | "collage" | "big-type";
 export const POSTER_LAYOUTS: { id: PosterLayoutId; name: string; needs_image: boolean; good_for: string }[] = [
   { id: "full-bleed", name: "Full-bleed photo", needs_image: true, good_for: "A strong photo carries the message; headline on a soft scrim at the bottom" },
   { id: "hero-top", name: "Photo on top", needs_image: true, good_for: "Landscape photos on portrait posters; the headline sits on clean paper below" },
@@ -32,6 +32,7 @@ export const POSTER_LAYOUTS: { id: PosterLayoutId; name: string; needs_image: bo
   { id: "magazine", name: "Magazine cover", needs_image: true, good_for: "A portrait photo with a masthead (the kicker) across the top and the headline at the bottom, like a print cover" },
   { id: "swiss", name: "Swiss grid", needs_image: false, good_for: "Design-led announcements: a large headline on a strict grid with rules, a text column and an optional cropped photo" },
   { id: "duotone", name: "Duotone photo", needs_image: true, good_for: "Events, music and campaigns: a black-and-white photo washed in the accent colour with a huge capitalised headline" },
+  { id: "big-type", name: "Big type over photo", needs_image: true, good_for: "Bold campaign and film-poster look: a full photo with a huge capitalised headline across the top" },
   { id: "collage", name: "Photo collage", needs_image: true, good_for: "Two to four photos (gallery) in a tight grid with the words below: trips, product ranges, recaps" },
 ];
 
@@ -48,7 +49,7 @@ export const POSTER_TYPE_PAIRS: Record<PosterTypePair, { heading: string; body: 
 /** The pairing each layout is designed around (used when the spec does not choose one). */
 export const LAYOUT_TYPE_PAIR: Record<PosterLayoutId, PosterTypePair> = {
   "full-bleed": "bold", "hero-top": "editorial", split: "bold", "type-only": "bold", editorial: "editorial", "big-stat": "bold",
-  magazine: "editorial", swiss: "grotesk", duotone: "condensed", collage: "bold",
+  magazine: "editorial", swiss: "grotesk", duotone: "condensed", collage: "bold", "big-type": "condensed",
 };
 
 export type PosterTheme = "midnight" | "paper" | "neon" | "warm" | "ocean";
@@ -359,6 +360,29 @@ export function planPoster(spec: PosterSpec, compositionId: string, measure: Mea
     }
     // The kicker became the masthead, so the bottom block starts with the headline.
     bottomBlock({ headMax: 0.12, headLines: 3, kicker: false });
+  } else if (layout === "big-type") {
+    image(coverBox({ x: 0, y: 0, width: W, height: H }));
+    // The headline fills the top across the full width; a shade from the top keeps it readable on the photo.
+    const kBox = { width: W - 2 * M, height: unit * 0.06, maxLines: 1, maxSize: r(unit * 0.03), minSize: 18, spacing: 0.14 };
+    const hBox = { width: W - 2 * M, height: H * (W > H ? 0.5 : 0.36), maxLines: 3, maxSize: r(unit * 0.34), minSize: r(unit * 0.08), spacing: -0.005 };
+    const headFit = fitText(spec.headline.toUpperCase(), "heading", { ...hBox, maxHeight: hBox.height }, measure);
+    scrimFromTop(M * 0.8 + (spec.kicker ? unit * 0.07 : 0) + headFit.height + unit * 0.08, 0.2);
+    let at = M * 0.8;
+    if (spec.kicker) at += text("kicker", "Kicker", spec.kicker, "body", { x: M, y: at, ...kBox }, { color: ink, upper: true }) + unit * 0.01;
+    // Accent colour first; when the measured review finds it hard to read on this photo, the correction uses ink.
+    text("headline", "Headline", spec.headline, "heading", { x: M, y: at, ...hBox }, { color: leg >= 1 ? ink : { token: "brand.accent-text" }, upper: true });
+    // Supporting words and the call to action sit at the bottom on their own shade.
+    const sBox = { width: (W - 2 * M) * 0.8, height: unit * 0.14, maxLines: 3, maxSize: r(unit * 0.034), minSize: 20 };
+    const sFit = spec.subhead ? fitText(spec.subhead, "body", { ...sBox, maxHeight: sBox.height }, measure) : undefined;
+    const lower = (sFit ? sFit.height + sFit.size * 0.12 + unit * 0.03 : 0) + (spec.cta ? unit * 0.075 : 0);
+    if (lower) {
+      let low = H - M - (creditLine ? unit * 0.035 : 0) - lower;
+      const top = Math.max(0, low - unit * 0.16);
+      for (let i = 0; i < 5; i++) rect(`scrim-${i}`, `Scrim ${i + 1}`, { x: -40, y: top + ((H - top) * i) / 5, width: W + 80, height: H - (top + ((H - top) * i) / 5) + 40 }, paper, { blur: r(unit * 0.04) }, Math.min(0.5, 0.2 + 0.09 * leg));
+      if (spec.subhead) low += text("subhead", "Subhead", spec.subhead, "body", { x: M, y: low, ...sBox }, { color: ink, ...(softBox ? { boxPaint: softBox } : {}) }) + unit * 0.03;
+      cta(M, low);
+    }
+    credit();
   } else if (layout === "duotone") {
     image(coverBox({ x: 0, y: 0, width: W, height: H }), { saturation: -100, contrast: 30, brightness: -8 });
     rect("tint", "Colour wash", { x: 0, y: 0, width: W, height: H }, accent, {}, 0.42);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { findComposition, findNode, isVisualNode, secondsToTicks, ticksPerFrame, type Project } from "@layerstage/core";
 import { deleteKeyframe, deleteNode, deleteNodes, duplicateNode, duplicateNodes, pasteNode, splitNode, trimToPlayhead } from "@layerstage/edits";
 import type { MenuCommand } from "../../shared/api.ts";
@@ -23,6 +23,7 @@ import { exitFullscreen, fullscreenMode, toggleFullscreen } from "./fullscreen.t
 import { useSettings } from "./settings.ts";
 import { watchUpdates } from "./updates.ts";
 import { useComposition, useEditor } from "./store.ts";
+import { useAgent } from "./agent-store.ts";
 
 function isEditingText(target: EventTarget | null) {
   return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
@@ -213,6 +214,28 @@ export function fitPanels(viewport: number, want: { rail: number; left: number; 
   return out;
 }
 
+/**
+ * While the agent (or a production) works on this project, editing is locked so the two cannot conflict.
+ * The bar says so and offers Stop; it disappears when the work ends, fails or is cancelled.
+ */
+function AgentLockBar() {
+  const lock = useEditor((s) => s.agentLock);
+  const backend = useEditor((s) => s.backend);
+  const running = usePro((s) => Boolean(s.state?.running));
+  if (!lock) return null;
+  const stop = async () => {
+    await useAgent.getState().cancel();
+    if (running) await backend?.proCancel().catch(() => undefined);
+    void usePro.getState().refresh();
+  };
+  return (
+    <div className="agent-lock" role="status" data-testid="agent-lock">
+      <Loader2 size={13} className="spin" />
+      <span><strong>{lock.label}</strong> · editing is paused until it finishes</span>
+      <button className="btn small" data-testid="agent-lock-stop" onClick={() => void stop()}>Stop</button>
+    </div>
+  );
+}
 export function App() {
   const project = useEditor((s) => s.project);
   const backend = useEditor((s) => s.backend);
@@ -425,6 +448,7 @@ export function App() {
               </button>
             </div>
           )}
+          <AgentLockBar />
           {studio ? <StudioPreview key={dir} dir={dir} /> : <Viewer />}
         </main>
         {showInspector && <Splitter axis="x" onDrag={(d) => setLayout({ inspector: clamp(layout.inspector - d, 250, 480) })} />}

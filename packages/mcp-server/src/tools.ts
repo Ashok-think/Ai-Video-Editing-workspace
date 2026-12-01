@@ -207,6 +207,12 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
         await record(false, "refused: Pro production is running");
         return json({ ok: false, refused: true, error: message }, true);
       }
+      // Reviewing and exporting are separate: a production never exports by itself. The person exports with
+      // the Export button after reviewing the result (render_preview and preview_sheet are the previews).
+      if (pro && name === "export_composition") {
+        await record(false, "refused: export needs the person's approval");
+        return json({ ok: false, refused: true, error: "Refused: a production does not export. Use render_preview or preview_sheet to look at the result; the person exports with the Export button after reviewing it." }, true);
+      }
       const input = args[0] as { path?: string; source_dir?: string; seconds?: number } | undefined;
       const directionDraft = name === "production_write_file" && (input?.path === "directions.json" || /^scenes\/direction-[ab]\/(?:[a-zA-Z0-9_-]+\.(?:html|css|js|svg))$/.test(input?.path ?? ""));
       const directionReview = name === "production_render_scene" && /^scenes\/direction-[ab]$/.test(input?.source_dir ?? "") && typeof input?.seconds === "number" && input.seconds <= 2;

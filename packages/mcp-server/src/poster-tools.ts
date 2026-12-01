@@ -8,10 +8,13 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { LAYOUT_TYPE_PAIR, POSTER_FORMATS, POSTER_LAYOUTS, POSTER_THEMES, POSTER_TYPE_PAIRS, type PosterFormat, type PosterImage, type PosterLayoutId, type PosterTheme, type PosterTypePair } from "@layerstage/edits";
-import { ReviewStore, buildPoster, posterReview, savedPosterSpec, type ProjectStore } from "@layerstage/engine";
+import { ReviewStore, analyzeReferencePoster, buildPoster, posterReview, renderPosterPng, resolveInside, savedPosterSpec, type ProjectStore } from "@layerstage/engine";
+import { readFile } from "node:fs/promises";
 import { nowIso } from "@layerstage/core";
 
-type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+type ToolResult = { content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[]; isError?: boolean };
+/** A JSON answer with the poster as an image, so the agent sees the real canvas, not only layer data. */
+const withImage = async (value: unknown, png: Buffer): Promise<ToolResult> => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }, { type: "image", data: png.toString("base64"), mimeType: "image/png" }] });
 const json = (value: unknown, isError = false): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }], ...(isError ? { isError: true } : {}) });
 async function guard(fn: () => Promise<ToolResult>): Promise<ToolResult> {
   try {
@@ -22,7 +25,7 @@ async function guard(fn: () => Promise<ToolResult>): Promise<ToolResult> {
 }
 
 export const POSTER_INSTRUCTIONS = `
-Posters: call poster_layouts, then poster_build with the words (headline, kicker, subhead, cta, optional stat) and, when a photo serves the message, an image asset already in the project (media_import it with its licence) with the focus box that must stay visible. LayerStage fits the text with the real fonts, lays out native layers on brand tokens (the person can retype and restyle everything), exports a PNG and measures it. Fix every "fix" finding of poster_review (contrast, size, overlap, outside the canvas) before you present the poster; keep headlines short (2-7 words) and one call to action. For changes the person asks for later (a circled comment or a prompt), use poster_revise with only the fields that change.`;
+Posters: call poster_layouts, then poster_build with the words (headline, kicker, subhead, cta, optional stat) and, when a photo serves the message, an image asset already in the project (media_import it with its licence) with the focus box that must stay visible. LayerStage fits the text with the real fonts, lays out native layers on brand tokens (the person can retype and restyle everything), exports a PNG and measures it. Fix every "fix" finding of poster_review (contrast, size, overlap, outside the canvas) before you present the poster; keep headlines short (2-7 words) and one call to action. For changes the person asks for later (a circled comment or a prompt), use poster_revise with only the fields that change. Always look at the real canvas with poster_inspect before and after changing a poster, and with a reference call poster_reference first.`;
 
 export interface PosterToolContext {
   current: () => Promise<ProjectStore>;
@@ -78,6 +81,7 @@ export function registerPosterTools(server: McpServer, ctx: PosterToolContext): 
         composition_id: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/).optional(),
         name: z.string().min(1).max(80).optional(),
         replace: z.boolean().optional().describe("Rebuild an existing poster composition (its layers are replaced); use poster_revise for small changes"),
+        finish: z.enum(["layers", "flat"]).optional().describe("flat: one finished image (AI Creative Studio, revised by circle + prompt); layers: editable layers (default)"),
       },
     },
     async (input) =>
@@ -91,9 +95,9 @@ export function registerPosterTools(server: McpServer, ctx: PosterToolContext): 
         };
         const image = input.image ? toImage(input.image) : undefined;
         const gallery = input.gallery?.map(toImage);
-        const { image: _i, gallery: _g, fonts, composition_id, name, replace, ...words } = input;
-        const r = await buildPoster(store, { ...words, ...(image ? { image } : {}), ...(gallery?.length ? { gallery } : {}) }, { ...(fonts ? { fonts } : {}), ...(composition_id ? { composition_id } : {}), ...(name ? { name } : {}), ...(replace ? { replace } : {}), actor: "agent" });
-        return json({ ok: true, ...r });
+        const { image: _i, gallery: _g, fonts, composition_id, name, replace, finish, ...words } = input;
+        const r = await buildPoster(store, { ...words, ...(image ? { image } : {}), ...(gallery?.length ? { gallery } : {}) }, { ...(fonts ? { fonts } : {}), ...(composition_id ? { composition_id } : {}), ...(name ? { name } : {}), ...(replace ? { replace } : {}), ...(finish ? { finish } : {}), actor: "agent" });
+        return withImage({ ok: true, ...r, note: "The image is the rendered poster: look at it before you report." }, await renderPosterPng(store.dir, (await store.reload(), store.project), r.composition_id, 900));
       }),
   );
 
@@ -170,7 +174,51 @@ export function registerPosterTools(server: McpServer, ctx: PosterToolContext): 
           const nodes = store.project.compositions.find((c) => c.composition_id === composition_id)?.nodes.map((n) => n.node_id) ?? [];
           await reviews.setStatus(comment_id, "resolved", { revision: r.revision, actor: "agent", at: nowIso(), summary: (reason ?? `Poster revised: ${changed.join(", ")}`).slice(0, 1000), changed_nodes: nodes.slice(0, 500) });
         }
-        return json({ ok: true, changed, ...(comment_id ? { resolved_comment: comment_id } : {}), before: before ? { findings: before.findings.length } : undefined, ...r });
+        return withImage({ ok: true, changed, ...(comment_id ? { resolved_comment: comment_id } : {}), before: before ? { findings: before.findings.length } : undefined, ...r }, await renderPosterPng(store.dir, (await store.reload(), store.project), composition_id, 900));
+      }),
+  );
+
+  server.registerTool(
+    "poster_inspect",
+    {
+      description: "Look at a poster as it really is: the rendered canvas as an image, every layer (name, type, box, text, size, colour), the saved Poster Studio spec if any, and the measured review (contrast against the real pixels, sizes, margins, overlaps). Call it before changing a poster and after each change; describe what you see before you edit.",
+      inputSchema: { composition_id: z.string().min(1).max(48) },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ composition_id }) =>
+      guard(async () => {
+        const store = await ctx.current();
+        await store.reload();
+        const comp = store.project.compositions.find((c) => c.composition_id === composition_id);
+        if (!comp || comp.kind !== "image") return json({ ok: false, error: `"${composition_id}" is not a poster (image composition)` }, true);
+        const layers = comp.nodes.map((n) => ({
+          node_id: n.node_id, name: n.name, type: n.type, hidden: n.hidden ?? false, locked: n.locked ?? false,
+          ...("transform" in n ? { box: [Math.round(n.transform.x), Math.round(n.transform.y), Math.round(n.transform.width), Math.round(n.transform.height)] } : {}),
+          ...(n.type === "text" ? { text: "literal" in n.text ? n.text.literal : `{${n.text.variable}}`, size: n.style.size, color: n.style.color, align: n.style.align } : {}),
+          ...(n.type === "image" ? { asset_id: n.asset_id, fit: n.fit } : {}),
+        }));
+        const spec = await savedPosterSpec(store.dir, composition_id);
+        const saved = await readFile(await resolveInside(store.dir, `creative/posters/${composition_id}.json`), "utf8").then((s) => JSON.parse(s) as { finish?: string; layout?: string; review?: unknown }, () => undefined);
+        const review = saved?.finish === "flat" ? saved.review : await posterReview(store.dir, store.project, composition_id);
+        return withImage({ ok: true, composition_id, size: [comp.stage.width, comp.stage.height], ...(saved ? { finish: saved.finish, layout: saved.layout } : {}), ...(spec ? { spec } : {}), layers, review, note: saved?.finish === "flat" ? "A finished AI Studio poster: change it with poster_revise; the review is the measurement taken before it was finished." : undefined }, await renderPosterPng(store.dir, store.project, composition_id, 900));
+      }),
+  );
+
+  server.registerTool(
+    "poster_reference",
+    {
+      description: "Study a reference poster or image (an image asset): returns the image, its measured palette with shares, a 3x3 map of brightness, colour and detail (where the picture and the quiet areas are), how much of the frame is picture, its mood, and Poster Studio suggestions (layouts and readable theme colours). Describe its typography, hierarchy and graphic treatment from the image yourself, then follow that direction with the person's own content; never copy its words, photo or logo.",
+      inputSchema: { asset_id: z.string().min(1).max(48) },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ asset_id }) =>
+      guard(async () => {
+        const store = await ctx.current();
+        await store.reload();
+        const analysis = await analyzeReferencePoster(store.dir, store.project, asset_id);
+        const asset = store.project.assets[asset_id]!;
+        const bytes = await readFile(await resolveInside(store.dir, asset.path));
+        return { content: [{ type: "text", text: JSON.stringify({ ok: true, ...analysis }, null, 2) }, { type: "image", data: bytes.toString("base64"), mimeType: /\.png$/i.test(asset.path) ? "image/png" : "image/jpeg" }] };
       }),
   );
 }

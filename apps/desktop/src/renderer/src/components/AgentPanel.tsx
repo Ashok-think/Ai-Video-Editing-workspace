@@ -11,10 +11,46 @@ import { usePro } from "./ProPanel.tsx";
 import { TICKS_PER_SECOND, aspectOf, findComposition, type ProCategory } from "@layerstage/core";
 import { PRO_STRATEGIES } from "@layerstage/edits";
 import { preferredRatio, requestedRatio, requestedSeconds } from "../studio-target.ts";
+import { studioPosterPrompt } from "../studio-poster.ts";
+import { detectMediaType, stageOf, PRODUCTION_STAGES } from "../task-state.ts";
 
 /**
  * Editing mode and creative approach for the next message.
  */
+const POSTER_SIZES: Record<string, [number, number]> = { "4:5": [1080, 1350], "9:16": [1080, 1920], "1:1": [1080, 1080], "16:9": [1920, 1080] };
+
+/**
+ * A Pro production request for a poster or an image: it goes to the open poster composition (or a new one in
+ * the size asked for), and the agent gets the finished-poster brief instead of a video job.
+ */
+async function startPosterProduction(text: string, mentions: string[], type: "poster" | "image") {
+  const editor = useEditor.getState();
+  const project = editor.project;
+  if (!project) return;
+  let comp = findComposition(project, editor.compositionId);
+  const asked = requestedRatio(text);
+  if (!comp || comp.kind !== "image") {
+    const aspect = asked && POSTER_SIZES[asked] ? asked : "4:5";
+    const [width, height] = POSTER_SIZES[aspect]!;
+    const taken = new Set(project.compositions.map((c) => c.composition_id));
+    let id = "poster";
+    for (let n = 2; taken.has(id); n++) id = `poster-${n}`;
+    const ok = await editor.edit("New poster for the production", [{ op: "add_composition", composition: { composition_id: id, name: `${aspect} poster`, kind: "image", stage: { width, height, background: "#FFFFFF" }, nodes: [] } }]);
+    if (!ok) return;
+    useEditor.getState().selectComposition(id);
+    comp = findComposition(useEditor.getState().project!, id);
+    useEditor.getState().setNotice({ kind: "info", text: `This is a ${type} request, so it gets its own ${aspect} poster composition instead of a video.` });
+  }
+  if (!comp) return;
+  const current = useEditor.getState().project!;
+  const aspect = (Object.entries(POSTER_SIZES).find(([, [w, h]]) => w === comp!.stage.width && h === comp!.stage.height)?.[0]) ?? "4:5";
+  const attachments = mentions.filter((id) => current.assets[id]);
+  const references = /\breference\b/i.test(text) ? attachments.filter((id) => current.assets[id]?.kind === "image") : [];
+  const assets = attachments.filter((id) => !references.includes(id));
+  const brand = Object.entries(current.tokens).filter(([name]) => name.startsWith("brand.") || name.startsWith("font.")).map(([name]) => name);
+  void useAgent.getState().send(studioPosterPrompt({ brief: text, compositionId: comp.composition_id, aspect, assets, referenceAssets: references, mediaType: type, finish: useEditor.getState().workspace === "studio" ? "flat" : "layers", knownBrand: brand }), attachments);
+}
+
 function ProBar({ agent, available }: { agent: AgentChoice; available: boolean }) {
   const mode = useAgent((s) => s.mode);
   const setMode = useAgent((s) => s.setMode);
@@ -230,8 +266,8 @@ export function AgentPanel() {
             </div>
           </div>
         )}
-        {turns.map((t) => (
-          <Turn key={t.id} turn={t} name={agentName(agents, t.agent)} />
+        {turns.map((t, i) => (
+          <Turn key={t.id} turn={t} name={agentName(agents, t.agent)} productionRunning={Boolean(i === turns.length - 1 && t.pro && production?.running)} stage={i === turns.length - 1 && lastTool ? PRODUCTION_STAGES.find((s) => s.id === stageOf(lastTool))?.label : undefined} />
         ))}
       </div>
 
@@ -246,6 +282,17 @@ export function AgentPanel() {
           const pro = useAgent.getState().pro;
           const { project, compositionId } = useEditor.getState();
           const comp = project && findComposition(project, compositionId);
+          // The media type comes from the request and the open composition, never from the mode:
+          // Pro production of a poster or an image runs the poster workflow, not a video job.
+          const media = detectMediaType(text, comp?.kind);
+          if (media.type === "audio") {
+            useEditor.getState().setNotice({ kind: "error", text: "Audio-only production is not available yet. Use Edit to add or change audio in this project." });
+            return;
+          }
+          if (media.type === "poster" || media.type === "image") {
+            void startPosterProduction(text, mentions, media.type);
+            return;
+          }
           const selected = comp?.kind === "video" ? comp : undefined;
           const aspect = requestedRatio(text) ?? (selected && aspectOf(selected.stage.width, selected.stage.height)) ?? preferredRatio("video");
           const duration_seconds = requestedSeconds(text) ?? (selected ? Math.max(1, Math.round(selected.duration / TICKS_PER_SECOND)) : pro.duration_seconds);
@@ -285,7 +332,11 @@ export function AgentPanel() {
   );
 }
 
-function Turn({ turn, name }: { turn: ChatTurn; name: string }) {
+/**
+ * One chat turn. A Pro production turn ends in the chat while LayerStage and the agent keep working on the
+ * production (import fixes, Quality Director passes), so its status follows the production, not the reply.
+ */
+function Turn({ turn, name, productionRunning = false, stage }: { turn: ChatTurn; name: string; productionRunning?: boolean; stage?: string }) {
   const [open, setOpen] = useState(turn.state === "working");
   useEffect(() => {
     if (turn.state !== "working") setOpen(false);
@@ -314,9 +365,9 @@ function Turn({ turn, name }: { turn: ChatTurn; name: string }) {
       <div className="agent-reply">
         {turn.model && <ModelReceipt model={turn.model} />}
         <button className="steps-head" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="steps-toggle">
-          {turn.state === "working" ? <Loader2 size={13} className="spin" /> : turn.state === "error" ? <CircleAlert size={13} className="err" /> : <Wrench size={13} />}
-          <span>
-            {turn.state === "working" ? `${name} is working` : turn.state === "error" ? `${name} hit a problem` : turn.state === "cancelled" ? "Stopped" : "Completed"}
+          {turn.state === "working" || productionRunning ? <Loader2 size={13} className="spin" /> : turn.state === "error" ? <CircleAlert size={13} className="err" /> : <Wrench size={13} />}
+          <span data-testid="turn-status">
+            {turn.state === "working" ? `${name} is working` : productionRunning ? `Production still working${stage ? ` · ${stage}` : ""}` : turn.state === "error" ? `${name} hit a problem` : turn.state === "cancelled" ? "Stopped" : "Completed"}
             {turn.steps.length > 0 && ` · ${turn.steps.length} step${turn.steps.length === 1 ? "" : "s"}`}
             {failed > 0 && ` · ${failed} failed`}
           </span>
@@ -349,7 +400,7 @@ function Turn({ turn, name }: { turn: ChatTurn; name: string }) {
         )}
         {turn.state === "working" && turn.permission && <PermissionCard request={turn.permission} name={name} />}
         {turn.error && <ErrorBubble turn={turn} />}
-        {turn.state !== "working" && turn.changes && <Changes turn={turn} />}
+        {turn.state !== "working" && !productionRunning && turn.changes && <Changes turn={turn} />}
       </div>
     </div>
   );

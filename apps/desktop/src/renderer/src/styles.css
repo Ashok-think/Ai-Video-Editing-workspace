@@ -5209,3 +5209,23 @@ code {
   .studio-app .transport { grid-template-columns: minmax(0, 1fr) auto; }
   .studio-app .transport-right { grid-column: 1 / -1; }
 }
+
+/* Agent working: editing is locked until the turn or production ends. */
+.agent-lock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 10px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  font-size: 12px;
+}
+.agent-lock span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

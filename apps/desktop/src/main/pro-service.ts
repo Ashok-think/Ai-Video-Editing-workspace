@@ -55,6 +55,7 @@ function qualityTurnText(job: ProJob, review: QualityReview): string | undefined
     `LayerStage Quality Director, pass ${review.pass} of ${review.max_passes} for Pro production job ${job.job_id}: ${fixes.length} fix request${fixes.length === 1 ? "" : "s"} on "${review.composition_id}", measured from the rendered frames and the mixed sound.`,
     ...fixes.slice(0, 12).map((r, i) => `${i + 1}. ${r.at.toFixed(2)}${r.until !== undefined ? `-${r.until.toFixed(2)}` : ""} s [${r.skill}] ${r.issue}${evidence(r) ? ` Evidence: ${evidence(r)}.` : ""} Change: ${r.request} (${r.tool_hint})`),
     fixes.length > 12 ? `${fixes.length - 12} more are in ${review.file ?? "creative/quality"}.` : null,
+    "Fix only these requests. Do not add, replace or remove voice, music or sound effects unless a request names them or the person asked; do not export (the person exports after reviewing). This is a bounded pass: when these are done, stop and report.",
     `Make these changes in "${t.composition_id}" (studio_skills has the playbook of each skill named): patch the layers, or improve the package and import it again with studio_reel_build or production_import. The target is unchanged: ${t.width}×${t.height}, ${t.fps} fps, ${t.duration_seconds} s. Then end your turn; LayerStage measures the result again.`,
   ]
     .filter((l): l is string => l !== null)
@@ -86,8 +87,27 @@ export class ProService {
     private readonly notify: (dir: string) => void,
     private readonly programs: () => Promise<string>,
     private readonly validateModel: (agent: AgentId, input: unknown) => Promise<ModelSelection>,
+    /** Names (and URLs or commands) of the MCP servers the person enabled, to find their voice provider. */
+    private readonly extraServers: () => Promise<string[]> = async () => [],
   ) {}
 
+  /**
+   * What this computer can use, plus the voice and caption providers a production must use: ElevenLabs when the
+   * person connected it as an MCP server, Whisper for captions and timing. Shown in the activity panel and sent
+   * to the agent, so it never silently falls back to a lower-quality provider.
+   */
+  private async capabilities(store: ProjectStore) {
+    const caps = await detectCapabilities(store, await this.programs());
+    const servers = await this.extraServers().catch(() => [] as string[]);
+    const eleven = servers.find((s) => /eleven\s*labs|elevenlabs/i.test(s));
+    const details = { ...caps.details };
+    const missing = { ...caps.missing };
+    if (eleven) details["voice-provider"] = `ElevenLabs (MCP server "${eleven.split(" ")[0]}")`;
+    else missing["voice-provider"] = "ElevenLabs is not connected (Settings → Connections → MCP servers). Without it, narration would use a local voice of lower quality, so the agent asks first.";
+    if (caps.have.includes("speech-to-text")) details["caption-provider"] = `Whisper: ${caps.details["speech-to-text"] ?? "local speech-to-text"}`;
+    else missing["caption-provider"] = "No local Whisper engine found: captions need speech_setup (whisper.cpp, with the person's download approval) or the person's own transcription.";
+    return { ...caps, details, missing };
+  }
   usesAgent(agent: AgentId) {
     return [...this.running.values()].some((job) => job.agent === agent);
   }
@@ -124,7 +144,7 @@ export class ProService {
     const target = await resolveTarget(store, request, seconds);
     const references = (Array.isArray(request.reference_assets) ? request.reference_assets : []).filter((id) => typeof id === "string" && ["video", "image"].includes(project.assets[id]?.kind ?? "")).slice(0, 10);
     const assets = (Array.isArray(request.assets) ? request.assets : Object.keys(project.assets)).filter((id) => typeof id === "string" && project.assets[id] && project.assets[id]!.kind !== "font" && !references.includes(id)).slice(0, 400);
-    const caps = await detectCapabilities(store, await this.programs());
+    const caps = await this.capabilities(store);
     const jobs = new ProJobs(dir);
     if ((await jobs.latest())?.status === "paused") return { ok: false, error: "Approve or cancel this project's saved storyboard before starting another production." };
     const job = await jobs.create({
@@ -185,7 +205,7 @@ export class ProService {
           await this.settle(dir, job.job_id, undefined);
         } else {
           const store = await ProjectStore.open(dir);
-          const caps = await detectCapabilities(store, await this.programs());
+          const caps = await this.capabilities(store);
           const active = job.status === "failed" ? await jobs.reopenFailed(job) : job;
           return await this.runJob(dir, active, proTurnText(active, store.project, caps) + "\nResume this saved job. Inspect its existing workspace and reuse completed scenes and approved decisions.");
         }
@@ -213,7 +233,7 @@ export class ProService {
       if (this.usesAgent(job.agent as AgentId)) return { ok: false, error: "Wait for this agent's current production to finish." };
       await this.validateModel(job.agent as AgentId, job.model?.active ?? job.model?.requested);
       const store = await ProjectStore.open(dir);
-      const caps = await detectCapabilities(store, await this.programs());
+      const caps = await this.capabilities(store);
       const options = job.collaboration.options;
       const parsed = StudioDecision.safeParse(decision);
       if (decision !== undefined && !parsed.success) return { ok: false, error: "Choose a saved direction or Auto decide." };
@@ -296,7 +316,7 @@ export class ProService {
     const store = await ProjectStore.open(dir);
     const target = await resolveTarget(store, { ...completed.target, agent: completed.agent as AgentId, prompt: completed.brief.prompt, composition_id: undefined }, completed.target.duration_seconds);
     const jobs = new ProJobs(dir);
-    const caps = await detectCapabilities(store, await this.programs());
+    const caps = await this.capabilities(store);
     const next = await jobs.create({
       agent: completed.agent, model: completed.model, target, brief: completed.brief, assets: completed.assets,
       collaboration: completed.collaboration, variant: { ...variant, index: variant.index + 1 },
@@ -389,7 +409,7 @@ export class ProService {
       }
     }
     const store = await ProjectStore.open(dir).catch(() => undefined);
-    const caps = store ? await detectCapabilities(store, await this.programs()).catch(() => undefined) : undefined;
+    const caps = store ? await this.capabilities(store).catch(() => undefined) : undefined;
     const have = new Set((caps?.have ?? []) as Capability[]);
     const techniques = techniqueStatus(have, job?.target.category).map((t) => ({ id: t.id, name: t.name, summary: t.summary, available: t.available, missing: t.missing, inspired_by: t.inspired_by }));
     if (!job) return { capabilities: caps ?? { have: [], details: {}, missing: {} }, techniques, running: false };
@@ -478,6 +498,10 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
     "Steps:",
     "Use studio_reel_build for narrated reels whose visuals fit its templates. Use custom source-backed scenes for a named visual style, detailed visual demonstrations, or a strong reference with distinctive framing or motion. In either case, open on a visible subject and design a distinct visual progression for each idea.",
     "Inspect offered media before describing its contents. Use studio_asset_plan to bind each beat id to a purpose (claim/proof/context/reveal), subject role, actual source asset and focal box. Matching image bindings feed reel segments when images are omitted; explicit images take precedence. Footage bindings guide native video placement with their source intervals. Preserve protected choices. References and equal-content aliases stay analysis-only. Do not force every subject into UI cards or listicles.",
+    caps.details["voice-provider"]
+      ? `Providers: voice-over with ${caps.details["voice-provider"]}; captions and word timing with ${caps.details["caption-provider"] ?? "Whisper through speech_transcribe (check speech_setup status)"}. Use these. If one fails, stop and tell the person what failed and ask before using another provider; never switch silently to a lower-quality voice or to estimated captions. Say in your summary which providers you used.`
+      : `Providers: ElevenLabs is not connected, so ask the person before generating narration whether to connect it (Settings, Connections, MCP servers) or to use a local voice of lower quality. Captions and word timing: ${caps.details["caption-provider"] ?? "Whisper through speech_transcribe (check speech_setup status)"}. Never switch providers silently; say which you used.`,
+    "AI Creative Studio output is generated and finished: put titles, labels and on-screen words inside the scenes you generate (rendered with the picture), not as manifest texts. The only native text layers are speech-timed captions, because they keep exact word timing; add none if the person does not want captions. Do not add or change voice, music or sound effects after the cut is complete unless the person asks. Do not export: the person exports after reviewing.",
     "For speech, prefer measured provider alignment when supplied. Windows desktop voices provide local narration with native onset events. speech_setup status discovers the optional Python-free English transcription package; install only with the person's download approval. Never require a new API subscription for local speech. Review captions and names after transcription.",
     "For template reels, read studio_skills and studio_templates, then check the spec with studio_reel_plan. For fixed-length narration allow time for breathing and a finish. If the measured audio is too long, shorten the script or adjust delivery, measure again, and rebuild against the same target. If the local voice provider fails, reuse matching narration from the current workspace when available or use another connected provider. Use speech_transcribe or measured provider alignment for the resulting audio. Anchor difficult names to a nearby spoken word.",
     "For custom scenes, follow steps 1 to 8. For a successfully imported template reel, continue with steps 7 and 8.",

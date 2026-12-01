@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { Check, CircleAlert, Square, X } from "lucide-react";
 import type { ProState, SceneFrameResult } from "../../../shared/api.ts";
-import { useEditor } from "../store.ts";
+import { setProRunning, useEditor } from "../store.ts";
 
 import { ModelReceipt } from "./ModelControls.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -42,6 +42,8 @@ export const usePro = create<ProUi>((set, get) => ({
     const state = await backend.proState().catch(() => null);
     if (useEditor.getState().dir !== dir) return;
     set({ state });
+    // A running production locks editing like an agent turn does; it unlocks when the job ends or is cancelled.
+    setProRunning(Boolean(state?.running));
     const job = state?.job;
     if (job?.status === "succeeded" && job.result && !opened.has(job.job_id)) {
       opened.add(job.job_id);

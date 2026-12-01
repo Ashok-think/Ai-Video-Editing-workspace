@@ -145,7 +145,7 @@ export const PRO_TOOLS = [
   "speech_timeline_import", "speech_transcribe", "speech_captions", "speech_semantic", "subshot_plan",
   "sound_library_index", "sound_plan", "sound_ducking", "sound_verify_sync", "earshot_status",
   "motion_kit", "motion_kit_install", "music_bed", "speech_cut_plan", "cut_apply", "green_screen_key", "look_match", "voice_clean",
-  "media_search", "media_fetch", "poster_layouts", "poster_build", "poster_review", "poster_revise", "render_preview",
+  "media_search", "media_fetch", "poster_layouts", "poster_build", "poster_review", "poster_revise", "poster_inspect", "poster_reference", "render_preview",
 ] as const;
 
 /** Builds the target for an aspect ratio; the size follows the ratio. */

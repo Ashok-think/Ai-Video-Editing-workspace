@@ -132,3 +132,28 @@ Progress:
 - **Not done:**
   - Approval-required comments: `poster_revise` applies directly (undoable) and does not create an approval proposal.
   - The real Codex end-to-end Studio poster run is for the person to test manually.
+## Round 4 (person's 11-point brief): one coherent workflow
+Order of work:
+1. Evidence first: today's screenshots in `C:/Users/ashok/Pictures/Screenshots` and the `studio-video-2` project/exports.
+2. Media-type routing (4): Studio Production never turns a poster or image into a video; the type is visible before generation.
+3. Task state (6, 7, 11): one authoritative state (queued, working, reviewing, waiting for approval, completed, cancelled, failed); no "completed" while work runs; the reviewer is bounded and never exports; export needs explicit approval; an activity panel shows stages, providers and changes.
+4. Agent lock (5): lock editing during agent turns and unlock on finish, cancel or failure.
+5. Poster canvas vision (1), reference-driven posters (2), briefing questions (3).
+6. Providers (8): ElevenLabs voice and Whisper captions, the active provider shown, no silent fallback.
+7. Studio is fully generative (9): no editable text unless asked.
+8. Circle frame (10).
+9. Layout/alignment bugs from the screenshots.
+10. End-to-end tests.
+### Round 4 evidence (the person's screenshots and exports)
+- **Routing (4):** chat "Pro production" in a poster project produced a 16:9 video "Riverside / Fresh Saturday" (screenshot 174309). `AgentPanel.onSend` in pro mode always calls `sendPro` (video).
+- **Studio poster (9):** it was built as editable layers with AI badges (171017, 173427); the person wants finished, non-editable output. The first Studio poster left half the canvas empty (163629).
+- **Reference poster (2):** "THE EDGE" (huge orange type over a full photo) produced a swiss layout (173427); the reference was not followed.
+- **Status (6):** "Completed · 20 steps · 2 failed" and "No changes to the project in this reply" were shown while work continued; "Production cancelled" appeared mid-work.
+- **Layout:**
+  - The zoom chip overlaps the canvas top-right.
+  - The viewer footer (ratio + Full screen) is cut off or overlaps the transport.
+  - Left tabs are truncated ("Captior").
+  - The Layers header is clipped in the studio.
+- **Exports the person disliked:**
+  - `untitled-video-6` "3 tips": static text cards, 1 photo.
+  - `studio-video-2` solar 16:9: pale, small, nearly static diagrams, 577 kb/s.
