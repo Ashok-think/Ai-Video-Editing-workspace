@@ -86,3 +86,25 @@ Plan:
 
 Progress:
 - [ ] Build an installer from HEAD as 4.5.3, uninstall 4.5.1, install 4.5.3, launch-check it
+
+### Round 2 results
+- **Installed on this PC:** 4.5.3 replaced 4.5.1, and 4.5.4 follows with this round's work.
+  - 4.5.1 had no registered uninstaller, so its folder was moved to `C:/LayerStage/backups/LayerStage-4.5.1-app` as a rollback copy.
+  - User data was backed up to `C:/LayerStage/backups/userdata-before-4.5.3-*`.
+  - 4.5.3 installed silently, registered "LayerStage 4.5.3" with an uninstaller, opened its window, and the Start menu shortcut points to it.
+- **Single-instance lock:** the desktop app now takes one, so a second launch focuses the open window instead of starting a second editor on the same profile.
+- **`ff4fe5d` Open-licence photos:** `media_search` / `media_fetch` (engine `open-media.ts`).
+  - Sources: Openverse, Wikimedia Commons and NASA, all keyless.
+  - Only licences that allow commercial use and changes (CC0, PDM, NASA, CC BY; BY-SA on request). Logos and insignia are skipped.
+  - Ids are re-resolved through the source's own API; downloads are https and public hosts only, capped at 30 MB; JPEG/PNG/WebP, stored at 2560 px or less.
+  - Provenance goes to `creative/media-provenance.json`. 4 unit tests (fake fetch); a live smoke fetched one image from each source.
+- **`bb3f81f` Poster Studio upgrade:**
+  - 4 new layouts (magazine, duotone, swiss, collage) and 6 font pairings.
+  - The build self-corrects legibility: it measures, then rebuilds with darker scrims, then soft boxes behind small text, at most 2 corrections.
+  - The Poster skill and the Studio job prompt use real open photos and ask one question when a meaning-changing choice is unclear.
+  - Proof `C:/LayerStage/Studio-Proof/poster-open-v5/strip.jpg`: 6 posters from live Commons, Openverse and NASA photos. All pass, and one self-corrected from 1.75:1 to 8.08:1.
+
+### Still open
+- Canva-like editing in the UI: poster templates on Home's "New poster", and a brand-colour/font panel for the tokens. Not started; it needs a UI decision from the person.
+- AI Studio circle + prompt revision exists (review tools). A wider test across real briefs is not done.
+- Ranking open-media search results by relevance is basic (the source's own order). Previews must still be looked at.
