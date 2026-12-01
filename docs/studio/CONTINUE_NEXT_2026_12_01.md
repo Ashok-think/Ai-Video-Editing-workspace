@@ -1,5 +1,19 @@
 # START HERE — LayerStage continuation checkpoint
 
+## Update, 2026-12-01 evening (Kiro; details in SESSION_NOTES_2026_12_01_KIRO.md, rounds 2-3)
+- **Installed on this PC: LayerStage 4.5.5** (HEAD `17c43e1`).
+  - 4.5.1's folder is kept at `C:/LayerStage/backups/LayerStage-4.5.1-app` as a rollback copy; user data is backed up in `C:/LayerStage/backups/`.
+  - The app takes a single-instance lock.
+- **Two modes, as the person defined them:**
+  - **AI Creative Studio (video and poster):** the output is finished and revised by circle + prompt. Posters use `studio-poster.ts` → `poster_build`, `render_preview`, `poster_review` and `poster_revise`, which resolves the comment.
+  - **Normal editor:** editable layers. Home has 10 poster templates, and the Brand kit has plain names and derived readable colours.
+- **New agent tools:** `media_search`, `media_fetch` (open-licence photos), `poster_layouts`, `poster_build`, `poster_review`, `poster_revise`. There are 10 poster layouts and 6 font pairings.
+- **Tests run:** desktop unit 49/49, browser 22/22, Electron poster-template, Home and Studio, MCP 17/17, poster/open-media/skills suites, and the installed-app template test.
+- **Next:**
+  - The person tests the Studio poster and video with Codex connected.
+  - Approval-required comments vs `poster_revise` (it applies directly, undoable).
+  - Ranking open-media results is basic.
+
 ## Update, 2026-12-01 afternoon (Kiro session; details in SESSION_NOTES_2026_12_01_KIRO.md)
 
 - **`e4c50ea` Preview prewarm:** Codex's unfinished `project-service.ts` change was verified and committed.
