@@ -34,11 +34,13 @@ describe("poster layouts", () => {
     expect(chooseLayout({ ...base, image })).toBe("hero-top");
     expect(chooseLayout({ ...base, image: { ...image, width: 1000, height: 1400 } })).toBe("full-bleed");
     expect(chooseLayout({ ...base, format: "16:9", image })).toBe("split");
+    expect(chooseLayout({ ...base, image, gallery: [{ ...image, asset_id: "b" }] })).toBe("collage");
+    expect(() => planPoster({ ...base, layout: "collage", image }, "poster", measure)).toThrow(/two photos/);
   });
 
   it("builds native, token-styled layers inside the canvas for every layout", () => {
     for (const layout of POSTER_LAYOUTS) {
-      const spec: PosterSpec = { ...base, layout: layout.id, ...(layout.needs_image ? { image } : {}), ...(layout.id === "big-stat" ? { stat: { value: "5", label: "rovers have driven on Mars" } } : {}) };
+      const spec: PosterSpec = { ...base, layout: layout.id, ...(layout.needs_image ? { image } : {}), ...(layout.id === "collage" ? { gallery: [{ ...image, asset_id: "photo-2" }, { ...image, asset_id: "photo-3", width: 1000, height: 1400 }] } : {}), ...(layout.id === "big-stat" ? { stat: { value: "5", label: "rovers have driven on Mars" } } : {}) };
       const plan = planPoster(spec, "poster", measure);
       const { width: W, height: H } = POSTER_FORMATS[spec.format];
       const nodes = plan.ops.filter((o) => o.op === "add_node").map((o) => (o as { node: { node_id: string; type: string; transform: { x: number; y: number; width: number; height: number }; style?: { color: unknown; font: unknown } } }).node);

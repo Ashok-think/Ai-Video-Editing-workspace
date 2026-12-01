@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { POSTER_FORMATS, POSTER_LAYOUTS, POSTER_THEMES, type PosterFormat, type PosterLayoutId, type PosterTheme } from "@layerstage/edits";
+import { LAYOUT_TYPE_PAIR, POSTER_FORMATS, POSTER_LAYOUTS, POSTER_THEMES, POSTER_TYPE_PAIRS, type PosterFormat, type PosterImage, type PosterLayoutId, type PosterTheme, type PosterTypePair } from "@layerstage/edits";
 import { buildPoster, posterReview, type ProjectStore } from "@layerstage/engine";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -32,6 +32,12 @@ const LAYOUTS = ["auto", ...POSTER_LAYOUTS.map((l) => l.id)] as ["auto", ...Post
 const THEMES = Object.keys(POSTER_THEMES) as [PosterTheme, ...PosterTheme[]];
 const Hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const Words = (max: number) => z.string().min(1).max(max);
+const PAIRS = Object.keys(POSTER_TYPE_PAIRS) as [PosterTypePair, ...PosterTypePair[]];
+const ImageInput = z.object({
+  asset_id: z.string().min(1).max(48),
+  focus: z.tuple([z.number().min(0).max(100), z.number().min(0).max(100), z.number().min(1).max(100), z.number().min(1).max(100)]).optional().describe("[x, y, w, h] % of the image that must stay visible"),
+  credit: Words(120).optional(),
+});
 
 export function registerPosterTools(server: McpServer, ctx: PosterToolContext): void {
   server.registerTool(
@@ -40,7 +46,8 @@ export function registerPosterTools(server: McpServer, ctx: PosterToolContext): 
     async () =>
       json({
         ok: true,
-        layouts: POSTER_LAYOUTS,
+        layouts: POSTER_LAYOUTS.map((l) => ({ ...l, type_pair: LAYOUT_TYPE_PAIR[l.id] })),
+        type_pairs: POSTER_TYPE_PAIRS,
         formats: Object.entries(POSTER_FORMATS).map(([id, f]) => ({ id, ...f })),
         themes: POSTER_THEMES,
         fonts_hint: "Library font files or ids for fonts.heading / fonts.body, e.g. archivo-black, playfair-display-extrabold, bebas-neue, dm-sans-bold, manrope-extrabold (see fonts_list)",
@@ -63,13 +70,9 @@ export function registerPosterTools(server: McpServer, ctx: PosterToolContext): 
         body: Words(400).optional(),
         cta: Words(40).optional(),
         stat: z.object({ value: Words(12), label: Words(80) }).optional(),
-        image: z
-          .object({
-            asset_id: z.string().min(1).max(48),
-            focus: z.tuple([z.number().min(0).max(100), z.number().min(0).max(100), z.number().min(1).max(100), z.number().min(1).max(100)]).optional().describe("[x, y, w, h] % of the image that must stay visible"),
-            credit: Words(120).optional(),
-          })
-          .optional(),
+        image: ImageInput.optional(),
+        gallery: z.array(ImageInput).max(3).optional().describe("More photos for the collage layout (with image: two to four in all)"),
+        type_pair: z.enum(PAIRS).optional().describe("Font pairing; default the layout's own"),
         fonts: z.object({ heading: z.string().max(60).optional(), body: z.string().max(60).optional() }).optional(),
         composition_id: z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/).optional(),
         name: z.string().min(1).max(80).optional(),
@@ -79,14 +82,15 @@ export function registerPosterTools(server: McpServer, ctx: PosterToolContext): 
       guard(async () => {
         const store = await ctx.current();
         await store.reload();
-        let image;
-        if (input.image) {
-          const a = store.project.assets[input.image.asset_id];
-          if (!a || a.kind !== "image" || !a.width || !a.height) return json({ ok: false, error: `"${input.image.asset_id}" is not an image asset in the project; media_import it first` }, true);
-          image = { asset_id: input.image.asset_id, width: a.width, height: a.height, ...(input.image.focus ? { focus: input.image.focus } : {}), ...(input.image.credit ? { credit: input.image.credit } : {}) };
-        }
-        const { image: _i, fonts, composition_id, name, ...words } = input;
-        const r = await buildPoster(store, { ...words, ...(image ? { image } : {}) }, { ...(fonts ? { fonts } : {}), ...(composition_id ? { composition_id } : {}), ...(name ? { name } : {}), actor: "agent" });
+        const toImage = (i: z.infer<typeof ImageInput>): PosterImage => {
+          const a = store.project.assets[i.asset_id];
+          if (!a || a.kind !== "image" || !a.width || !a.height) throw new Error(`"${i.asset_id}" is not an image asset in the project; media_import or media_fetch it first`);
+          return { asset_id: i.asset_id, width: a.width, height: a.height, ...(i.focus ? { focus: i.focus } : {}), ...(i.credit ? { credit: i.credit } : {}) };
+        };
+        const image = input.image ? toImage(input.image) : undefined;
+        const gallery = input.gallery?.map(toImage);
+        const { image: _i, gallery: _g, fonts, composition_id, name, ...words } = input;
+        const r = await buildPoster(store, { ...words, ...(image ? { image } : {}), ...(gallery?.length ? { gallery } : {}) }, { ...(fonts ? { fonts } : {}), ...(composition_id ? { composition_id } : {}), ...(name ? { name } : {}), actor: "agent" });
         return json({ ok: true, ...r });
       }),
   );

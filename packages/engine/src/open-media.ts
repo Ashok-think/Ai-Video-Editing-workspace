@@ -193,9 +193,9 @@ export async function searchOpenMedia(query: string, options: OpenMediaSearchOpt
   const results = lists
     .flat()
     .filter((r) => Math.max(r.width, r.height) >= min && !NOT_PHOTOS.test(`${r.title} ${r.tags.join(" ")}`))
-    .filter((r) => !options.orientation || r.orientation === options.orientation)
-    // Interleave sources so one does not crowd out the others, larger files first within each.
-    .sort((a, b) => b.width * b.height - a.width * a.height);
+    .filter((r) => !options.orientation || r.orientation === options.orientation);
+  // Each source returns its results by relevance; keep that order and interleave the sources so one does not
+  // crowd out the others (sorting by file size picked big but off-topic photos).
   const bySource = new Map<string, Internal[]>();
   for (const r of results) bySource.set(r.source, [...(bySource.get(r.source) ?? []), r]);
   const mixed: Internal[] = [];
@@ -249,8 +249,10 @@ export async function fetchOpenMedia(store: ProjectStore, id: string, options: {
   }
   if (!res || !res.ok) throw new Error(`Download failed (${res?.status ?? "no answer"}) for ${url.host}`);
   const type = res.headers.get("content-type") ?? "";
-  const ext = /png/i.test(type) ? ".png" : /jpe?g/i.test(type) ? ".jpg" : undefined;
-  if (!ext) throw new Error(`Not a JPEG or PNG (${type || "unknown type"})`);
+  const webp = /webp/i.test(type);
+  // WebP is re-encoded as JPEG below, so every stored image is a JPEG or PNG the whole pipeline reads.
+  const ext = /png/i.test(type) ? ".png" : /jpe?g/i.test(type) || webp ? ".jpg" : undefined;
+  if (!ext) throw new Error(`Not a JPEG, PNG or WebP image (${type || "unknown type"})`);
   const length = Number(res.headers.get("content-length") ?? 0);
   if (length > MAX_BYTES) throw new Error(`File too large (${Math.round(length / 1e6)} MB)`);
   const bytes = Buffer.from(await res.arrayBuffer());
@@ -262,12 +264,12 @@ export async function fetchOpenMedia(store: ProjectStore, id: string, options: {
   {
     const img = await loadImage(bytes);
     const long = Math.max(img.width, img.height);
-    if (long > 2560) {
-      const k = 2560 / long;
+    if (long > 2560 || webp) {
+      const k = Math.min(1, 2560 / long);
       const canvas = new Canvas(Math.round(img.width * k), Math.round(img.height * k));
       canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
       stored = ext === ".png" ? await canvas.encode("png") : await canvas.encode("jpeg", 90);
-      resized = `${img.width}x${img.height} -> ${canvas.width}x${canvas.height}`;
+      resized = `${img.width}x${img.height}${webp ? " webp" : ""} -> ${canvas.width}x${canvas.height}${webp ? " jpeg" : ""}`;
     }
   }
   const tmp = await mkdtemp(path.join(os.tmpdir(), "layerstage-open-media-"));

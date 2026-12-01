@@ -12,7 +12,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { Canvas, GlobalFonts } from "@napi-rs/canvas";
 import { resolveFont, resolvePaint, type Project } from "@layerstage/core";
-import { POSTER_FORMATS, planPoster, type Measure, type PosterPlan, type PosterSpec } from "@layerstage/edits";
+import { LAYOUT_TYPE_PAIR, POSTER_FORMATS, POSTER_TYPE_PAIRS, chooseLayout, planPoster, type Measure, type PosterPlan, type PosterSpec } from "@layerstage/edits";
 import { exportPng } from "./export.ts";
 import { importLibraryFont } from "./fonts.ts";
 import { resolveInside } from "./paths.ts";
@@ -62,6 +62,8 @@ export interface PosterBuildResult {
   plan: Pick<PosterPlan, "layout" | "width" | "height" | "colors" | "texts" | "warnings">;
   png?: string;
   review: PosterReview;
+  /** Legibility corrections made after measuring (none when the first build passed). */
+  corrections: { legibility: number; reason: string }[];
 }
 
 /** Builds a poster into the project as native layers, exports it and reviews it. */
@@ -76,8 +78,10 @@ export async function buildPoster(store: ProjectStore, spec: PosterSpec, opts: P
   const existing = store.project.compositions.find((c) => c.composition_id === id);
   if (existing && existing.nodes.length) throw new Error(`Composition "${id}" already has layers; choose a new composition_id`);
   // Fonts: library files with their licences, pointed to by the font tokens the layers use.
-  const heading = await importLibraryFont(store, opts.fonts?.heading ?? "archivo-black", { actor });
-  const body = await importLibraryFont(store, opts.fonts?.body ?? "dm-sans-bold", { actor });
+  // Fonts: the pairing the layout is designed around, unless the spec or the caller names others.
+  const pair = POSTER_TYPE_PAIRS[spec.type_pair ?? LAYOUT_TYPE_PAIR[chooseLayout(spec)]];
+  const heading = await importLibraryFont(store, opts.fonts?.heading ?? pair.heading, { actor });
+  const body = await importLibraryFont(store, opts.fonts?.body ?? pair.body, { actor });
   await store.reload();
   const setup = [
     ...(existing ? [{ op: "update_composition", composition_id: id, set: { stage: { width, height } } }] : [{ op: "add_composition", composition: { composition_id: id, name: opts.name ?? "Poster", kind: "image", stage: { width, height, background: "#000000" }, nodes: [] } }]),
@@ -87,12 +91,27 @@ export async function buildPoster(store: ProjectStore, spec: PosterSpec, opts: P
   const first = await store.apply({ base_revision: store.project.revision, actor, message: "Poster Studio: canvas and fonts", ops: setup });
   if (!first.ok) throw new Error(`Poster canvas: ${first.reason} ${JSON.stringify(first.issues).slice(0, 600)}`);
   await store.reload();
-  if (spec.image && !store.project.assets[spec.image.asset_id]) throw new Error(`Image asset "${spec.image.asset_id}" is not in the project; import it first`);
+  for (const img of [spec.image, ...(spec.gallery ?? [])]) if (img && !store.project.assets[img.asset_id]) throw new Error(`Image asset "${img.asset_id}" is not in the project; import it first`);
   const measure = await posterMeasure(store.dir, store.project);
-  const plan = planPoster(spec, id, measure, { prefix: id, actor });
-  const result = await store.apply({ base_revision: store.project.revision, actor, message: `Poster Studio: ${plan.layout} layout`, ops: plan.ops });
-  if (!result.ok) throw new Error(`Poster layers: ${result.reason} ${JSON.stringify(result.issues).slice(0, 600)}`);
-  await store.reload();
+  // Build, measure, correct: when the measured review finds text that is hard to read on the photo, rebuild the
+  // layers with stronger scrims (legibility 1), then soft boxes behind small text (2). Bounded to two corrections.
+  let plan: PosterPlan | undefined;
+  let review: PosterReview | undefined;
+  let revision = store.project.revision;
+  const corrections: PosterBuildResult["corrections"] = [];
+  for (let legibility = 0; legibility <= 2; legibility++) {
+    plan = planPoster(spec, id, measure, { prefix: id, actor, legibility });
+    const comp = store.project.compositions.find((c) => c.composition_id === id)!;
+    const clear = comp.nodes.map((n) => ({ op: "remove_node" as const, node_id: n.node_id }));
+    const result = await store.apply({ base_revision: store.project.revision, actor, message: legibility ? `Poster Studio: legibility correction ${legibility}` : `Poster Studio: ${plan.layout} layout`, ops: [...clear, ...plan.ops] });
+    if (!result.ok) throw new Error(`Poster layers: ${result.reason} ${JSON.stringify(result.issues).slice(0, 600)}`);
+    revision = result.revision;
+    await store.reload();
+    review = await posterReview(store.dir, store.project, id);
+    const hard = review.findings.filter((f) => f.severity === "fix" && f.check === "contrast");
+    if (!hard.length || !plan.ops.some((o) => o.op === "add_node" && (o as { node: { type: string } }).node.type === "image")) break;
+    if (legibility < 2) corrections.push({ legibility: legibility + 1, reason: hard.map((f) => `${f.node_id}: ${f.values.contrast!.toFixed(2)}:1`).join(", ") });
+  }
   let png: string | undefined;
   if (opts.export !== false) {
     const dir = await resolveInside(store.dir, "exports");
@@ -100,9 +119,8 @@ export async function buildPoster(store: ProjectStore, spec: PosterSpec, opts: P
     png = path.join(dir, `${id}.png`);
     await exportPng(store.dir, store.project, id, png);
   }
-  const review = await posterReview(store.dir, store.project, id);
-  const { ops: _ops, ...summary } = plan;
-  return { composition_id: id, revision: result.revision, plan: summary, ...(png ? { png } : {}), review };
+  const { ops: _ops, ...summary } = plan!;
+  return { composition_id: id, revision, plan: summary, ...(png ? { png } : {}), review: review!, corrections };
 }
 
 export interface PosterFinding {
