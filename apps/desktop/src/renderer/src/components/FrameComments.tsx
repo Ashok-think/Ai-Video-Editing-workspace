@@ -26,8 +26,13 @@ const SHOW_WITHIN = 0.5;
 
 const path = (points: [number, number][], close: boolean) => (points.length ? `M${points.map(([x, y]) => `${x},${y}`).join("L")}${close ? "Z" : ""}` : "");
 
-export function agentMessage(comment: ReviewComment, names: string[]): string {
-  return `Frame comment ${comment.comment_id} at ${ticksToSeconds(comment.tick).toFixed(2)} s on ${names.length ? names.map((n) => `"${n}"`).join(", ") : "an empty area"}: "${comment.text}". Read it with review_comments and review_frame. Submit the targeted patch through review_apply${comment.approval_required ? " for the person's approval" : ""}. Keep all other layers and audio intact.`;
+export function agentMessage(comment: ReviewComment, names: string[], kind: "video" | "image" = "video"): string {
+  const where = names.length ? names.map((n) => `"${n}"`).join(", ") : "an empty area";
+  if (kind === "image") {
+    // Posters made by Poster Studio are rebuilt from their spec, so a circled change keeps the design consistent.
+    return `Poster comment ${comment.comment_id} on ${where}: "${comment.text}". Read it with review_comments. If this poster was built by Poster Studio, change only what was asked with poster_revise and comment_id ${comment.comment_id} (it rebuilds, measures, corrects legibility and resolves the comment; the person can undo it); otherwise submit the targeted patch through review_apply${comment.approval_required ? " for the person's approval" : ""}. Then look at it with render_preview and say what changed. Keep everything else as it is.`;
+  }
+  return `Frame comment ${comment.comment_id} at ${ticksToSeconds(comment.tick).toFixed(2)} s on ${where}: "${comment.text}". Read it with review_comments and review_frame. Submit the targeted patch through review_apply${comment.approval_required ? " for the person's approval" : ""}. Keep all other layers and audio intact.`;
 }
 
 export function FrameComments({ project, comp, scale, tick, active, onDone }: { project: Project; comp: Composition; scale: number; tick: number; active: boolean; onDone(): void }) {
@@ -116,7 +121,7 @@ export function FrameComments({ project, comp, scale, tick, active, onDone }: { 
     try {
       const { comment } = await backend.addComment({ composition_id: comp.composition_id, tick, mark: draft.mark, text: text.trim(), targets: draft.targets, approval_required: backend.kind === "desktop" });
       setComments((c) => [...c, comment]);
-      if (ask) await useAgent.getState().send(agentMessage(comment, comment.targets.map(nameOf)), comment.targets);
+      if (ask) await useAgent.getState().send(agentMessage(comment, comment.targets.map(nameOf), comp.kind), comment.targets);
       useEditor.getState().setNotice({ kind: "info", text: ask ? "Comment sent to the agent." : "Comment saved." });
       onDone();
     } catch (error) {

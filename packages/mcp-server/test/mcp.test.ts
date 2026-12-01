@@ -77,6 +77,7 @@ describe("Video Director MCP over stdio", () => {
       "poster_build",
       "poster_layouts",
       "poster_review",
+      "poster_revise",
       "preview_sheet",
       "production_add_media",
       "production_import",
@@ -443,4 +444,27 @@ describe("Video Director MCP over stdio", () => {
     expect(music.isError).toBe(true);
     expect(await readFile(path.join(dir, "project.json"), "utf8")).toBe(before);
   }, 30000);
+
+  it("builds a poster, then revises it from a circled comment and resolves the comment", async () => {
+    const dir = await tempProject();
+    const client = await connect(dir);
+    const built = data(await client.callTool({ name: "poster_build", arguments: { format: "4:5", layout: "type-only", theme: "paper", kicker: "Saturday", headline: "Fresh bread at the market", cta: "Find our stall" } }));
+    expect(built.ok).toBe(true);
+    const comp: string = built.composition_id;
+    expect(built.review.findings.filter((f: { severity: string }) => f.severity === "fix")).toEqual([]);
+    const added = data(await client.callTool({ name: "review_comment_add", arguments: { composition_id: comp, time_seconds: 0, mark: { kind: "box", points: [[60, 200], [1000, 700]] }, text: "Say it is sourdough" } }));
+    const commentId: string = added.comment.comment_id;
+    const revised = data(await client.callTool({ name: "poster_revise", arguments: { composition_id: comp, changes: { headline: "Fresh sourdough at the market", kicker: null }, comment_id: commentId } }));
+    expect(revised.ok).toBe(true);
+    expect(revised.resolved_comment).toBe(commentId);
+    const project = await readProject(dir);
+    const nodes = project.compositions.find((c: { composition_id: string }) => c.composition_id === comp).nodes;
+    expect(nodes.find((n: { name: string }) => n.name === "Headline").text).toEqual({ literal: "Fresh sourdough at the market" });
+    expect(nodes.some((n: { name: string }) => n.name === "Kicker")).toBe(false);
+    expect(data(await client.callTool({ name: "review_comments", arguments: {} })).comments).toEqual([]);
+    const resolved = data(await client.callTool({ name: "review_comments", arguments: { status: "resolved" } }));
+    expect(JSON.stringify(resolved)).toContain(commentId);
+    const notPoster = await client.callTool({ name: "poster_revise", arguments: { composition_id: "poster", changes: { headline: "x" } } });
+    expect(notPoster.isError).toBe(true);
+  }, 60000);
 });

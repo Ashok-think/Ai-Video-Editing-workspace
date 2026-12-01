@@ -108,3 +108,27 @@ Progress:
 - Canva-like editing in the UI: poster templates on Home's "New poster", and a brand-colour/font panel for the tokens. Not started; it needs a UI decision from the person.
 - AI Studio circle + prompt revision exists (review tools). A wider test across real briefs is not done.
 - Ranking open-media search results by relevance is basic (the source's own order). Previews must still be looked at.
+## Round 3 (person's request): posters in both modes
+- **AI Creative Studio, video AND image (poster):**
+  - The output is finished, not layer-editable. The agent analyses the prompt, finds real photos, designs professionally, and reviews itself.
+  - The person revises by circle + prompt, the same for posters as for video.
+  - The agent asks a question only when something important is unclear.
+- **Normal editor (editable):**
+  - "New poster" offers templates (the Poster Studio layouts).
+  - A brand panel (colours/fonts tokens) if easy.
+  - The agent in chat uses the same tools.
+- The person will test manually with Codex connected, so the in-app wiring must work end to end.
+### Round 3 results
+- **Editable poster templates:**
+  - 10 templates on Home ("Poster templates", real rendered thumbnails, a format picker) build a poster of native layers through `NewProjectRequest.template`.
+  - Sample photos: 4 CC0, PDM and NASA photos in `packages/engine/poster-templates` (shipped as an extraResource).
+  - The layers are marked as the person's own (authored provenance).
+  - Proof: `scripts/poster-proof/templates.ts`. All 40 builds (10 templates x 4 formats) have 0 problems.
+  - Wide formats switch hero-top and editorial to split.
+- **Brand panel:** the existing Brand kit now shows plain names (Text, Background, Accent, Button...). On Poster Studio posters, changing text, background or accent recomputes the accent-text and button colours (WCAG 4.5:1). An Electron test covers a template opening and a brand change.
+- **AI Creative Studio poster:**
+  - The image output now gets a finished-poster brief (`studio-poster.ts`): one message, ask only when a fact the poster must state is missing, real photos via media_search, `poster_build`, `render_preview` plus `poster_review`, at most 3 revision rounds.
+  - Circled comments on posters are sent as `poster_revise` with comment_id. `poster_revise` rebuilds from the saved spec (`creative/posters/<id>.json`), measures, corrects legibility and resolves the comment. MCP test: build → comment → revise → resolved.
+- **Not done:**
+  - Approval-required comments: `poster_revise` applies directly (undoable) and does not create an approval proposal.
+  - The real Codex end-to-end Studio poster run is for the person to test manually.

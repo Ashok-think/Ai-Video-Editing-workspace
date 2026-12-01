@@ -13,6 +13,7 @@ import { useEditor } from "../store.ts";
 import { AppMark, MenuButton, Modal } from "./common.tsx";
 import { UpdateChip } from "./UpdateNotice.tsx";
 import { CreativeStudio, CreativeStudioCard, CreateWithAiSection } from "./CreateWithAi.tsx";
+import { PosterTemplates } from "./PosterTemplates.tsx";
 
 const VIDEO_FORMATS: { format: NewProjectFormat; label: string; hint: string }[] = [
   { format: "9:16", label: "9:16", hint: "Reels, Shorts, TikTok" },
@@ -244,6 +245,7 @@ export function Home() {
               ))}
             </div>
           </section>
+          <PosterTemplates busy={Boolean(busy)} create={(request) => void create(request)} />
           <CreateWithAiSection busy={Boolean(busy)} onError={setError} />
         </>}
       </main>

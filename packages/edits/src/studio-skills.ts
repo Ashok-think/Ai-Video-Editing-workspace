@@ -27,7 +27,7 @@ export const STUDIO_TOOL_NAMES = [
   "captions_add", "text_style_set", "filter_apply", "adjust_set", "media_import", "media_frames", "project_apply_patch", "export_composition", "preview_sheet",
   "studio_templates", "studio_reel_plan", "studio_reel_build", "speech_cut_plan", "cut_apply", "green_screen_key", "look_match", "music_bed",
   "studio_quality_review", "studio_skills",
-  "poster_layouts", "poster_build", "poster_review", "media_search", "media_fetch",
+  "poster_layouts", "poster_build", "poster_review", "poster_revise", "render_preview", "media_search", "media_fetch",
 ] as const;
 export type StudioToolName = (typeof STUDIO_TOOL_NAMES)[number];
 
@@ -313,11 +313,11 @@ export const STUDIO_SKILLS: readonly StudioSkill[] = [
       "Pick a layout with poster_layouts: full-bleed or magazine for a strong portrait photo, duotone for events and music, swiss for design-led announcements, collage for two to four photos, hero-top for a landscape photo on a portrait poster, split for 16:9, type-only or big-stat without a photo; keep the layout's font pairing unless the brand has its own.",
       "Use a real photo, not generated art: the person's own (media_import with its licence), or an open-licence one from media_search with concrete nouns, chosen from its preview and brought in with media_fetch (it keeps the credit). Decide the focus box from the picture (media_frames), never by guess.",
       "Build it with poster_build; it fits the text with the real fonts and puts colours and fonts on brand tokens so the person can change them in one place.",
-      "Read the measured findings; fix every contrast, size, overlap and outside-the-canvas problem with project_apply_patch or by rebuilding, then run poster_review again.",
+      "Look at it with render_preview and read the measured findings; fix every contrast, size, overlap and outside-the-canvas problem, and anything off-brief, with poster_revise (it rebuilds from the saved spec and corrects legibility), then check again.",
       "Look at the PNG from poster_build (or export_composition after edits) yourself: one focal point, the headline readable at thumbnail size, nothing important cropped.",
       "For a set (story, feed and thumbnail), call poster_build once per format with the same words and photo so they read as one campaign.",
     ],
-    tools: ["poster_layouts", "media_search", "media_fetch", "media_import", "media_frames", "poster_build", "poster_review", "project_apply_patch", "export_composition"],
+    tools: ["poster_layouts", "media_search", "media_fetch", "media_import", "media_frames", "poster_build", "poster_review", "poster_revise", "render_preview", "project_apply_patch", "export_composition"],
     quality_bar: [
       { check: "Text contrast against the real pixels behind it", threshold: "at least 4.5:1, or 3:1 for text at least 4.5% of the short side", limit: { min: 4.5, unit: "ratio" }, measured_by: "poster_review" },
       { check: "Smallest text", threshold: "at least 2% of the short side (credits 1.3%)", limit: { min: 0.02, unit: "share of short side" }, measured_by: "poster_review" },

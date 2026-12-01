@@ -50,6 +50,12 @@ extraResources:
       - motion.js
       - "templates/**"
 
+  # Poster template sample photos (CC0, public domain, NASA) with their provenance.
+  - from: ../../packages/engine/poster-templates
+    to: poster-templates
+    filter:
+      - photos.json
+      - "photos/**"
   # Adapters for users with optional Python extras. Models and Python are external.
   - from: ../../packages/engine/python
     to: python

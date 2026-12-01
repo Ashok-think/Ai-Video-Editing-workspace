@@ -2,8 +2,8 @@ import { useMemo, useRef, useState } from "react";
 import { Aperture, Captions, ChevronLeft, ChevronRight, Clapperboard, Film, Image as ImageIcon, Music, Palette, Plus, Search, Shapes, SlidersHorizontal, Sparkles, Square, Type, Upload, Minus, RectangleHorizontal, Trash2, Copy, Wand2, Zap } from "lucide-react";
 import { AdjustLibrary, CinematicPanel, EffectsLibrary, FiltersLibrary, LibraryPage, SoundsLibrary } from "./Library.tsx";
 import { CaptionsPanel, EffectsPanel, StyleGridPublic, TemplatesPanel } from "./CreatorPanels.tsx";
-import { TICKS_PER_SECOND, usageOf, type AssetKind, type Composition, type Project } from "@layerstage/core";
-import { addAudio, addComposition, addImage, addShape, addText, addVideo, applyStyleToText, FORMAT_PRESETS, textStyleOps, type ShapePreset, type TextPreset } from "@layerstage/edits";
+import { TICKS_PER_SECOND, usageOf, type AssetKind, type Composition, type PatchOp, type Project } from "@layerstage/core";
+import { addAudio, addComposition, addImage, addShape, addText, addVideo, applyStyleToText, FORMAT_PRESETS, POSTER_DERIVED_TOKENS, posterColorTokens, textStyleOps, type ShapePreset, type TextPreset } from "@layerstage/edits";
 import { findComposition, type FontRef, type TextNode } from "@layerstage/core";
 import { FontList } from "./FontPicker.tsx";
 import { WEB_IMPORT_ACCEPT } from "../backend.ts";
@@ -429,6 +429,27 @@ function ShapesPanel() {
   );
 }
 
+/** Plain names for the brand tokens LayerStage and Poster Studio create; other tokens keep their own name. */
+const TOKEN_LABELS: Record<string, string> = {
+  "brand.ink": "Text", "brand.paper": "Background", "brand.accent": "Accent", "brand.primary": "Primary",
+  "brand.accent-text": "Accent text", "brand.cta": "Button", "brand.cta-text": "Button text",
+  "font.heading": "Headline font", "font.body": "Body font",
+};
+const tokenLabel = (name: string) => TOKEN_LABELS[name] ?? name;
+
+/**
+ * Setting text, background or accent on a Poster Studio poster also updates the colours derived from them
+ * (accent text, button, button text), so one change restyles the poster and small text stays readable.
+ */
+function brandColorOps(project: Project, name: string, value: string): PatchOp[] {
+  const set = (n: string, v: string): PatchOp => ({ op: "set_token", name: n, token: { type: "color", value: v } });
+  const color = (n: string) => { const t = project.tokens[n]; return t?.type === "color" ? t.value : undefined; };
+  const derived = POSTER_DERIVED_TOKENS.every((n) => project.tokens[n]?.type === "color");
+  if (!derived || !["brand.ink", "brand.paper", "brand.accent"].includes(name)) return [set(name, value)];
+  const next = { ink: color("brand.ink") ?? "#111111", paper: color("brand.paper") ?? "#FFFFFF", accent: color("brand.accent") ?? "#E4572E", [name.slice(6)]: value };
+  return Object.entries(posterColorTokens(next)).map(([n, v]) => set(n, n === name ? value : v));
+}
+
 function BrandPanel() {
   const project = useEditor((s) => s.project);
   const edit = useEditor((s) => s.edit);
@@ -446,10 +467,10 @@ function BrandPanel() {
           .map(([name, token]) => (
             <div key={name} className="token-row" title={`Used in ${names(usageOf(project, "token", name))}`}>
               {token.type === "color" && (
-                <ColorInput testId={`token-${name}`} label={name} value={token.value.slice(0, 7)} onCommit={(value) => void edit(`Brand colour ${name}`, [{ op: "set_token", name, token: { type: "color", value } }])} />
+                <ColorInput testId={`token-${name}`} label={tokenLabel(name)} value={token.value.slice(0, 7)} onCommit={(value) => void edit(`Brand colour ${tokenLabel(name)}`, brandColorOps(project, name, value))} />
               )}
               <div className="token-text">
-                <span className="token-name">{name}</span>
+                <span className="token-name">{tokenLabel(name)}</span>
                 <span className="muted">{token.type === "color" ? token.value : ""}</span>
               </div>
             </div>
@@ -463,7 +484,7 @@ function BrandPanel() {
             <div key={name} className="token-row">
               <span className="font-chip" style={{ fontFamily: token.type === "font" ? `"${paintResources(project).fontFamily!(token.asset_id)}"` : undefined }}>Aa</span>
               <div className="token-text">
-                <span className="token-name">{name}</span>
+                <span className="token-name">{tokenLabel(name)}</span>
                 {token.type === "font" && (
                   <select data-testid={`token-${name}`} value={token.asset_id} onChange={(ev) => void edit(`Brand font ${name}`, [{ op: "set_token", name, token: { type: "font", asset_id: ev.target.value } }])}>
                     {fonts.map(([id, a]) => (

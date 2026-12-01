@@ -3430,6 +3430,27 @@ code {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }
+/* Poster templates: real rendered thumbnails (4:5). */
+.poster-templates .home-projects-head {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.poster-template-art {
+  aspect-ratio: 4 / 5;
+  padding: 0;
+  overflow: hidden;
+  background: var(--panel-2, #15171f);
+}
+.poster-template-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.poster-templates .format-chip.on {
+  border-color: var(--accent);
+  color: var(--text);
+}
 .tpl-bold .template-art span {
   text-transform: uppercase;
   text-shadow: 2px 2px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000;

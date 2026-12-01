@@ -4,11 +4,11 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { utilityProcess, type UtilityProcess } from "electron";
 import { ReviewMark, creditsFor, parseProject, type Asset, type PatchResult, type Project } from "@layerstage/core";
-import { FORMAT_IDS, newProject, slugify } from "@layerstage/edits";
+import { FORMAT_IDS, newProject, posterTemplate, slugify } from "@layerstage/edits";
 import { LOCK_FILE, PROJECT_FILE, LocalRenderer, ProjectStore, ReviewStore, applyReviewPatch, fontsDir, importLibraryFont, importLibrarySound, previewReviewPatch, sfxDir, importMediaFile, rerenderScene, resolveInside, sceneInfo, scenePreviewInput, serializeProject } from "@layerstage/engine";
 import { ScenePreview } from "./scene-preview.ts";
 import type { ReviewDecision, SceneFrameResult } from "../shared/api.ts";
-import { ProJobs, draftSceneSources } from "@layerstage/engine";
+import { ProJobs, buildPosterTemplate, draftSceneSources } from "@layerstage/engine";
 import type { CommentOutcome, SceneInfoView, CreditsSummary, ExportOutcome, ExportProgress, ExportRequest, ImportOutcome, NewProjectRequest, OpenedProject } from "../shared/api.ts";
 import type { ExportJob, WorkerMessage } from "./export-worker.ts";
 import { parseRange } from "./range.ts";
@@ -95,7 +95,12 @@ export class ProjectService {
    * and the example's open-licence fonts, then opens it.
    */
   async create(request: NewProjectRequest, exampleSource: string, parentDir: string): Promise<OpenedProject> {
-    return this.open(await this.scaffold(request, exampleSource, parentDir));
+    const template = request?.kind === "image" && typeof request.template === "string" ? posterTemplate(request.template) : undefined;
+    if (request?.kind === "image" && request.template !== undefined && !template) throw new Error("Unknown poster template");
+    const dir = await this.scaffold(template && !request.name ? { ...request, name: template.name } : request, exampleSource, parentDir);
+    // A template is laid out before the project opens, so the editor shows it at once (one undoable revision).
+    if (template) await buildPosterTemplate(await ProjectStore.open(dir), template.id, request.format, { actor: "desktop-editor" });
+    return this.open(dir);
   }
 
   /** Writes a new project folder (one empty composition, the example's fonts) without opening it. */

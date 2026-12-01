@@ -8,7 +8,7 @@
  *   layer against the pixels actually behind it: WCAG contrast, size, margins, overlaps, overflow
  *   outside the canvas, and how much of the picture is covered by text. Measured numbers only.
  */
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Canvas, GlobalFonts } from "@napi-rs/canvas";
 import { resolveFont, resolvePaint, type Project } from "@layerstage/core";
@@ -54,6 +54,11 @@ export interface PosterBuildOptions {
   actor?: string;
   /** Export a PNG to exports/<composition>.png (default true). */
   export?: boolean;
+  /** Rebuild a poster that already has layers in this composition (a revision); its layers are replaced. */
+  replace?: boolean;
+  /** "authored" for templates the person picked (default "agent"). */
+  source?: "agent" | "authored";
+  tool?: string;
 }
 
 export interface PosterBuildResult {
@@ -76,7 +81,8 @@ export async function buildPoster(store: ProjectStore, spec: PosterSpec, opts: P
   if (!opts.composition_id) for (let n = 2; taken.has(id); n++) id = `poster-${n}`;
   if (!/^[a-z][a-z0-9_-]{0,47}$/.test(id)) throw new Error("Invalid composition id");
   const existing = store.project.compositions.find((c) => c.composition_id === id);
-  if (existing && existing.nodes.length) throw new Error(`Composition "${id}" already has layers; choose a new composition_id`);
+  if (existing && existing.nodes.length && !opts.replace) throw new Error(`Composition "${id}" already has layers; pass replace to rebuild it, or choose a new composition_id`);
+  if (existing && existing.kind !== "image") throw new Error(`Composition "${id}" is a video; posters go into image compositions`);
   // Fonts: library files with their licences, pointed to by the font tokens the layers use.
   // Fonts: the pairing the layout is designed around, unless the spec or the caller names others.
   const pair = POSTER_TYPE_PAIRS[spec.type_pair ?? LAYOUT_TYPE_PAIR[chooseLayout(spec)]];
@@ -100,7 +106,7 @@ export async function buildPoster(store: ProjectStore, spec: PosterSpec, opts: P
   let revision = store.project.revision;
   const corrections: PosterBuildResult["corrections"] = [];
   for (let legibility = 0; legibility <= 2; legibility++) {
-    plan = planPoster(spec, id, measure, { prefix: id, actor, legibility });
+    plan = planPoster(spec, id, measure, { prefix: id, actor, legibility, ...(opts.source ? { source: opts.source } : {}), ...(opts.tool ? { tool: opts.tool } : {}) });
     const comp = store.project.compositions.find((c) => c.composition_id === id)!;
     const clear = comp.nodes.map((n) => ({ op: "remove_node" as const, node_id: n.node_id }));
     const result = await store.apply({ base_revision: store.project.revision, actor, message: legibility ? `Poster Studio: legibility correction ${legibility}` : `Poster Studio: ${plan.layout} layout`, ops: [...clear, ...plan.ops] });
@@ -119,6 +125,10 @@ export async function buildPoster(store: ProjectStore, spec: PosterSpec, opts: P
     png = path.join(dir, `${id}.png`);
     await exportPng(store.dir, store.project, id, png);
   }
+  // The spec is kept with the project, so a revision (a circled comment, a prompt) can change it and rebuild.
+  const specFile = await resolveInside(store.dir, `creative/posters/${id}.json`);
+  await mkdir(path.dirname(specFile), { recursive: true });
+  await writeFile(specFile, JSON.stringify({ format: "layerstage.poster", version: 1, composition_id: id, spec, fonts: { heading: heading.asset_id, body: body.asset_id }, layout: plan!.layout, revision, built_at: new Date().toISOString() }, null, 2));
   const { ops: _ops, ...summary } = plan!;
   return { composition_id: id, revision, plan: summary, ...(png ? { png } : {}), review: review!, corrections };
 }
@@ -242,4 +252,11 @@ export async function posterReview(projectDir: string, project: Project, composi
       "Thresholds: contrast 4.5:1 (3:1 for text at least 4.5% of the short side), size at least 2% of the short side (credits 1.3%), margins 4% of the short side",
     ],
   };
+}
+
+/** The spec a poster was last built from (creative/posters/<composition>.json), if Poster Studio made it. */
+export async function savedPosterSpec(projectDir: string, compositionId: string): Promise<PosterSpec | undefined> {
+  if (!/^[a-z][a-z0-9_-]{0,47}$/.test(compositionId)) return undefined;
+  const file = await resolveInside(projectDir, `creative/posters/${compositionId}.json`);
+  return readFile(file, "utf8").then((s) => (JSON.parse(s) as { spec?: PosterSpec }).spec, () => undefined);
 }

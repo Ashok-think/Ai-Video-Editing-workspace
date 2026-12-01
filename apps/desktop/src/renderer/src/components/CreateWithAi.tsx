@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Clapperboard, Film, Mic, MonitorPlay, Package, Repeat, Sparkles, Type, User, Tv, FilePlus2, Music, X, ArrowUpRight } from "lucide-react";
 import { FORMAT_SPECS, completeBrief, type BriefInput, type FormatSpec } from "@layerstage/edits";
 import { ASPECT_SIZES, type CreativeFormat, type ProCategory } from "@layerstage/core";
+import { studioPosterPrompt } from "../studio-poster.ts";
 import type { AgentId } from "@layerstage/agents/types";
 import { useAgent } from "../agent-store.ts";
 import { modelPreference, saveModelPreference } from "../model-preferences.ts";
@@ -77,7 +78,7 @@ export function CreativeStudioCard({ busy, onOpen }: { busy: boolean; onOpen(): 
     <section className="studio-card" aria-labelledby="studio-heading">
       <div>
         <h2 id="studio-heading"><Sparkles size={19} /> AI Creative Studio</h2>
-        <p className="muted">Create a source-backed video or editable poster from a brief and your media.</p>
+        <p className="muted">Create a finished video or poster from a brief and your media; revise it by circling and asking.</p>
       </div>
       <button className="btn" data-testid="creative-studio" disabled={busy} onClick={onOpen}>Open Creative Studio</button>
     </section>
@@ -163,7 +164,7 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
       if (model) saveModelPreference(model, opened.dir);
       if (kind === "image") {
         chat.setMode("native");
-        void chat.send(`Create an editable poster in the selected image composition, using native image, shape and text layers. Brief: ${brief}${opened.reference_assets.length ? `\nAnalyze reference assets ${opened.reference_assets.join(", ")} for visual direction only.` : ""}`, opened.assets);
+        void chat.send(studioPosterPrompt({ brief, compositionId: opened.composition_id, aspect, assets: opened.assets, referenceAssets: opened.reference_assets }), opened.assets);
       } else {
         const category = opened.reference_assets.length || referenceUrl.trim() ? "edit_from_reference" : "creative_brief";
         chat.setMode("pro");
@@ -213,7 +214,7 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
         {media.map((file, index) => <li key={`${file.token}-${index}`}><span className="pill">{file.kind}</span><span className="ai-file-name">{file.name}</span><button className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => setMedia((files) => files.filter((_, i) => i !== index))}><X size={13} /></button></li>)}
         {reference && <li><span className="pill">Reference</span><span className="ai-file-name">{reference.name}</span><button className="icon-button" aria-label="Remove reference" onClick={() => setReference(undefined)}><X size={13} /></button></li>}
       </ul>}
-      <div className="studio-brief-footer"><div className="studio-create-summary"><strong>{kind === "video" ? `${seconds}-second video` : "Editable poster"}</strong><span>{aspect} · {kind === "video" ? "Native captions and separate audio" : "Native text and image layers"}</span></div>
+      <div className="studio-brief-footer"><div className="studio-create-summary"><strong>{kind === "video" ? `${seconds}-second video` : "Poster"}</strong><span>{aspect} · {kind === "video" ? "Native captions and separate audio" : "Native text and image layers"}</span></div>
       <button className="btn primary studio-create-button" data-testid={focused ? "ai-start" : "studio-home-start"} disabled={!canStart} onClick={() => void start()}>{busy ? "Starting…" : kind === "video" && workflow === "collaborative" ? "Plan storyboard" : "Auto Create"}<ArrowUpRight size={16}/></button></div>
       {backend.kind === "web" && <p className="muted small">{CREATE_WITH_AI_DESKTOP_ONLY}</p>}
       {backend.kind === "desktop" && agents.length > 0 && !connected && <p className="warning small">Connect this agent in <button className="link" onClick={() => openSettings("connections")}>Settings</button>.</p>}

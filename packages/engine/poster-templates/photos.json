@@ -1,0 +1,46 @@
+[
+    {
+        "id":  "fog-valley",
+        "file":  "photos/fog-valley.jpg",
+        "title":  "Tule Fog California - 2005",
+        "creator":  "Jeff Schmaltz; NASA",
+        "licence":  "Public domain",
+        "licence_code":  "pdm",
+        "source":  "commons",
+        "landing_url":  "https://commons.wikimedia.org/wiki/File:Tule_Fog_California_-_2005.jpg",
+        "credit":  "Photo: Jeff Schmaltz; NASA, Public domain (via Wikimedia Commons)"
+    },
+    {
+        "id":  "theatre",
+        "file":  "photos/theatre.jpg",
+        "title":  "Teatro Municipal de SÃƒÂ£o Paulo 8",
+        "creator":  "Wilfredor",
+        "licence":  "CC0",
+        "licence_code":  "cc0",
+        "source":  "commons",
+        "landing_url":  "https://commons.wikimedia.org/wiki/File:Teatro_Municipal_de_S%C3%A3o_Paulo_8.jpg",
+        "credit":  "Photo: Wilfredor, CC0 (via Wikimedia Commons)"
+    },
+    {
+        "id":  "big-wave",
+        "file":  "photos/big-wave.jpg",
+        "title":  "Big Wave Bay",
+        "creator":  "User: (WT-shared) Herngong at wts wikivoyage",
+        "licence":  "Public domain",
+        "licence_code":  "pdm",
+        "source":  "commons",
+        "landing_url":  "https://commons.wikimedia.org/wiki/File:Big_Wave_Bay.JPG",
+        "credit":  "Photo: User: (WT-shared) Herngong at wts wikivoyage, Public domain (via Wikimedia Commons)"
+    },
+    {
+        "id":  "rover",
+        "file":  "photos/rover.jpg",
+        "title":  "Perseverance\u0027s Selfie with Ingenuity",
+        "creator":  "NASA/JPL-Caltech/MSSS",
+        "licence":  "NASA imagery: not copyrighted in the US (NASA media usage guidelines)",
+        "licence_code":  "nasa-pd",
+        "source":  "nasa",
+        "landing_url":  "https://images.nasa.gov/details/PIA24542",
+        "credit":  "Image: NASA/JPL-Caltech/MSSS"
+    }
+]

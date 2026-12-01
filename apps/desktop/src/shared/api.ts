@@ -73,6 +73,8 @@ export interface NewProjectRequest {
   name?: string;
   /** Video length in seconds (default 10). */
   seconds?: number;
+  /** Posters: a Poster Studio template id (POSTER_TEMPLATES) laid out as editable layers. */
+  template?: string;
 }
 
 /** A Pro production request: the person's brief and the target the agent must produce. */

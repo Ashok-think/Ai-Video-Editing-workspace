@@ -192,6 +192,18 @@ type Box = { x: number; y: number; width: number; height: number };
 const r = (v: number) => Math.round(v);
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+
+/** Colour tokens a poster uses, derived from ink, paper and accent so small accent text and the button stay readable (WCAG 4.5:1). */
+export const POSTER_DERIVED_TOKENS = ["brand.accent-text", "brand.cta", "brand.cta-text"] as const;
+export function posterColorTokens(colors: { ink: string; paper: string; accent: string }): Record<string, string> {
+  const ink = colors.ink.slice(0, 7).toUpperCase();
+  const paper = colors.paper.slice(0, 7).toUpperCase();
+  const accent = colors.accent.slice(0, 7).toUpperCase();
+  const accentText = readableOn(accent, paper);
+  const ctaBox = contrastRatio(ink, accent) >= 4.5 || contrastRatio(paper, accent) >= 4.5 ? accent : readableOn(accent, contrastRatio(ink, accent) > contrastRatio(paper, accent) ? ink : paper);
+  const ctaText = contrastRatio(ink, ctaBox) >= contrastRatio(paper, ctaBox) ? ink : paper;
+  return { "brand.ink": ink, "brand.paper": paper, "brand.accent": accent, "brand.accent-text": accentText, "brand.cta": ctaBox, "brand.cta-text": ctaText };
+}
 /** `color` moved toward black or white (whichever increases contrast with `against`) until it reaches `need`. */
 export function readableOn(color: string, against: string, need = 4.5): string {
   if (contrastRatio(color, against) >= need) return color.toUpperCase();
@@ -213,8 +225,11 @@ export function readableOn(color: string, against: string, need = 4.5): string {
  * `legibility` (0-2) is raised by the engine when the measured review finds text that is hard to read on the
  * photo: 1 darkens and lengthens the scrims, 2 also puts a soft paper box behind the small text.
  */
-export function planPoster(spec: PosterSpec, compositionId: string, measure: Measure, opts: { prefix?: string; actor?: string; legibility?: number } = {}): PosterPlan {
-  const layout = chooseLayout(spec);
+export function planPoster(spec: PosterSpec, compositionId: string, measure: Measure, opts: { prefix?: string; actor?: string; legibility?: number; source?: "agent" | "authored"; tool?: string } = {}): PosterPlan {
+  const chosen = chooseLayout(spec);
+  // A photo stacked above the words does not fit wide formats: there the photo sits beside them (split).
+  const wide = POSTER_FORMATS[spec.format].width > POSTER_FORMATS[spec.format].height;
+  const layout: PosterLayoutId = wide && (chosen === "hero-top" || chosen === "editorial") ? "split" : chosen;
   const meta = POSTER_LAYOUTS.find((l) => l.id === layout)!;
   const photoCount = (spec.image ? 1 : 0) + (spec.gallery?.length ?? 0);
   if (layout === "collage" ? photoCount < 2 : meta.needs_image && !spec.image) throw new Error(layout === "collage" ? `Layout "collage" needs at least two photos (image and gallery)` : `Layout "${layout}" needs an image`);
@@ -223,25 +238,15 @@ export function planPoster(spec: PosterSpec, compositionId: string, measure: Mea
   const unit = Math.min(W, H);
   const M = r(unit * 0.074);
   const pre = opts.prefix ?? "poster";
-  const provenance = { source: "agent" as const, actor: opts.actor ?? "layerstage-poster-studio", tool: "poster_build" };
+  // Layers from a template the person picked are their own (authored); layers an agent designed say so.
+  const provenance = { source: opts.source ?? ("agent" as const), actor: opts.actor ?? "layerstage-poster-studio", tool: opts.tool ?? "poster_build" };
   const ops: PatchOp[] = [];
   const texts: PosterPlan["texts"] = [];
   const warnings: string[] = [];
   const ink = { token: "brand.ink" };
   const paper = { token: "brand.paper" };
   const accent = { token: "brand.accent" };
-  // Small accent text and the call-to-action label get colours that pass WCAG 4.5:1; shapes keep the accent.
-  const accentText = readableOn(colors.accent, colors.paper);
-  const ctaBox = contrastRatio(colors.ink, colors.accent) >= 4.5 || contrastRatio(colors.paper, colors.accent) >= 4.5 ? colors.accent.toUpperCase() : readableOn(colors.accent, contrastRatio(colors.ink, colors.accent) > contrastRatio(colors.paper, colors.accent) ? colors.ink : colors.paper);
-  const ctaText = contrastRatio(colors.ink, ctaBox) >= contrastRatio(colors.paper, ctaBox) ? colors.ink : colors.paper;
-  ops.push(
-    { op: "set_token", name: "brand.ink", token: { type: "color", value: colors.ink } },
-    { op: "set_token", name: "brand.paper", token: { type: "color", value: colors.paper } },
-    { op: "set_token", name: "brand.accent", token: { type: "color", value: colors.accent } },
-    { op: "set_token", name: "brand.accent-text", token: { type: "color", value: accentText } },
-    { op: "set_token", name: "brand.cta", token: { type: "color", value: ctaBox } },
-    { op: "set_token", name: "brand.cta-text", token: { type: "color", value: ctaText } },
-  );
+  for (const [name, value] of Object.entries(posterColorTokens(colors))) ops.push({ op: "set_token", name, token: { type: "color", value } });
   const tf = (b: Box, opacity = 1) => ({ x: r(b.x), y: r(b.y), width: Math.max(1, r(b.width)), height: Math.max(1, r(b.height)), rotation: 0, opacity });
   const rect = (id: string, name: string, b: Box, fill: unknown, extra: Record<string, unknown> = {}, opacity = 1) =>
     ops.push({ op: "add_node", composition_id: compositionId, node: { node_id: `${pre}-${id}`, name, provenance, transform: tf(b, opacity), type: "rect", fill, radius: 0, ...extra } as never });
@@ -403,7 +408,8 @@ export function planPoster(spec: PosterSpec, compositionId: string, measure: Mea
     const rest = spec.subhead ?? spec.body;
     if (rest) lt += text("subhead", spec.subhead ? "Subhead" : "Body", rest, "body", { x: textX, y: lt, width: W - M - textX, height: lower * 0.6, maxLines: 7, maxSize: r(unit * 0.032), minSize: 22 }, { color: ink }) + unit * 0.03;
     if (spec.cta) text("cta", "Call to action", spec.cta, "body", { x: textX, y: Math.min(lt, H - M - unit * 0.1), width: W - M - textX, height: unit * 0.12, maxLines: 1, maxSize: r(unit * 0.034), minSize: 22 }, { color: { token: "brand.cta-text" }, boxPaint: { token: "brand.cta" } });
-    if (creditLine) text("credit", "Credit", creditLine, "body", { x: textX, y: H - M - unit * 0.03, width: W - M - textX, height: unit * 0.04, maxLines: 1, maxSize: r(unit * 0.018), minSize: 14 }, { color: ink });  } else if (layout === "hero-top" || layout === "editorial") {
+    if (creditLine) text("credit", "Credit", creditLine, "body", { x: textX, y: H - M - unit * 0.03, width: W - M - textX, height: unit * 0.04, maxLines: 1, maxSize: r(unit * 0.018), minSize: 14 }, { color: ink });
+  } else if (layout === "hero-top" || layout === "editorial") {
     const editorial = layout === "editorial";
     const area: Box = editorial ? { x: M, y: M * 1.6, width: W - 2 * M, height: H * 0.48 } : { x: 0, y: 0, width: W, height: H * 0.56 };
     const ph = coverBox(area);
@@ -418,13 +424,14 @@ export function planPoster(spec: PosterSpec, compositionId: string, measure: Mea
     rect("mask-b", "Text panel", { x: 0, y: area.y + area.height, width: W, height: H - area.y - area.height }, paper);
     let at = area.y + area.height + M * (editorial ? 0.7 : 0.8);
     if (!editorial) rect("rule", "Accent rule", { x: M, y: at - M * 0.35, width: unit * 0.12, height: Math.max(6, unit * 0.008) }, accent);
-    const room = H - at - M - (spec.cta ? unit * 0.09 : 0) - (creditLine ? unit * 0.03 : 0);
+    // Reserve the call to action and the credit at the bottom; the words above share what is left.
+    const bottom = H - M * 0.55 - (creditLine ? unit * 0.035 : 0) - (spec.cta ? unit * 0.085 : 0);
     if (spec.kicker) at += text("kicker", "Kicker", spec.kicker, "body", { x: M, y: at, width: W - 2 * M, height: unit * 0.06, maxLines: 1, maxSize: r(unit * 0.03), minSize: 18, spacing: 0.12 }, kickerStyle) + unit * 0.012;
-    const headRoom = room * (spec.subhead || spec.body ? 0.62 : 0.9);
-    at += text("headline", "Headline", spec.headline, "heading", { x: M, y: at, width: W - 2 * M, height: headRoom, maxLines: editorial ? 3 : 4, maxSize: r(unit * (editorial ? 0.1 : 0.12)), minSize: r(unit * 0.05) }, { color: ink }) + unit * 0.02;
     const rest = spec.subhead ?? spec.body;
-    if (rest) at += text("subhead", spec.subhead ? "Subhead" : "Body", rest, "body", { x: M, y: at, width: (W - 2 * M) * 0.92, height: Math.max(unit * 0.05, room - (at - (area.y + area.height + M))), maxLines: editorial ? 5 : 3, maxSize: r(unit * 0.034), minSize: 22 }, { color: ink }) + unit * 0.03;
-    cta(M, Math.min(at, H - M - unit * 0.1));
+    const avail = Math.max(unit * 0.1, bottom - at);
+    at += text("headline", "Headline", spec.headline, "heading", { x: M, y: at, width: W - 2 * M, height: avail * (rest ? 0.6 : 0.95), maxLines: editorial ? 3 : 4, maxSize: r(unit * (editorial ? 0.1 : 0.12)), minSize: r(unit * 0.045) }, { color: ink }) + unit * 0.02;
+    if (rest) at += text("subhead", spec.subhead ? "Subhead" : "Body", rest, "body", { x: M, y: at, width: (W - 2 * M) * 0.92, height: Math.max(unit * 0.05, bottom - at - unit * 0.015), maxLines: editorial ? 5 : 3, maxSize: r(unit * 0.034), minSize: 20 }, { color: ink }) + unit * 0.025;
+    cta(M, Math.max(at, Math.min(bottom + unit * 0.01, H - M * 0.55 - unit * 0.085)));
     credit();
   } else if (layout === "split") {
     const landscape = W > H;
@@ -446,7 +453,7 @@ export function planPoster(spec: PosterSpec, compositionId: string, measure: Mea
     let at = M * 1.9;
     if (spec.kicker) at += text("kicker", "Kicker", spec.kicker, "body", { x: M, y: at, width: W - 2 * M, height: unit * 0.06, maxLines: 1, maxSize: r(unit * 0.032), minSize: 18, spacing: 0.12 }, kickerStyle) + unit * 0.03;
     if (layout === "big-stat" && spec.stat) {
-      at += text("stat", "Number", spec.stat.value, "heading", { x: M, y: at, width: W - 2 * M, height: H * 0.3, maxLines: 1, maxSize: r(unit * 0.42), minSize: r(unit * 0.12) }, { color: { token: "brand.accent-text" } });
+      at += text("stat", "Number", spec.stat.value, "heading", { x: M, y: at, width: W - 2 * M, height: H * (W >= H ? 0.24 : 0.3), maxLines: 1, maxSize: r(unit * (W >= H ? 0.3 : 0.42)), minSize: r(unit * 0.12) }, { color: { token: "brand.accent-text" } });
       at += text("stat-label", "Number label", spec.stat.label, "body", { x: M, y: at, width: (W - 2 * M) * 0.9, height: unit * 0.12, maxLines: 2, maxSize: r(unit * 0.045), minSize: 22 }, { color: ink }) + unit * 0.05;
     }
     const bottom = H - M - (spec.cta ? unit * 0.1 : 0);
