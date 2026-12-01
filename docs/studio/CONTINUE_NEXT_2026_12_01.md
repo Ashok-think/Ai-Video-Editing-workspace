@@ -8,27 +8,29 @@ This is a handoff, **not a claim that the whole release is complete**.
 1. Work in **`C:/LayerStage/LayerStage-Git`**, not the environment's older
    `C:/LayerStage/Ai-Video-Editing-workspace-main` copy.
 2. Read this file, `AGENTS.md`, and `docs/studio/RELEASE_4.5.2.md`.
-3. Inspect `git status`, current branch and HEAD. At this checkpoint branch is
-   **main**, HEAD **`0cd0263`**, and the new 4.5.2 work is **not committed/pushed**.
-   All changes are saved on disk. Do not reset, clean, stash indiscriminately or
-   rebuild completed features.
+3. Inspect `git status`, current branch and HEAD. The implementation is committed
+   on **main as `52f64ed`**, following `0cd0263`. A final documentation commit may
+   follow it; check `git log` and `origin/main`. Only the three protected user edits
+   should remain dirty. Do not reset, clean, stash indiscriminately or rebuild
+   completed features.
 4. Preserve these **three pre-existing user changes**. Do not stage, revert or
    overwrite them:
    - `apps/desktop/e2e-electron/real-agent.spec.ts`
    - `packages/core/src/production.ts`
    - `packages/core/test/pro.test.ts`
-5. Finish the **last grain/framing patch** and its focused proof first; see the
-   precise remaining work below. Then finish candidate packaging/smoke testing,
-   update evidence and commit/push only verified owned changes directly to main.
-   No force pushes or release publication of an unverified installer.
+5. Grain/framing, both targeted scene proofs and the packaged-application smoke
+   are **complete**. Preserve those results and proceed to the remaining lifecycle,
+   performance and broader quality work below. No force pushes or public update
+   publication of an unverified installation flow.
 
 Suggested user message for a fresh session:
 
 > Continue from docs/studio/CONTINUE_NEXT_2026_12_01.md. Preserve the three protected
-> dirty files, Home, editor chat, projects and previous installers. Finish the
-> pending grain/framing proof and Windows release verification, then commit/push
-> verified owned changes. Reuse completed evidence and avoid repeating broad tests
-> unless changed code or failures justify it.
+> dirty files, Home, editor chat, projects and previous installers. The implementation
+> commit is52f64ed; verify Git/origin state. Reuse completed grain/framing/video and
+> packaged-app evidence. Continue the remaining installer lifecycle, matched preview
+> performance and broader quality work. Avoid repeating broad tests unless changes
+> or failures justify it.
 
 ## What the person wants / constraints
 
@@ -62,7 +64,7 @@ and an actual 30-frame Electron chart render. See
 `docs/studio/ORION_FOLLOWUP_2026_11_29.md` and local
 `C:/LayerStage/research/orion-followup-2026-11-29/index.html`.
 
-## Implemented in the current saved, uncommitted work
+## Implemented in commit52f64ed
 
 ### Studio and model selection
 
@@ -180,7 +182,7 @@ The folder name reflects when this multi-day work began.
 - `source-checkpoint.json`: complete owned changed-path snapshot and protected
   paths. A separate source-only checkpoint archive is saved beside it.
 
-## HyperFrames comparison and the LAST unfinished quality patch
+## HyperFrames comparison and its completed quality patch
 
 The actual cached HyperFrames CLI 0.9.78 rendered 360 frames / 12 s / 1080×1920 /
 30 fps / H.264 CRF18 using the same brief, original r12 reference, source image,
@@ -198,7 +200,7 @@ LayerStage's smaller inset, and LayerStage's global animated grain made UI text
 noisy and the file larger (33 MB vs .786 MB; different texture/composition entropy,
 **not an encoder-superiority result**).
 
-**The visual agent is landing the bounded fix at checkpoint time:**
+**The bounded fix is complete:**
 
 - Optional `look.grain` 0..0.08, omitted preserves theme; use 0 for clean UI proof.
 - Optional editorial `framing: "overview" | "detail"`, default overview.
@@ -207,20 +209,22 @@ noisy and the file larger (33 MB vs .786 MB; different texture/composition entro
 - Files involved: `studio-reel.ts` look/segment validation and serialization,
   `studio-tools.ts` Zod schema, `studio.js` grain use, `editorial-frame.js`, registry
   metadata and focused tests.
-- **Inspect the final diff/agent checkpoint before treating this patch as
-  verified.** Some field/schema edits are on disk; final focused tests and a real
-  separate detail-scene proof are still required unless a final receipt below
-  supersedes this statement.
-- No separate detail variant render or proof script had started when the proof
-  agent checkpointed. Next: create only a first-scene (~4.067 s) variant under
-  `C:/LayerStage/research/studio-next-2026-12-01/product-proof-detail`, same screenshot
-  and focal crop, grain=0/detail. Preserve r23 and the matched HF baseline. Inspect
-  actual frames/motion/text and record scene size; do not rerender unrelated scenes.
+- Actual controlled first-scene proof:
+  `C:/LayerStage/research/studio-next-2026-12-01/product-proof-detail/index.html`.
+  122frames,12cleanDOMsamples,5passingfocalchecks and exact software-seek pixels.
+- Separate corrected-focus usability proof:
+  `C:/LayerStage/research/studio-next-2026-12-01/product-proof-detail-corrected/index.html`.
+  Same source and mastered audio, explicitly changed focus `[14,18.75,61,36]` keeps
+  the complete brief heading, first word and both prompt lines. Same checks pass.
+  Both original controlled results and r23/HF baselines remain intact.
+- `scripts/studio-next-proof/detail-scene.ts` reproduces these bounded scene tests.
+  Do not rerender the complete film or repeat these tests just to recreate evidence.
 
 ## Test/build results — do not blindly repeat
 
-- `pnpm typecheck`: passed; final log `typecheck-final.log` (before last visual
-  parameter edits; run affected typechecks once after that patch freezes).
+- `pnpm typecheck`: passed on latest application source; final log
+  `typecheck-release.log`. The finalized detail-scene script separately passed
+  `tsc -p tsconfig.scripts.json` afterward.
 - Full **`pnpm test` passed: 487 passed / 3 skipped across nine packages** in
   `unit-tests-serial.log`. This includes 176 engine passes, 60 MCP passes, 36 desktop
   passes; last tiny wrong-composition regression separately passed afterward.
@@ -239,17 +243,24 @@ noisy and the file larger (33 MB vs .786 MB; different texture/composition entro
   run passed; no performance assertion was weakened. Earlier failed logs remain.
 - Avoid heavy concurrent video encodes during timing-sensitive unit benchmarks.
 
-## Windows release status — BUILT, NOT SMOKE-VERIFIED
+## Windows release status — BUILT AND PACKAGED APP SMOKE PASSED
 
 - App package version is **4.5.2**.
 - Candidate NSIS build succeeded:
   `release-4.5.2/LayerStage-4.5.2-windows-x64-setup.exe`, **138,910,962 bytes**,
-  plus blockmap/latest.yml and `win-unpacked` in the main local evidence folder.
+  plus blockmap/latest.yml in the main local evidence folder. This older candidate's
+  redundant unpacked folder has since been recycled; its installer is preserved.
 - **This candidate predates the final grain/framing and tiny evidence fixes. It
   is not the final tested release. Do not publish/install it as verified.**
-- No signing certificate is configured. Earlier 4.5.1 was rejected by Windows
-  Code Integrity. The new 4.5.2 candidate has **not yet been launched/smoke-tested**;
-  do not infer its exact result from the older failure.
+- Final latest-source NSIS output is instead in
+  `C:/LayerStage/research/studio-next-2026-12-01/release-4.5.2-final`:
+  **138,994,632bytes**. Its unpacked app **passed** real open/edit/undo/redo/save/
+  reopen/PNG/MP4 testing in21.9s with isolated data. Receipt/log/hashes:
+  `C:/LayerStage/research/studio-next-2026-12-01/packaged-smoke`.
+- No signing certificate is configured. Earlier4.5.1 was rejected by Code Integrity,
+  but this final4.5.2 unpacked application launched successfully. Do not describe
+  the current payload as blocked. Installation/uninstallation lifecycle and
+  acceptance on another machine remain untested; no public update was published.
 - Actual installed per-user `resources/app.asar/package.json` was checked on
   December 1 and reports **4.5.1**, correcting the earlier assumed 4.5.0 state.
   The entire installed folder, old installers and projects are preserved.
@@ -259,44 +270,40 @@ noisy and the file larger (33 MB vs .786 MB; different texture/composition entro
   an isolated offline install (no downloads/config edits). Builder26.18.0 then
   succeeded. `packaging-dependency-repair.json` records the repair.
 
-After freezing the last patch:
+Commands used for the final build (not a request to repeat it):
 
 ```powershell
 # Canonical cwd: C:/LayerStage/LayerStage-Git
 $env:ELECTRON_RUN_AS_NODE=$null
 pnpm --filter @layerstage/desktop run build
-pnpm --filter @layerstage/desktop exec electron-builder --win nsis --x64 --publish never --config.directories.output=C:/LayerStage/research/studio-next-2026-12-01/release-4.5.2-final
+pnpm --filter @layerstage/desktop exec electron-builder --win nsis --x64 --publish never --config.electronDist=C:/LayerStage/LayerStage-Git/apps/desktop/node_modules/electron/dist --config.directories.output=C:/LayerStage/research/studio-next-2026-12-01/release-4.5.2-final
 ```
 
-Smoke-test the final unpacked app with an isolated user-data/projects directory,
-then the installer as safely supported. Existing tests accept
-`LAYERSTAGE_APP_EXECUTABLE=<.../win-unpacked/LayerStage.exe>`. Use a focused actual
-open/edit/save/reopen/export test. If Windows blocks it, record the exact error and
-stop that launch path. **Never bypass Windows security or change policy.** A valid
-signing/distribution path is then an external release requirement. Do not overwrite
-the working install or publish update metadata.
+The focused unpacked-app open/edit/save/reopen/export smoke has completed using
+`LAYERSTAGE_APP_EXECUTABLE=<.../win-unpacked/LayerStage.exe>` and isolated data.
+Do not repeat it just to recreate evidence. Test the remaining installer lifecycle
+on an isolated machine as safely supported. If Windows blocks a future launch,
+record the exact error and stop that path. **Never bypass Windows security or
+change policy.** Do not overwrite the working install or publish update metadata.
 
 ## Remaining work in order
 
-1. Freeze/review the final grain/framing patch; run its focused tests/typechecks.
-   Render and inspect the separate first-scene variant, preserving all baselines.
-2. Update `RELEASE_4.5.2.md`, the evidence index and this checkpoint with exact
-   results. Do not call pending tests/builds completed.
-3. Build latest source into a **new output folder**, perform Windows packaged-app
-   smoke testing and record installer hash/signature/result. No installed-app
-   replacement until verified. Resolve legitimate code signing if blocked.
-4. Inspect/fetch `origin/main`, preserve the three protected dirty files, stage
-   **only owned verified changes**, commit and push directly to main. No tag/public
-   release for an unverified installer. This checkpoint has not done that push.
-5. Broader still-open requirements: reproduce the historical 0.86→1.34 s cold
-   preview change under matched conditions; wider category/long-form/human review;
-   a hosted-AI HyperFrames comparison if actual authorized access is available;
-   production signing and another-machine release testing. Do not confuse the
-   completed public CLI comparison with those broader claims.
-6. Audit earlier 4.1–4.4 requested editing features against actual code/evidence,
+1. Verify Git/origin synchronization and preserve the three protected dirty files.
+   Implementation52f64ed is complete. Do not recreate the completed proofs/builds.
+2. Test NSIS install/uninstall on an isolated machine/VM without replacing the
+   working installation; validate production signing/distribution acceptance.
+   The packaged payload smoke already passed; this remaining step is different.
+3. Reproduce the historical0.86→1.34s cold-preview change under matched conditions;
+   profile startup/assets/compile/render/cache/FFmpeg and report matched numbers.
+4. Wider category/long-form/real-footage and human quality evaluation. A hosted-AI
+   HyperFrames comparison requires actual authorized access; the public CLI
+   comparison is already done and cannot substantiate hosted-planner superiority.
+5. Audit earlier4.1–4.4 requested editing features against actual code/evidence,
    not stale requirement documents, before claiming every old phase complete.
    Existing presets, style references, SFX metadata/waveforms, beat markers,
    Explorer drops, native editing and circle revisions must be preserved.
+6. Keep this handoff and release/evidence records current at each new milestone;
+   commit/push verified owned changes, without tagging/publishing unverified updates.
 
 ## Latest incremental receipt (2026-12-01)
 
@@ -330,19 +337,20 @@ has yet been claimed at this receipt.
 - Grain/framing actual first-scene proof completed at
   `C:/LayerStage/research/studio-next-2026-12-01/product-proof-detail/index.html`:
   122frames,12cleanDOMsamples,5passingfocalchecks, exact software seek pixels.
-  The same-focus controlled version is preserved. A separate corrected-focus
-  variant is being added after visual review found that the old source focus
-  cropped part of the raster prompt; inspect the viewer for the latest receipt.
+  The same-focus controlled version is preserved. The separate corrected-focus
+  variant is also complete and linked from the viewer: its heading and full
+  prompt lines are visible,12DOMsamples/5focalchecks pass,software seeks match.
 - Cleanup **performed**:7obsoletecompiled/cachepaths plus the redundant Nov30
   4.5.2unpackedbuild, **479,131,055logicalbytes (~457MiB)**, moved to Recycle Bin.
-  Seven initial entries were individually confirmed in the bin; the additional
-  superseded-build receipt is separate. Bin was not emptied. Earlier installer,
+  The eight entries are verified in the bin; superseded-build receipt is separate.
+  Bin was not emptied. Earlier installer,
   installed4.5.1,onlyprior4.5.1rollback,source,models,projects/proofs stay preserved.
 - Current source checkpoint ZIP and checksum are referenced by
   `research/studio-next-2026-11-30/source-checkpoint-latest.json`. It includes the
   protected files for recovery only; **do not stage those protected edits**.
-- Root is now preparing the verified owned-code commit/push; check actual Git
-  state rather than assuming the earlier uncommitted snapshot is still current.
+- Implementation is now committed as52f64ed; check actual Git/origin state and
+  the latest documentation commit before resuming. The three protected edits
+  remain uncommitted and untouched.
 
 ## Practical environment and preservation notes
 

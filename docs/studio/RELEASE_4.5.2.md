@@ -142,6 +142,13 @@ and 1,115,236 after; this reflects changed composition/texture entropy and is **
 an encoder-efficiency claim. Raster focus choices still need actual visual review.
 The original full r23 video and HyperFrames baseline remain unchanged.
 
+A separately labelled corrected-focus variant is also complete at
+`product-proof-detail-corrected/index.html` beside the first scene proof. It changes
+the source focus to `[14,18.75,61,36]` so the full brief heading and both prompt lines
+are visible. It passed the same DOM, focal and software-seek checks, keeps identical
+source-image and mastered-audio bytes, and is 1,132,790 raw scene bytes. This crop
+result is distinct from the controlled same-focus comparison above.
+
 Cleanup recycled seven audited obsolete compiled/icon-cache folders plus the
 redundant older 4.5.2 unpacked build after the final application smoke passed:
 **479,131,055 logical bytes (about457MiB)**. The earlier installer, installed app,
