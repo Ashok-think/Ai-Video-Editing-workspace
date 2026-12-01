@@ -65,6 +65,7 @@ import {
   alignNodes,
   animateComposition,
   applyLook,
+  circleFrameOps,
   deleteNodes,
   duplicateNodes,
   keyedTransformOps,
@@ -245,7 +246,8 @@ function NodeInspector({ project, comp, node }: { project: Project; comp: Compos
               </>
             )}
             {tab === "video" && node.type === "video" && <SceneSection node={node} />}
-      {tab === "video" && node.type === "video" && <MediaSection project={project} comp={comp} node={node} update={update} part="video" />}
+            {tab === "video" && node.type === "video" && <MediaSection project={project} comp={comp} node={node} update={update} part="video" />}
+            {tab === "video" && node.type === "video" && <FrameSection project={project} comp={comp} node={node} update={update} />}
             {tab === "audio" && node.type === "video" && <MediaSection project={project} comp={comp} node={node} update={update} part="volume" />}
             {tab === "audio" && node.type === "audio" && <MediaSection project={project} comp={comp} node={node} update={update} />}
             {tab === "image" && node.type === "image" && (
@@ -268,6 +270,7 @@ function NodeInspector({ project, comp, node }: { project: Project; comp: Compos
                 </div>
               </Section>
             )}
+            {tab === "image" && node.type === "image" && <FrameSection project={project} comp={comp} node={node} update={update} />}
             {tab === "shape" && node.type === "rect" && (
               <Section title="Fill and shape">
                 <PaintField project={project} label="Fill" value={node.fill} onCommit={(fill) => void update("Fill", { fill })} testId="rect-fill" />
@@ -318,6 +321,93 @@ function CommitSlider({ value, min, max, label, testId, onCommit }: { value: num
       onKeyUp={commit}
       onBlur={commit}
     />
+  );
+}
+
+/**
+ * Circle or rounded frame around a photo or clip: the mask, border, shadow, and zoom and pan of the picture
+ * inside it. Preview and export paint it with the same code. On a video it lasts as long as the clip.
+ */
+function FrameSection({ project, comp, node, update }: { project: Project; comp: Composition; node: ImageNode | VideoNode; update(label: string, set: NodeSet): unknown }) {
+  const edit = useEditor((s) => s.edit);
+  const frame = node.frame;
+  const shape = frame?.shape ?? "none";
+  const set = (label: string, next: Partial<NonNullable<ImageNode["frame"]>>) => frame && void update(label, { frame: { ...frame, ...next } });
+  const pick = (value: "none" | "circle" | "rounded") => {
+    if (value === "none") return void edit(`Remove frame (${node.name})`, [{ op: "update_node", node_id: node.node_id, unset: ["frame"] }]);
+    if (value === "circle") return void edit(`Circle frame (${node.name})`, circleFrameOps(project, comp, [node.node_id]));
+    const radius = frame?.radius ?? Math.round(Math.min(node.transform.width, node.transform.height) / 8);
+    void update("Rounded frame", { frame: { ...(frame ?? {}), shape: "rounded", radius } });
+  };
+  return (
+    <Section title="Frame" testId="frame-section">
+      <div className="field">
+        <span className="field-label">Shape</span>
+        <Segmented
+          testId="frame-shape"
+          value={shape}
+          onChange={pick}
+          options={[
+            { value: "none", label: "None" },
+            { value: "circle", label: "Circle", title: "Round mask; the box becomes a square" },
+            { value: "rounded", label: "Rounded", title: "Rounded corners" },
+          ]}
+        />
+      </div>
+      {frame && (
+        <>
+          {frame.shape === "rounded" && <NumberField label="R" title="Corner radius" value={frame.radius ?? 0} min={0} onCommit={(v) => set("Frame radius", { radius: Math.max(0, v) })} suffix="px" testId="frame-radius" />}
+          <div className="grid2">
+            <NumberField
+              label="B"
+              title="Border width (0 = none)"
+              value={frame.border?.width ?? 0}
+              min={0}
+              max={500}
+              testId="frame-border-width"
+              suffix="px"
+              onCommit={(v) => {
+                if (v > 0) return set("Frame border", { border: { paint: frame.border?.paint ?? "#ffffff", width: v } });
+                const { border: _border, ...rest } = frame;
+                void update("Remove frame border", { frame: rest });
+              }}
+            />
+            <label className="field check" title="Soft shadow under the frame">
+              <input
+                type="checkbox"
+                data-testid="frame-shadow"
+                checked={!!frame.shadow}
+                onChange={(ev) => {
+                  if (ev.target.checked) return set("Frame shadow", { shadow: { paint: "#00000080", blur: Math.round(comp.stage.width / 40), x: 0, y: Math.round(comp.stage.width / 120) } });
+                  const { shadow: _shadow, ...rest } = frame;
+                  void update("Remove frame shadow", { frame: rest });
+                }}
+              />
+              <span>Shadow</span>
+            </label>
+          </div>
+          {frame.border && <PaintField project={project} label="Border" value={frame.border.paint} onCommit={(paint) => set("Frame border colour", { border: { ...frame.border!, paint } })} testId="frame-border-colour" />}
+          {frame.shadow && <NumberField label="Blur" title="Shadow softness" value={frame.shadow.blur} min={0} max={200} onCommit={(v) => set("Frame shadow blur", { shadow: { ...frame.shadow!, blur: Math.max(0, v) } })} suffix="px" />}
+          <label className="field">
+            <span className="field-label">Zoom {Math.round((frame.zoom ?? 1) * 100)}%</span>
+            <CommitSlider label="Zoom inside the frame" testId="frame-zoom" value={Math.round((frame.zoom ?? 1) * 100)} min={100} max={400} onCommit={(v) => set("Frame zoom", { zoom: v / 100 })} />
+          </label>
+          {(frame.zoom ?? 1) > 1 && (
+            <>
+              <label className="field">
+                <span className="field-label">Left / right</span>
+                <CommitSlider label="Show more of the left or right" testId="frame-pan-x" value={Math.round((frame.pan_x ?? 0) * 100)} min={-100} max={100} onCommit={(v) => set("Frame position", { pan_x: v / 100 })} />
+              </label>
+              <label className="field">
+                <span className="field-label">Up / down</span>
+                <CommitSlider label="Show more of the top or bottom" testId="frame-pan-y" value={Math.round((frame.pan_y ?? 0) * 100)} min={-100} max={100} onCommit={(v) => set("Frame position", { pan_y: v / 100 })} />
+              </label>
+            </>
+          )}
+          <p className="panel-note">Move and resize the frame on the canvas. Zoom and the sliders choose which part of the {node.type === "video" ? "clip" : "picture"} shows inside it.</p>
+        </>
+      )}
+    </Section>
   );
 }
 

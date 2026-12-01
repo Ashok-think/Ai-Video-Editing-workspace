@@ -6,7 +6,7 @@
  * Fonts are always project assets registered under a deterministic family
  * alias; system fonts are never used.
  */
-import type { Adjust, DisplayImage, DisplayItem, DisplayList, DisplayRect, DisplayText, DisplayVideo } from "@layerstage/core";
+import type { Adjust, DisplayFrame, DisplayImage, DisplayItem, DisplayList, DisplayRect, DisplayText, DisplayVideo } from "@layerstage/core";
 
 /** Measured text, a subset of the DOM TextMetrics. */
 export interface TextMetricsLike {
@@ -40,6 +40,7 @@ export interface Ctx2D {
   lineTo(x: number, y: number): void;
   arcTo(x1: number, y1: number, x2: number, y2: number, r: number): void;
   rect(x: number, y: number, w: number, h: number): void;
+  ellipse(x: number, y: number, rx: number, ry: number, rotation: number, start: number, end: number): void;
   fill(): void;
   stroke(): void;
   clip(): void;
@@ -364,7 +365,58 @@ function paintImage(ctx: Ctx2D, item: DisplayImage, resources: PaintResources, o
   }
   const r = fitRects(item.fit, item.intrinsic_width, item.intrinsic_height, item.width, item.height);
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(img as never, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
+  const draw = () => ctx.drawImage(img as never, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
+  if (item.frame) return framed(ctx, item.width, item.height, item.frame, draw);
+  draw();
+}
+
+/** The frame's outline: an ellipse inside the box, or a rounded rectangle. */
+function framePath(ctx: Ctx2D, w: number, h: number, frame: DisplayFrame) {
+  if (frame.shape === "circle") {
+    ctx.beginPath();
+    ctx.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+    ctx.closePath();
+  } else roundedRectPath(ctx, w, h, frame.radius);
+}
+
+/** Draws media masked by its frame, with the frame's shadow underneath and its border on top. */
+function framed(ctx: Ctx2D, w: number, h: number, frame: DisplayFrame, draw: () => void) {
+  if (frame.shadow && ctx.shadowColor !== undefined) {
+    ctx.save();
+    framePath(ctx, w, h, frame);
+    ctx.shadowColor = frame.shadow.color;
+    ctx.shadowBlur = frame.shadow.blur;
+    ctx.shadowOffsetX = frame.shadow.x;
+    ctx.shadowOffsetY = frame.shadow.y;
+    ctx.fillStyle = "#000000";
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.save();
+  framePath(ctx, w, h, frame);
+  ctx.clip();
+  const zoom = frame.zoom ?? 1;
+  if (zoom > 1 || frame.pan_x || frame.pan_y) {
+    // Zoom around the centre, then slide so pan -1..1 reaches the picture's edges without showing past them.
+    const spareX = ((zoom - 1) * w) / 2;
+    const spareY = ((zoom - 1) * h) / 2;
+    ctx.translate(w / 2 - (frame.pan_x ?? 0) * spareX, h / 2 - (frame.pan_y ?? 0) * spareY);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-w / 2, -h / 2);
+  }
+  draw();
+  ctx.restore();
+  if (frame.border && frame.border.width > 0) {
+    ctx.save();
+    // The border sits inside the frame, so it is never cut off by the box.
+    const inset = frame.border.width / 2;
+    ctx.translate(inset, inset);
+    framePath(ctx, Math.max(0, w - 2 * inset), Math.max(0, h - 2 * inset), { ...frame, radius: Math.max(0, frame.radius - inset) });
+    ctx.lineWidth = frame.border.width;
+    ctx.strokeStyle = frame.border.color;
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function paintVideo(ctx: Ctx2D, item: DisplayVideo, resources: PaintResources, options: PaintOptions) {
@@ -374,11 +426,6 @@ function paintVideo(ctx: Ctx2D, item: DisplayVideo, resources: PaintResources, o
     return;
   }
   const r = fitRects(item.fit, item.intrinsic_width, item.intrinsic_height, item.width, item.height);
-  ctx.save();
-  // Cover crops to the box; contain and fill already stay inside it.
-  ctx.beginPath();
-  ctx.rect(0, 0, item.width, item.height);
-  ctx.clip();
   ctx.imageSmoothingEnabled = true;
   // The editor may hand over a smaller copy of the frame while scrubbing: scale the source rectangle to it.
   const f = frame as { videoWidth?: number; videoHeight?: number; width?: number; height?: number };
@@ -386,6 +433,13 @@ function paintVideo(ctx: Ctx2D, item: DisplayVideo, resources: PaintResources, o
   const fh = f.videoHeight || f.height || item.intrinsic_height;
   const kx = item.intrinsic_width ? fw / item.intrinsic_width : 1;
   const ky = item.intrinsic_height ? fh / item.intrinsic_height : 1;
-  ctx.drawImage(frame as never, r.sx * kx, r.sy * ky, r.sw * kx, r.sh * ky, r.dx, r.dy, r.dw, r.dh);
+  const draw = () => ctx.drawImage(frame as never, r.sx * kx, r.sy * ky, r.sw * kx, r.sh * ky, r.dx, r.dy, r.dw, r.dh);
+  if (item.frame) return framed(ctx, item.width, item.height, item.frame, draw);
+  ctx.save();
+  // Cover crops to the box; contain and fill already stay inside it.
+  ctx.beginPath();
+  ctx.rect(0, 0, item.width, item.height);
+  ctx.clip();
+  draw();
   ctx.restore();
 }

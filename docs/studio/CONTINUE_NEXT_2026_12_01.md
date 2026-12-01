@@ -1,5 +1,23 @@
 # START HERE — LayerStage continuation checkpoint
 
+## Update, 2026-12-01 night (Kiro; round 4, the 11-point "one coherent workflow" brief)
+- **Commits:** `9b7f84e` (media-type routing, agent lock, honest status, no export during a job, providers, poster vision and reference analysis, flat Studio posters, questions first), then the round 4b commit with Circle Frame, the stages panel and layout fixes (see `git log`).
+- **Circle Frame (brief point 10):**
+  - Data: `frame` on image and video nodes (`MediaFrame` in `core/schema.ts`): circle or rounded, border, shadow, zoom 1–8, pan -1..1.
+  - Drawing: `paint.ts` `framed()`, shared by preview and export.
+  - UI: Shapes → Frames → "Circle frame", which applies to the selected photo or clip or adds the newest photo. The Inspector has a Frame section on the image and video tabs.
+  - Tests: `engine/test/media-frame.test.ts` (6, including a real PNG export) and the browser e2e "Circle frame masks a photo".
+- **Production stages panel** in the Activity panel (`ProductionStages`): every stage with its state, "N of M stages done", the current action, the providers and the audio layers. There are no time estimates.
+- **"Will make: Video/Poster/Image" chip** in the composer in Pro mode. It uses the same `detectMediaType` that runs on send.
+- **Layout fixes from the person's screenshots:**
+  - The fitted canvas keeps clear of the zoom chip.
+  - A narrow viewer puts the view controls on a second transport row instead of under the timeline.
+  - The media filter chips wrap, so there is no horizontal scrollbar.
+  - Modal bodies have padding (the delete dialog text was flush with the edge).
+  - The swiss poster layout without a photo gets an accent block instead of an empty half.
+- **Pro prompt:** step 5 no longer asks for native titles (only speech-timed captions). A look-and-motion rule was added (no pale frames, no shot held still for more than ~2 s).
+- **Needs the person (Codex / ElevenLabs):** required tests 1–4, 9, 12 and 13 with a real agent. The ElevenLabs voice runs only if an ElevenLabs MCP server is connected.
+
 ## Update, 2026-12-01 evening (Kiro; details in SESSION_NOTES_2026_12_01_KIRO.md, rounds 2-3)
 - **Installed on this PC: LayerStage 4.5.5** (HEAD `17c43e1`).
   - 4.5.1's folder is kept at `C:/LayerStage/backups/LayerStage-4.5.1-app` as a rollback copy; user data is backed up in `C:/LayerStage/backups/`.

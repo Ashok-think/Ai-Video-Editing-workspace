@@ -426,8 +426,10 @@ export function planPoster(spec: PosterSpec, compositionId: string, measure: Mea
     rect("rule-mid", "Middle rule", { x: M, y: at, width: W - 2 * M, height: Math.max(3, unit * 0.003) }, ink);
     at += unit * 0.035;
     const lower = H - M - at;
+    // Without a photo, a colour field holds the photo's place, so the lower half is never left empty.
     if (photo) tile("photo", "Photo", photo, { x: M, y: at, width: col * 6 - unit * 0.02, height: lower }, { saturation: -20, contrast: 10 });
-    const textX = photo ? M + col * 7 : M + col * 6;
+    else rect("block", "Accent block", { x: M, y: at, width: col * 6 - unit * 0.02, height: lower }, accent);
+    const textX = M + col * 7;
     let lt = at;
     const rest = spec.subhead ?? spec.body;
     if (rest) lt += text("subhead", spec.subhead ? "Subhead" : "Body", rest, "body", { x: textX, y: lt, width: W - M - textX, height: lower * 0.6, maxLines: 7, maxSize: r(unit * 0.032), minSize: 22 }, { color: ink }) + unit * 0.03;

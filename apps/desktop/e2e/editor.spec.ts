@@ -143,6 +143,37 @@ test("adds text and shapes from the left panel", async ({ page }) => {
   await expect(page.getByTestId(`layer-${poster.nodes.at(-1)!.node_id}`)).toHaveClass(/selected/);
 });
 
+test("Circle frame masks a photo, with border and removal in the layer settings", async ({ page }) => {
+  const pixel = (x: number, y: number) =>
+    page.evaluate(([x, y]) => {
+      const c = document.querySelector<HTMLCanvasElement>('[data-testid="stage-canvas"]')!;
+      const k = c.width / 1080;
+      const d = c.getContext("2d")!.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data;
+      return [d[0]!, d[1]!, d[2]!];
+    }, [x, y] as const);
+  await page.getByTestId("layer-poster-logo").click();
+  await page.getByTestId("rail-shapes").click();
+  await page.getByTestId("add-circle-frame").click();
+  await expect(page.getByTestId("revision")).toContainText("r1");
+  const logo = node(await project(page), "poster-logo") as { fit: string; frame?: { shape: string; border?: { width: number } }; transform: { width: number; height: number } };
+  expect(logo.fit).toBe("cover");
+  expect(logo.frame?.shape).toBe("circle");
+  expect(logo.transform.width).toBe(logo.transform.height);
+  // The logo box is 150 px at (80, 80): its corner is outside the circle, so the orange band shows there,
+  // and the top of the circle carries the border in the brand's paper colour (#f6f1e7).
+  await expect.poll(() => pixel(82, 82)).toEqual([255, 90, 54]);
+  await expect.poll(async () => (await pixel(155, 83)).every((v) => v > 210)).toBe(true);
+
+  await expect(page.getByTestId("frame-section")).toBeVisible();
+  await page.getByTestId("frame-border-width").fill("12");
+  await page.getByTestId("frame-border-width").press("Enter");
+  await expect(page.getByTestId("revision")).toContainText("r2");
+  expect((node(await project(page), "poster-logo") as { frame?: { border?: { width: number } } }).frame?.border?.width).toBe(12);
+  await page.getByTestId("frame-shape").getByRole("radio", { name: "None" }).click();
+  await expect(page.getByTestId("revision")).toContainText("r3");
+  expect(node(await project(page), "poster-logo")).not.toHaveProperty("frame");
+});
+
 test("number fields ignore non-numbers and clamp out-of-range values", async ({ page }) => {
   await page.getByTestId("layer-poster-headline").click();
   await page.getByTestId("font-size").fill("abc");

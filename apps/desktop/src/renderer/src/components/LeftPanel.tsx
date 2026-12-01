@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from "react";
-import { Aperture, Captions, ChevronLeft, ChevronRight, Clapperboard, Film, Image as ImageIcon, Music, Palette, Plus, Search, Shapes, SlidersHorizontal, Sparkles, Square, Type, Upload, Minus, RectangleHorizontal, Trash2, Copy, Wand2, Zap } from "lucide-react";
+import { Aperture, Captions, ChevronLeft, ChevronRight, Circle, Clapperboard, Film, Image as ImageIcon, Music, Palette, Plus, Search, Shapes, SlidersHorizontal, Sparkles, Square, Type, Upload, Minus, RectangleHorizontal, Trash2, Copy, Wand2, Zap } from "lucide-react";
 import { AdjustLibrary, CinematicPanel, EffectsLibrary, FiltersLibrary, LibraryPage, SoundsLibrary } from "./Library.tsx";
 import { CaptionsPanel, EffectsPanel, StyleGridPublic, TemplatesPanel } from "./CreatorPanels.tsx";
 import { TICKS_PER_SECOND, usageOf, type AssetKind, type Composition, type PatchOp, type Project } from "@layerstage/core";
-import { addAudio, addComposition, addImage, addShape, addText, addVideo, applyStyleToText, FORMAT_PRESETS, POSTER_DERIVED_TOKENS, posterColorTokens, textStyleOps, type ShapePreset, type TextPreset } from "@layerstage/edits";
+import { addAudio, addComposition, addImage, addShape, addText, addVideo, applyStyleToText, circleFrameOps, FORMAT_PRESETS, POSTER_DERIVED_TOKENS, posterColorTokens, textStyleOps, type ShapePreset, type TextPreset } from "@layerstage/edits";
 import { findComposition, type FontRef, type TextNode } from "@layerstage/core";
 import { FontList } from "./FontPicker.tsx";
 import { WEB_IMPORT_ACCEPT } from "../backend.ts";
@@ -425,8 +425,39 @@ function ShapesPanel() {
           </button>
         ))}
       </div>
+      <h3 className="group-title">Frames</h3>
+      <div className="shape-grid">
+        <button className="shape-tile" data-testid="add-circle-frame" title="Put the selected photo or clip in a circle. With nothing selected, adds your newest photo in a circle." onClick={() => void circleFrame()}>
+          <Circle size={22} />
+          <span>Circle frame</span>
+        </button>
+      </div>
+      <p className="panel-note">Select a photo or video, then click Circle frame. Border, shadow and zoom are in the layer's settings.</p>
     </div>
   );
+}
+
+/** Frames the selected photos and clips in a circle, or adds the newest photo in one. */
+async function circleFrame() {
+  const s = useEditor.getState();
+  const project = s.project;
+  const comp = project ? findComposition(project, s.compositionId) : undefined;
+  if (!project || !comp) return;
+  const media = comp.nodes.filter((n) => (n.type === "image" || n.type === "video") && !n.locked && s.selectedNodeIds.includes(n.node_id));
+  if (media.length) return void (await s.edit(`Circle frame (${media.length} layer${media.length === 1 ? "" : "s"})`, circleFrameOps(project, comp, media.map((n) => n.node_id))));
+  const photo = Object.entries(project.assets).filter(([, a]) => a.kind === "image").pop();
+  if (!photo) return s.setNotice({ kind: "info", text: "Add a photo or video first (Media), then click Circle frame." });
+  try {
+    const { ops, id } = addImage(project, comp, photo[0], s.tick);
+    const op = ops[0];
+    if (op?.op !== "add_node") return;
+    // The new layer is added already framed, so one undo removes it.
+    const [framedOp] = circleFrameOps(project, { ...comp, nodes: [...comp.nodes, op.node] }, [id]);
+    if (framedOp?.op === "update_node") Object.assign(op.node, framedOp.set);
+    if (await s.edit("Add circle frame", ops)) s.select(id);
+  } catch (error) {
+    s.setNotice({ kind: "error", text: (error as Error).message });
+  }
 }
 
 /** Plain names for the brand tokens LayerStage and Poster Studio create; other tokens keep their own name. */

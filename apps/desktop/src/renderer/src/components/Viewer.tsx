@@ -156,7 +156,9 @@ function StageArea({ project, comp }: { project: Project; comp: Composition }) {
   }, [commenting]);
 
   // Fit to the window, or the zoom the person chose (then the area scrolls).
-  const fit = Math.max(0.05, Math.min((wrap.width - 66) / comp.stage.width, (wrap.height - 66) / comp.stage.height));
+  // The Comment button and the zoom chip sit about 40 px down from the top, so a fitted canvas keeps
+  // 46 px above and below it and is never covered by them.
+  const fit = Math.max(0.05, Math.min((wrap.width - 66) / comp.stage.width, (wrap.height - 92) / comp.stage.height));
   const previewZoom = useEditor((s) => s.previewZoom);
   const scale = previewZoom === "fit" ? fit : previewZoom;
 

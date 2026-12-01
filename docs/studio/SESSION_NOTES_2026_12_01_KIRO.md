@@ -157,3 +157,19 @@ Order of work:
 - **Exports the person disliked:**
   - `untitled-video-6` "3 tips": static text cards, 1 photo.
   - `studio-video-2` solar 16:9: pale, small, nearly static diagrams, 577 kb/s.
+
+### Round 4 results
+- `9b7f84e`: routing, agent lock and Stop, honest turn status, no export during a Pro job, bounded Quality Director passes, provider-aware prompts, poster canvas vision (`poster_inspect`, images in `poster_build`/`poster_revise`), `poster_reference` analysis, the big-type layout, flat Studio posters, questions first.
+- Round 4b:
+  - Circle Frame (schema, patch, evaluate, paint, Inspector Frame section, Shapes → Frames).
+  - The `ProductionStages` panel and the "Will make" chip.
+  - Layout fixes: the canvas keeps clear of the zoom chip, the transport wraps when narrow, the filter chips wrap, modal padding, and an accent block in the swiss layout without a photo.
+  - Pro prompt: no native titles; the look-and-motion rule.
+- Screenshots 175010–180832 were viewed. New findings:
+  - The delete dialog had no padding (fixed).
+  - The viewer footer slid under the timeline with the Inspector open (fixed).
+  - Codex's solar job still used native AI text labels. The prompt now forbids them, except captions.
+- Tests:
+  - core 30, edits 19, engine 20 + media-frame 6, MCP 17, desktop unit 55.
+  - Browser e2e 35, including the new circle frame test, run against a fresh web build. `vite preview` serves the built bundle, so rebuild with `vite build --config vite.web.config.ts` before running e2e.
+  - Typechecks are clean.

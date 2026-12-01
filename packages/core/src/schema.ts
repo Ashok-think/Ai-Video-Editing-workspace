@@ -253,12 +253,30 @@ export const Adjust = z.strictObject({
   vignette: z.number().min(0).max(100).optional(),
 });
 
+/**
+ * A frame around a photo or video: a circle (an ellipse when the box is not square) or rounded corners that
+ * mask the picture, with an optional border and drop shadow. Preview and export draw it the same way.
+ */
+export const MediaFrame = z.strictObject({
+  shape: z.enum(["circle", "rounded"]),
+  /** Corner radius in pixels for "rounded". */
+  radius: z.number().min(0).max(10000).optional(),
+  border: z.strictObject({ paint: Paint, width: z.number().min(0).max(500) }).optional(),
+  shadow: z.strictObject({ paint: Paint, blur: z.number().min(0).max(200), x: z.number().min(-500).max(500), y: z.number().min(-500).max(500) }).optional(),
+  /** Zoom of the picture inside the frame (1 = fitted). */
+  zoom: z.number().min(1).max(8).optional(),
+  /** Which part of a zoomed picture shows: -1 = left or top edge, 0 = centre, 1 = right or bottom edge. */
+  pan_x: z.number().min(-1).max(1).optional(),
+  pan_y: z.number().min(-1).max(1).optional(),
+});
+
 export const ImageNode = z.strictObject({
   ...nodeBase,
   type: z.literal("image"),
   asset_id: Id,
   fit: z.enum(["contain", "cover", "fill"]),
   adjust: Adjust.optional(),
+  frame: MediaFrame.optional(),
 });
 
 export const Stroke = z.strictObject({
@@ -283,6 +301,7 @@ export const VideoNode = z.strictObject({
   type: z.literal("video"),
   fit: z.enum(["contain", "cover", "fill"]),
   adjust: Adjust.optional(),
+  frame: MediaFrame.optional(),
 });
 
 export const AudioRole = z.enum(["music", "sfx", "voice"]);
@@ -365,6 +384,7 @@ export type Keyframe = z.infer<typeof Keyframe>;
 export type Animation = z.infer<typeof Animation>;
 export type Motion = z.infer<typeof Motion>;
 export type Adjust = z.infer<typeof Adjust>;
+export type MediaFrame = z.infer<typeof MediaFrame>;
 export type MotionChoice = z.infer<typeof MotionChoice>;
 export type TextStyle = z.infer<typeof TextStyle>;
 export type TextOutline = z.infer<typeof TextOutline>;

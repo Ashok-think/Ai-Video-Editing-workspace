@@ -277,6 +277,13 @@ export function AgentPanel() {
       <Composer key={dir}
         disabled={!current?.available || (mode === "pro" && agent === "demo")}
         working={working}
+        willMake={mode === "pro" ? (text) => {
+          // The same detection the send uses, shown before sending so a poster is never made as a video by surprise.
+          const { project, compositionId } = useEditor.getState();
+          const comp = project && findComposition(project, compositionId);
+          const media = detectMediaType(text, comp?.kind);
+          return { label: { video: "Video", poster: "Poster", image: "Image", audio: "Audio (not available yet)" }[media.type], reason: media.reason };
+        } : undefined}
         onSend={(text, mentions) => {
           if (mode !== "pro") return void send(text, mentions);
           const pro = useAgent.getState().pro;
@@ -589,7 +596,7 @@ interface MentionOption {
   kind: string;
 }
 
-function Composer({ disabled, working, onSend, onStop, agentLabel }: { disabled: boolean; working: boolean; onSend(text: string, mentions: string[]): void; onStop(): void; agentLabel: string }) {
+function Composer({ disabled, working, onSend, onStop, agentLabel, willMake }: { disabled: boolean; working: boolean; onSend(text: string, mentions: string[]): void; onStop(): void; agentLabel: string; willMake?: (text: string) => { label: string; reason: string } | undefined }) {
   const project = useEditor((s) => s.project);
   const comp = useComposition();
   const selectedNodeId = useEditor((s) => s.selectedNodeId);
@@ -745,6 +752,10 @@ function Composer({ disabled, working, onSend, onStop, agentLabel }: { disabled:
             <span className="muted small">
               <Bot size={12} /> {agentLabel}
             </span>
+            {willMake && (() => {
+              const made = willMake(text);
+              return made && <span className="will-make" data-testid="will-make" title={`Detected because ${made.reason}. Name the media in your message to change it.`}>Will make: {made.label}</span>;
+            })()}
           </span>
           {working ? (
             <button className="send stop" aria-label="Stop" data-testid="stop" onClick={onStop}>

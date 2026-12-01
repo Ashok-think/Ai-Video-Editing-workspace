@@ -9,6 +9,7 @@ import { create } from "zustand";
 import { Check, CircleAlert, Square, X } from "lucide-react";
 import type { ProState, SceneFrameResult } from "../../../shared/api.ts";
 import { setProRunning, useEditor } from "../store.ts";
+import { productionStages } from "../task-state.ts";
 
 import { ModelReceipt } from "./ModelControls.tsx";
 import { Markdown } from "./Markdown.tsx";
@@ -79,6 +80,37 @@ export function useProUpdates() {
   }, [backend, dir]);
 }
 
+/**
+ * Every stage of the production as it really is: done, running now, still to come, skipped or failed; the
+ * current action, the providers in use, and the audio layers the production added. No estimated times.
+ */
+function ProductionStages({ state, compositionId }: { state: ProState; compositionId: string }) {
+  const project = useEditor((s) => s.project);
+  const trace = state.trace ?? [];
+  const stages = productionStages(trace, state.job, Boolean(state.running));
+  const last = trace.at(-1);
+  const comp = project?.compositions.find((c) => c.composition_id === compositionId);
+  const audio = comp?.nodes.filter((n) => n.type === "audio") ?? [];
+  const caps = state.capabilities;
+  const providers = [caps?.details["voice-provider"] ? `Voice: ${caps.details["voice-provider"]}` : caps?.missing["voice-provider"] ? "Voice: ElevenLabs not connected (the agent asks before using another voice)" : "", caps?.details["caption-provider"] ? `Captions: ${caps.details["caption-provider"]}` : ""].filter(Boolean);
+  return (
+    <section className="production-stages" data-testid="production-stages" aria-label="Production stages">
+      <ol>
+        {stages.map((s) => (
+          <li key={s.id} className={`stage-${s.state}`} data-testid={`stage-${s.id}`} data-state={s.state}>
+            <span className="stage-dot" aria-hidden="true">{s.state === "done" ? "✓" : s.state === "failed" ? "!" : s.state === "active" ? "●" : s.state === "skipped" ? "–" : "○"}</span>
+            <span>{s.label}</span>
+            {s.state === "active" && <span className="muted small"> · now</span>}
+          </li>
+        ))}
+      </ol>
+      <p className="muted small" data-testid="stage-count">{stages.filter((s) => s.state === "done").length} of {stages.filter((s) => s.state !== "skipped").length} stages done</p>
+      {state.running && last && <p className="small" data-testid="stage-current">Now: {last.tool.replace(/_/g, " ")}{last.ok ? "" : " (failed, the agent is retrying)"}</p>}
+      {providers.length > 0 && <p className="muted small" data-testid="stage-providers">{providers.join(" · ")}</p>}
+      {audio.length > 0 && <p className="muted small" data-testid="stage-audio">Audio layers in this cut: {audio.map((n) => n.name).join(", ")}</p>}
+    </section>
+  );
+}
 export function ProPanel() {
   const backend = useEditor((s) => s.backend);
   const project = useEditor((s) => s.project);
@@ -117,6 +149,7 @@ export function ProPanel() {
           {!state.running && (canRetry || job.status === "running" || (job.status === "succeeded" && job.variant && job.variant.index < job.variant.count)) && <button className="btn small" onClick={() => { setResumeError(""); void backend.proResume().then(async (result) => { if (!result.ok) setResumeError(result.error); await usePro.getState().refresh(); }).catch((error: Error) => setResumeError(error.message)); }}>{canRetry ? "Retry saved production" : "Resume saved production"}</button>}
           {resumeError && <p role="alert" className="warning">{resumeError}</p>}
           {job.model && <ModelReceipt model={job.model} />}
+          <ProductionStages state={state} compositionId={t.composition_id} />
           {job.status === "paused" && job.collaboration?.storyboard && <StoryboardApproval key={`approval-${job.job_id}`} job={job} storyboard={job.collaboration.storyboard} />}
           {Boolean(state.draftScenes?.length) && <DraftScenePreview key={`draft-${job.job_id}`} scenes={state.draftScenes!} fps={t.fps} />}
           {Boolean(state.variants?.length) && <div className="row-actions" aria-label="Finished variants">

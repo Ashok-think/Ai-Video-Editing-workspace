@@ -22,6 +22,7 @@ import {
   DottedName,
   HexColor,
   Adjust,
+  MediaFrame,
   Id,
   Motion,
   Node,
@@ -70,9 +71,10 @@ const NodeSet = z.strictObject({
   motion: Motion.optional(),
   // image and video: colour adjustments
   adjust: Adjust.optional(),
+  frame: MediaFrame.optional(),
 });
 
-const UnsettableNodeKey = z.enum(["timing", "stroke", "component_id", "hidden", "locked", "style.outline", "style.shadow", "style.box", "style.text_case", "motion", "adjust"]);
+const UnsettableNodeKey = z.enum(["timing", "stroke", "component_id", "hidden", "locked", "style.outline", "style.shadow", "style.box", "style.text_case", "motion", "adjust", "frame"]);
 
 export const PatchOp = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("set_project_name"), name: z.string().trim().min(1).max(200) }),
@@ -145,9 +147,9 @@ class OpError extends Error {
 
 const TYPE_KEYS: Record<NodeT["type"], readonly string[]> = {
   text: ["text", "style", "transform"],
-  image: ["asset_id", "fit", "transform", "adjust"],
+  image: ["asset_id", "fit", "transform", "adjust", "frame"],
   rect: ["fill", "radius", "stroke", "transform"],
-  video: ["asset_id", "fit", "source_start", "volume", "transform", "adjust"],
+  video: ["asset_id", "fit", "source_start", "volume", "transform", "adjust", "frame"],
   audio: ["asset_id", "source_start", "volume", "role", "fade_in", "fade_out", "duck_under_voice"],
 };
 const TYPE_SPECIFIC = new Set(Object.values(TYPE_KEYS).flat());

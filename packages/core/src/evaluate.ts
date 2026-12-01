@@ -13,6 +13,7 @@ import {
   type Composition,
   type Easing,
   type FontRef,
+  type MediaFrame,
   type Node,
   type Paint,
   type Project,
@@ -63,9 +64,21 @@ export interface DisplayText extends DisplayBase {
   reveal?: number;
 }
 
+/** A resolved media frame (circle or rounded mask, border, shadow), sizes already scaled with the box. */
+export interface DisplayFrame {
+  shape: "circle" | "rounded";
+  radius: number;
+  border?: { color: string; width: number };
+  shadow?: { color: string; blur: number; x: number; y: number };
+  /** Zoom of the picture inside the frame, and which part shows (-1 to 1). Unitless. */
+  zoom?: number;
+  pan_x?: number;
+  pan_y?: number;
+}
 export interface DisplayImage extends DisplayBase {
   type: "image";
   adjust?: Adjust;
+  frame?: DisplayFrame;
   asset_id: string;
   fit: "contain" | "cover" | "fill";
   intrinsic_width: number;
@@ -84,6 +97,7 @@ export interface DisplayRect extends DisplayBase {
 export interface DisplayVideo extends DisplayBase {
   type: "video";
   adjust?: Adjust;
+  frame?: DisplayFrame;
   asset_id: string;
   fit: "contain" | "cover" | "fill";
   intrinsic_width: number;
@@ -230,6 +244,7 @@ export function evaluateNode(project: Project, composition: Composition, node: V
         ...base,
         type: "image",
         ...(node.adjust ? { adjust: node.adjust } : {}),
+        ...(node.frame ? { frame: displayFrame(project, node.frame, scale) } : {}),
         asset_id: node.asset_id,
         fit: node.fit,
         intrinsic_width: asset.width ?? 1,
@@ -253,6 +268,7 @@ export function evaluateNode(project: Project, composition: Composition, node: V
         ...base,
         type: "video",
         ...(node.adjust ? { adjust: node.adjust } : {}),
+        ...(node.frame ? { frame: displayFrame(project, node.frame, scale) } : {}),
         asset_id: node.asset_id,
         fit: node.fit,
         intrinsic_width: asset.width ?? 1,
@@ -280,5 +296,17 @@ export function evaluateComposition(project: Project, compositionId: string, tic
     tick,
     items,
     ...(composition.grade && Object.keys(composition.grade).some((k) => k !== "look") ? { grade: composition.grade } : {}),
+  };
+}
+
+function displayFrame(project: Project, frame: MediaFrame, scale: number): DisplayFrame {
+  return {
+    shape: frame.shape,
+    radius: (frame.radius ?? 0) * scale,
+    ...(frame.border && frame.border.width > 0 ? { border: { color: resolvePaint(project, frame.border.paint), width: frame.border.width * scale } } : {}),
+    ...(frame.shadow ? { shadow: { color: resolvePaint(project, frame.shadow.paint), blur: frame.shadow.blur * scale, x: frame.shadow.x * scale, y: frame.shadow.y * scale } } : {}),
+    ...(frame.zoom && frame.zoom > 1 ? { zoom: frame.zoom } : {}),
+    ...(frame.pan_x ? { pan_x: frame.pan_x } : {}),
+    ...(frame.pan_y ? { pan_y: frame.pan_y } : {}),
   };
 }

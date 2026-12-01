@@ -13,6 +13,7 @@ import {
   type AudioNode,
   type AudioRole,
   type Composition,
+  type MediaFrame,
   type Node,
   type PatchOp,
   type Project,
@@ -147,6 +148,27 @@ export function duplicateNode(project: Project, nodeId: string): { ops: PatchOp[
   delete copy.component_id;
   copy.provenance = authored;
   return { ops: [{ op: "add_node", composition_id: loc.composition.composition_id, node: copy, index: loc.nodeIndex + 1 }], id };
+}
+
+/**
+ * Puts photos and clips in a circle frame: the box becomes a square around its centre (so the circle is round),
+ * the picture fills it (cover), and a thin border in the brand's paper colour (or white) goes around it.
+ * Layers that already have a frame keep their border, shadow, zoom and pan.
+ */
+export function circleFrameOps(project: Project, comp: Composition, nodeIds: string[]): PatchOp[] {
+  const ops: PatchOp[] = [];
+  const border = { paint: firstColor(project, ["brand.paper"], "#ffffff"), width: Math.max(2, Math.round(comp.stage.width / 180)) };
+  for (const node of comp.nodes) {
+    if (!nodeIds.includes(node.node_id) || node.locked || (node.type !== "image" && node.type !== "video")) continue;
+    const t = node.transform;
+    const side = Math.round(Math.min(t.width, t.height));
+    const transform = { ...t, x: Math.round(t.x + (t.width - side) / 2), y: Math.round(t.y + (t.height - side) / 2), width: side, height: side };
+    const base: MediaFrame = node.frame ?? { shape: "circle", border };
+    const { radius: _radius, ...keep } = base;
+    const frame: MediaFrame = { ...keep, shape: "circle" };
+    ops.push({ op: "update_node", node_id: node.node_id, set: { transform, fit: "cover", frame } });
+  }
+  return ops;
 }
 
 export function deleteNode(project: Project, nodeId: string): PatchOp[] {
