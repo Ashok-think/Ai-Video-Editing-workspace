@@ -13,7 +13,7 @@
  */
 import { DEFAULT_MAX_HOLD } from "./subshots.ts";
 
-export const STUDIO_SKILL_IDS = ["director", "reference", "research", "story", "cut", "look", "motion", "caption", "sound", "quality", "you"] as const;
+export const STUDIO_SKILL_IDS = ["director", "reference", "research", "story", "cut", "look", "motion", "caption", "sound", "poster", "quality", "you"] as const;
 export type StudioSkillId = (typeof STUDIO_SKILL_IDS)[number];
 
 /** LayerStage MCP tools a playbook may name: the ones that exist now and the studio tools built alongside this module. */
@@ -27,6 +27,7 @@ export const STUDIO_TOOL_NAMES = [
   "captions_add", "text_style_set", "filter_apply", "adjust_set", "media_import", "media_frames", "project_apply_patch", "export_composition", "preview_sheet",
   "studio_templates", "studio_reel_plan", "studio_reel_build", "speech_cut_plan", "cut_apply", "green_screen_key", "look_match", "music_bed",
   "studio_quality_review", "studio_skills",
+  "poster_layouts", "poster_build", "poster_review",
 ] as const;
 export type StudioToolName = (typeof STUDIO_TOOL_NAMES)[number];
 
@@ -300,6 +301,30 @@ export const STUDIO_SKILLS: readonly StudioSkill[] = [
     tools: ["music_bed", "sound_plan", "sound_ducking", "audio_review", "export_composition", "sound_verify_sync", "earshot_status"],
     quality_bar: [bar.musicUnder, bar.sfxSync, bar.loudness, bar.peak],
     hands_off_to: ["quality"],
+  },
+  {
+    id: "poster",
+    name: "Poster Designer",
+    job: "Designs posters, thumbnails and banners as native layers: one message, a clear focal point, readable from a distance.",
+    use_when: ["The person asks for a poster, thumbnail, cover, banner or social image", "A video needs its own cover frame or a matching still"],
+    inputs: ["The one message (2-7 word headline)", "The format (4:5 feed, 9:16 story, 1:1, 16:9 thumbnail, A4)", "A licensed photo when one serves the message, with the part that must stay visible"],
+    steps: [
+      "Reduce the brief to one headline of 2-7 words, an optional kicker, one supporting line and one call to action; poster_layouts says which words each layout uses.",
+      "Pick a layout with poster_layouts: full-bleed for a strong photo, hero-top for a landscape photo on a portrait poster, split for 16:9, type-only or big-stat without a photo.",
+      "Bring the photo in with media_import and its licence; decide its focus box from the picture (look at it with media_frames), never by guess.",
+      "Build it with poster_build; it fits the text with the real fonts and puts colours and fonts on brand tokens so the person can change them in one place.",
+      "Read the measured findings; fix every contrast, size, overlap and outside-the-canvas problem with project_apply_patch or by rebuilding, then run poster_review again.",
+      "Look at the PNG from poster_build (or export_composition after edits) yourself: one focal point, the headline readable at thumbnail size, nothing important cropped.",
+      "For a set (story, feed and thumbnail), call poster_build once per format with the same words and photo so they read as one campaign.",
+    ],
+    tools: ["poster_layouts", "media_import", "media_frames", "poster_build", "poster_review", "project_apply_patch", "export_composition"],
+    quality_bar: [
+      { check: "Text contrast against the real pixels behind it", threshold: "at least 4.5:1, or 3:1 for text at least 4.5% of the short side", limit: { min: 4.5, unit: "ratio" }, measured_by: "poster_review" },
+      { check: "Smallest text", threshold: "at least 2% of the short side (credits 1.3%)", limit: { min: 0.02, unit: "share of short side" }, measured_by: "poster_review" },
+      { check: "Text layers that overlap or leave the canvas", threshold: "0", limit: { max: 0, unit: "layers" }, measured_by: "poster_review" },
+      { check: "Share of the poster covered by text", threshold: "4% to 50%", limit: { min: 0.04, max: 0.5, unit: "share" }, measured_by: "poster_review" },
+    ],
+    hands_off_to: ["you"],
   },
   {
     id: "quality",

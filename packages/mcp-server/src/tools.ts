@@ -93,6 +93,7 @@ import { SPEECH_INSTRUCTIONS, registerSpeechTools } from "./speech-tools.ts";
 import { registerBeatAssetTools } from "./beat-asset-tools.ts";
 import { SOUND_INSTRUCTIONS, registerSoundTools } from "./sound-tools.ts";
 import { MOTION_INSTRUCTIONS, registerMotionTools } from "./motion-tools.ts";
+import { POSTER_INSTRUCTIONS, registerPosterTools } from "./poster-tools.ts";
 
 export const SERVER_NAME = "layerstage";
 export const SERVER_VERSION = "0.1.0";
@@ -137,6 +138,7 @@ ${REVIEW_INSTRUCTIONS}
 ${SPEECH_INSTRUCTIONS}
 ${SOUND_INSTRUCTIONS}
 ${MOTION_INSTRUCTIONS}
+${POSTER_INSTRUCTIONS}
 ${STUDIO_INSTRUCTIONS}
 ${QUALITY_INSTRUCTIONS}
 ${EDITING_INSTRUCTIONS}`;
@@ -1642,6 +1644,7 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
   registerBeatAssetTools(server, { current });
   registerSoundTools(server, { current });
   registerMotionTools(server, { current });
+  registerPosterTools(server, { current });
   registerStudioTools(server, { current, actor, ...(options.importFolders ? { folders: options.importFolders } : {}) });
   registerQualityTools(server, { current });
   registerEditingTools(server, { current, actor });

@@ -30,3 +30,4 @@ export * from "./windows-speech.ts";
 export * from "./managed-speech.ts";
 export * from "./beat-asset-plan.ts";
 export * from "./reference-assets.ts";
+export * from "./poster.ts";

@@ -6,7 +6,7 @@ const tools = new Set<string>(STUDIO_TOOL_NAMES);
 
 describe("studio skills", () => {
   it("has the eleven specialists in order, each complete", () => {
-    expect(STUDIO_SKILLS.map((s) => s.id)).toEqual(["director", "reference", "research", "story", "cut", "look", "motion", "caption", "sound", "quality", "you"]);
+    expect(STUDIO_SKILLS.map((s) => s.id)).toEqual(["director", "reference", "research", "story", "cut", "look", "motion", "caption", "sound", "poster", "quality", "you"]);
     expect([...STUDIO_SKILL_IDS]).toEqual(STUDIO_SKILLS.map((s) => s.id));
     for (const s of STUDIO_SKILLS) {
       expect(s.name.length, s.id).toBeGreaterThan(2);
@@ -63,7 +63,7 @@ describe("studio skills", () => {
     expect(studioSkill("cut")?.name).toBe("Cut Editor");
     expect(() => skillPlaybook("colour")).toThrow(/Unknown studio skill/);
     const summary = skillsSummary().split("\n");
-    expect(summary.length).toBeLessThanOrEqual(12);
+    expect(summary.length).toBeLessThanOrEqual(STUDIO_SKILLS.length + 1);
     for (const s of STUDIO_SKILLS) expect(summary.some((l) => l.startsWith(`- ${s.id}: ${s.name}.`)), s.id).toBe(true);
   });
 });

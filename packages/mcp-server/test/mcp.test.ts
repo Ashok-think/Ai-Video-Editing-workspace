@@ -72,6 +72,9 @@ describe("Video Director MCP over stdio", () => {
       "motion_set",
       "music_bed",
       "node_get",
+      "poster_build",
+      "poster_layouts",
+      "poster_review",
       "preview_sheet",
       "production_add_media",
       "production_import",
@@ -416,7 +419,8 @@ describe("Video Director MCP over stdio", () => {
     const { tools } = await client.listTools();
     const argNames = tools.flatMap((t) => Object.keys((t.inputSchema as { properties?: object }).properties ?? {}).map((n) => `${t.name}.${n}`));
     // (motion_set's "out" is the Out animation, not an output path.)
-    expect(argNames.filter((n) => !n.startsWith("motion_set.") && /path|file|dir|output|out/i.test(n.split(".")[1]!)).sort()).toEqual(["director_create.music_path", "director_create.reference_path", "media_import.path", "production_add_media.file", "production_render_scene.source_dir", "production_write_file.path", "reference_analyze.file", "sound_library_index.path", "sound_plan.library_dir", "sound_verify_sync.file", "speech_timeline_import.audio_path", "speech_timeline_import.transcript_path", "speech_transcribe.audio_path"]);
+    // "layout" (poster_build) contains "out" but is a layout name, not a path.
+    expect(argNames.filter((n) => !n.startsWith("motion_set.") && n !== "poster_build.layout" && /path|file|dir|output|out/i.test(n.split(".")[1]!)).sort()).toEqual(["director_create.music_path", "director_create.reference_path", "media_import.path", "production_add_media.file", "production_render_scene.source_dir", "production_write_file.path", "reference_analyze.file", "sound_library_index.path", "sound_plan.library_dir", "sound_verify_sync.file", "speech_timeline_import.audio_path", "speech_timeline_import.transcript_path", "speech_transcribe.audio_path"]);
     const write = await client.callTool({ name: "production_write_file", arguments: { workspace: os.tmpdir(), path: "x.html", content: "<p>" } });
     expect(write.isError).toBe(true);
     expect(JSON.stringify(write.content)).toContain("production_workspace");

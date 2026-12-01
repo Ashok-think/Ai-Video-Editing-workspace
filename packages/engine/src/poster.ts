@@ -1,0 +1,227 @@
+/**
+ * Poster Studio (engine): builds a designed poster from a short spec as native, editable layers, exports
+ * it, and reviews the real pixels.
+ *
+ * - Text is fitted with the project's real font files (napi canvas metrics, the same fonts the exporter
+ *   draws), so a fitted headline does not overflow when rendered.
+ * - posterReview renders the poster twice, with and without its text layers, and measures each text
+ *   layer against the pixels actually behind it: WCAG contrast, size, margins, overlaps, overflow
+ *   outside the canvas, and how much of the picture is covered by text. Measured numbers only.
+ */
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { Canvas, GlobalFonts } from "@napi-rs/canvas";
+import { resolveFont, resolvePaint, type Project } from "@layerstage/core";
+import { POSTER_FORMATS, planPoster, type Measure, type PosterPlan, type PosterSpec } from "@layerstage/edits";
+import { exportPng } from "./export.ts";
+import { importLibraryFont } from "./fonts.ts";
+import { resolveInside } from "./paths.ts";
+import { LocalRenderer } from "./renderer.ts";
+import type { ProjectStore } from "./store.ts";
+
+const aliases = new Map<string, string>();
+
+/** A Measure backed by the project's own font files for font.heading and font.body. */
+export async function posterMeasure(projectDir: string, project: Project): Promise<Measure> {
+  const family: Record<"heading" | "body", string> = { heading: "", body: "" };
+  for (const role of ["heading", "body"] as const) {
+    const f = resolveFont(project, { token: `font.${role}` });
+    const asset = project.assets[f.asset_id];
+    if (!asset || asset.kind !== "font") throw new Error(`font.${role} does not point to a font asset`);
+    const key = `${f.asset_id}:${asset.sha256}`;
+    let alias = aliases.get(key);
+    if (!alias) {
+      alias = `poster-${f.asset_id}-${asset.sha256.slice(0, 8)}`;
+      if (!GlobalFonts.registerFromPath(await resolveInside(projectDir, asset.path), alias)) throw new Error(`Font ${asset.path} could not be loaded`);
+      aliases.set(key, alias);
+    }
+    family[role] = alias;
+  }
+  const ctx = new Canvas(8, 8).getContext("2d");
+  return (text, font, size, spacing) => {
+    ctx.font = `${size}px "${family[font]}"`;
+    ctx.letterSpacing = `${spacing}px`;
+    return ctx.measureText(text).width;
+  };
+}
+
+export interface PosterBuildOptions {
+  /** Composition to create (default "poster", or poster-2... when taken). */
+  composition_id?: string;
+  name?: string;
+  /** Library fonts for the headline and the body, by file or id (default Archivo Black + DM Sans Bold). */
+  fonts?: { heading?: string; body?: string };
+  actor?: string;
+  /** Export a PNG to exports/<composition>.png (default true). */
+  export?: boolean;
+}
+
+export interface PosterBuildResult {
+  composition_id: string;
+  revision: number;
+  plan: Pick<PosterPlan, "layout" | "width" | "height" | "colors" | "texts" | "warnings">;
+  png?: string;
+  review: PosterReview;
+}
+
+/** Builds a poster into the project as native layers, exports it and reviews it. */
+export async function buildPoster(store: ProjectStore, spec: PosterSpec, opts: PosterBuildOptions = {}): Promise<PosterBuildResult> {
+  const actor = opts.actor ?? "layerstage-poster-studio";
+  const { width, height } = POSTER_FORMATS[spec.format];
+  await store.reload();
+  const taken = new Set(store.project.compositions.map((c) => c.composition_id));
+  let id = opts.composition_id ?? "poster";
+  if (!opts.composition_id) for (let n = 2; taken.has(id); n++) id = `poster-${n}`;
+  if (!/^[a-z][a-z0-9_-]{0,47}$/.test(id)) throw new Error("Invalid composition id");
+  const existing = store.project.compositions.find((c) => c.composition_id === id);
+  if (existing && existing.nodes.length) throw new Error(`Composition "${id}" already has layers; choose a new composition_id`);
+  // Fonts: library files with their licences, pointed to by the font tokens the layers use.
+  const heading = await importLibraryFont(store, opts.fonts?.heading ?? "archivo-black", { actor });
+  const body = await importLibraryFont(store, opts.fonts?.body ?? "dm-sans-bold", { actor });
+  await store.reload();
+  const setup = [
+    ...(existing ? [{ op: "update_composition", composition_id: id, set: { stage: { width, height } } }] : [{ op: "add_composition", composition: { composition_id: id, name: opts.name ?? "Poster", kind: "image", stage: { width, height, background: "#000000" }, nodes: [] } }]),
+    { op: "set_token", name: "font.heading", token: { type: "font", asset_id: heading.asset_id } },
+    { op: "set_token", name: "font.body", token: { type: "font", asset_id: body.asset_id } },
+  ];
+  const first = await store.apply({ base_revision: store.project.revision, actor, message: "Poster Studio: canvas and fonts", ops: setup });
+  if (!first.ok) throw new Error(`Poster canvas: ${first.reason} ${JSON.stringify(first.issues).slice(0, 600)}`);
+  await store.reload();
+  if (spec.image && !store.project.assets[spec.image.asset_id]) throw new Error(`Image asset "${spec.image.asset_id}" is not in the project; import it first`);
+  const measure = await posterMeasure(store.dir, store.project);
+  const plan = planPoster(spec, id, measure, { prefix: id, actor });
+  const result = await store.apply({ base_revision: store.project.revision, actor, message: `Poster Studio: ${plan.layout} layout`, ops: plan.ops });
+  if (!result.ok) throw new Error(`Poster layers: ${result.reason} ${JSON.stringify(result.issues).slice(0, 600)}`);
+  await store.reload();
+  let png: string | undefined;
+  if (opts.export !== false) {
+    const dir = await resolveInside(store.dir, "exports");
+    await mkdir(dir, { recursive: true });
+    png = path.join(dir, `${id}.png`);
+    await exportPng(store.dir, store.project, id, png);
+  }
+  const review = await posterReview(store.dir, store.project, id);
+  const { ops: _ops, ...summary } = plan;
+  return { composition_id: id, revision: result.revision, plan: summary, ...(png ? { png } : {}), review };
+}
+
+export interface PosterFinding {
+  severity: "fix" | "improve";
+  check: "contrast" | "text_size" | "margin" | "overlap" | "outside" | "coverage";
+  node_id?: string;
+  message: string;
+  values: Record<string, number>;
+}
+
+export interface PosterReview {
+  composition_id: string;
+  width: number;
+  height: number;
+  texts: { node_id: string; name: string; size: number; contrast: number; box: [number, number, number, number] }[];
+  /** Share of the canvas covered by text boxes. */
+  text_coverage: number;
+  findings: PosterFinding[];
+  method: string[];
+}
+
+const lin = (c: number) => {
+  const v = c / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+const lum = (r: number, g: number, b: number) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+const hexLum = (hex: string) => {
+  const h = hex.replace("#", "");
+  return lum(parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16));
+};
+
+/** Measures a poster's text against the real pixels behind it. */
+export async function posterReview(projectDir: string, project: Project, compositionId: string): Promise<PosterReview> {
+  const comp = project.compositions.find((c) => c.composition_id === compositionId);
+  if (!comp) throw new Error(`Composition "${compositionId}" not found`);
+  const { width: W, height: H } = comp.stage;
+  const unit = Math.min(W, H);
+  const textNodes = comp.nodes.filter((n) => n.type === "text" && !n.hidden);
+  const bare: Project = { ...project, compositions: project.compositions.map((c) => (c.composition_id !== compositionId ? c : { ...c, nodes: c.nodes.map((n) => (n.type === "text" ? { ...n, hidden: true } : n)) })) };
+  const renderer = new LocalRenderer(projectDir);
+  await renderer.prepare(project);
+  const behind = (await renderer.renderFrame(bare, compositionId, 0)).getContext("2d").getImageData(0, 0, W, H).data;
+  const measure = await posterMeasure(projectDir, project);
+  const findings: PosterFinding[] = [];
+  const texts: PosterReview["texts"] = [];
+  let covered = 0;
+  for (const n of textNodes) {
+    if (n.type !== "text") continue;
+    const t = n.transform;
+    const content = "literal" in n.text ? n.text.literal : String(project.variables?.[n.text.variable]?.value ?? "");
+    const font = (n.style.font as { token?: string }).token === "font.body" ? "body" : "heading";
+    const shown = n.style.text_case === "upper" ? content.toUpperCase() : n.style.text_case === "lower" ? content.toLowerCase() : content;
+    // The real ink area: wrapped line widths at the node's size, aligned inside the node box.
+    const words = shown.split(/\s+/).filter(Boolean);
+    const lines: string[] = [];
+    let cur = words[0] ?? "";
+    for (const w of words.slice(1)) {
+      const next = `${cur} ${w}`;
+      if (measure(next, font, n.style.size, n.style.letter_spacing) <= t.width) cur = next;
+      else (lines.push(cur), (cur = w));
+    }
+    if (cur) lines.push(cur);
+    const inkW = Math.max(1, ...lines.map((l) => measure(l, font, n.style.size, n.style.letter_spacing)));
+    const inkH = lines.length * n.style.size * n.style.line_height;
+    const x0 = n.style.align === "center" ? t.x + (t.width - inkW) / 2 : n.style.align === "right" ? t.x + t.width - inkW : t.x;
+    const box: [number, number, number, number] = [Math.round(x0), Math.round(t.y), Math.round(inkW), Math.round(inkH)];
+    covered += inkW * inkH;
+    // Contrast: text colour against the 10th and 90th percentile luminance behind the ink box
+    // (or against the text's own box paint when it has one).
+    const fg = hexLum(resolvePaint(project, n.style.color).slice(0, 7));
+    let worst: number;
+    if (n.style.box) worst = ratio(fg, hexLum(resolvePaint(project, n.style.box.paint).slice(0, 7)));
+    else {
+      const ls: number[] = [];
+      const step = Math.max(1, Math.round(Math.min(inkW, inkH) / 40));
+      for (let y = Math.max(0, box[1]); y < Math.min(H, box[1] + box[3]); y += step)
+        for (let x = Math.max(0, box[0]); x < Math.min(W, box[0] + box[2]); x += step) {
+          const i = (y * W + x) * 4;
+          ls.push(lum(behind[i]!, behind[i + 1]!, behind[i + 2]!));
+        }
+      ls.sort((a, b) => a - b);
+      const p10 = ls[Math.floor(ls.length * 0.1)] ?? 0;
+      const p90 = ls[Math.floor(ls.length * 0.9)] ?? 0;
+      worst = Math.min(ratio(fg, p10), ratio(fg, p90));
+    }
+    const large = n.style.size >= unit * 0.045;
+    const need = large ? 3 : 4.5;
+    const isCredit = /credit/i.test(n.name);
+    texts.push({ node_id: n.node_id, name: n.name, size: n.style.size, contrast: Math.round(worst * 100) / 100, box });
+    if (worst < need && !(isCredit && worst >= 3)) findings.push({ severity: "fix", check: "contrast", node_id: n.node_id, message: `"${n.name}" has contrast ${worst.toFixed(2)}:1 against what is behind it; it needs ${need}:1. Darken the area behind it, add a box, or change the colour.`, values: { contrast: worst, required: need } });
+    const minSize = isCredit ? Math.max(14, unit * 0.013) : unit * 0.02;
+    if (n.style.size < minSize) findings.push({ severity: "fix", check: "text_size", node_id: n.node_id, message: `"${n.name}" is ${n.style.size}px; at least ${Math.round(minSize)}px stays readable on a phone.`, values: { size: n.style.size, min: minSize } });
+    const margin = unit * 0.04;
+    if (box[0] < margin || box[1] < margin || box[0] + box[2] > W - margin || box[1] + box[3] > H - margin * 0.6)
+      findings.push({ severity: box[0] < 0 || box[1] < 0 || box[0] + box[2] > W || box[1] + box[3] > H ? "fix" : "improve", check: box[0] < 0 || box[0] + box[2] > W ? "outside" : "margin", node_id: n.node_id, message: `"${n.name}" comes within ${Math.round(Math.min(box[0], box[1], W - box[0] - box[2], H - box[1] - box[3]))}px of the edge; keep ${Math.round(margin)}px.`, values: { x: box[0], y: box[1], width: box[2], height: box[3] } });
+  }
+  for (let i = 0; i < texts.length; i++)
+    for (let j = i + 1; j < texts.length; j++) {
+      const a = texts[i]!.box;
+      const b = texts[j]!.box;
+      const ox = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]);
+      const oy = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
+      if (ox > 2 && oy > 2) findings.push({ severity: "fix", check: "overlap", node_id: texts[j]!.node_id, message: `"${texts[i]!.name}" and "${texts[j]!.name}" overlap by ${Math.round(ox)}x${Math.round(oy)}px.`, values: { width: ox, height: oy } });
+    }
+  const coverage = covered / (W * H);
+  if (coverage < 0.04) findings.push({ severity: "improve", check: "coverage", message: `Text covers only ${(coverage * 100).toFixed(1)}% of the poster; the headline may read too small from a distance.`, values: { coverage } });
+  if (coverage > 0.5) findings.push({ severity: "improve", check: "coverage", message: `Text covers ${(coverage * 100).toFixed(1)}% of the poster; give it room to breathe.`, values: { coverage } });
+  return {
+    composition_id: compositionId,
+    width: W,
+    height: H,
+    texts,
+    text_coverage: Math.round(coverage * 1000) / 1000,
+    findings,
+    method: [
+      "Rendered with LayerStage's exporter painter, once with the text layers hidden; contrast = WCAG ratio of the text colour against the 10th/90th percentile luminance behind each line box (or its own box paint)",
+      "Line boxes from the project's font files at the layer's size, wrapped at the layer width",
+      "Thresholds: contrast 4.5:1 (3:1 for text at least 4.5% of the short side), size at least 2% of the short side (credits 1.3%), margins 4% of the short side",
+    ],
+  };
+}

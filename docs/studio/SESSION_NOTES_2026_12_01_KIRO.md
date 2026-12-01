@@ -35,3 +35,43 @@ Codex's opt-in benchmark ran 3 trials per mode, each in a fresh Electron profile
 - **Outlier.** The first "after" prewarm trial (1389 ms) spent 732 ms in `pageLoad`, which looks like first-run disk cache. The other two took 40 ms.
 - **Cold path.** It didn't change in code (only the ~5 ms `bindingLookup` timing was added), yet the median rose by 88 ms, mostly `windowSetup` and `encode`. With 3 trials this can't be told apart from machine variance. Re-measure with more trials before claiming anything for the cold path.
 - **Not reproduced.** The historical 0.86 → 1.34 s cold-preview change was not reproduced in these matched runs: cold stays around 0.5-0.6 s.
+
+- [x] Committed and pushed as e4c50ea.
+
+## Next: Poster Studio (the gap found)
+Posters are native layers (text, image, rect) in an `image` composition, but nothing designs them, `visual_review` is video-only, and there are no poster skills or tools.
+
+Plan:
+1. `packages/edits/src/poster-layouts.ts` (pure):
+   - layouts: full-bleed overlay, hero top, split, type-only, editorial column, big stat;
+   - text fitting through a measure callback;
+   - output: native layer ops with tokens, so everything stays editable.
+2. `packages/engine/src/poster.ts`: measures text with the real fonts (napi canvas), builds into a project, exports a PNG, and runs `posterReview`:
+   - contrast of each text layer against the pixels behind it;
+   - minimum text size;
+   - safe margins;
+   - text overlap;
+   - text inside the canvas;
+   - balance.
+3. MCP `poster-tools.ts`: `poster_layouts`, `poster_build`, `poster_review`.
+4. A "poster" skill in studio-skills.ts.
+5. Proof: 3 posters from real NASA images plus 1 type-only, looked at.
+
+### Poster Studio: built
+- `packages/edits/src/poster-layouts.ts` (pure):
+  - 6 layouts (full-bleed, hero-top, split, type-only, editorial, big-stat), 5 formats (4:5, 9:16, 1:1, 16:9, A4) and 5 themes;
+  - `fitText` picks the largest size that wraps into the box, then evens the lines out and avoids a one-word last line;
+  - the photo is placed at its own aspect so its focus box stays visible;
+  - a small-accent colour and a call-to-action colour that pass WCAG 4.5:1;
+  - every layer uses brand/font tokens, so the person can restyle it in one place.
+- `packages/engine/src/poster.ts`:
+  - `posterMeasure` uses the project's real font files;
+  - `buildPoster` (fonts + composition → native layers → PNG → review);
+  - `posterReview` renders the poster with the text hidden, then measures each line box: WCAG contrast at the 10th/90th luminance percentiles, size, margins, overlap, outside the canvas, and text coverage.
+- MCP `poster-tools.ts`: `poster_layouts`, `poster_build`, `poster_review`, registered in tools.ts with POSTER_INSTRUCTIONS.
+- New "Poster Designer" skill in studio-skills.ts (12 skills now).
+- Tests: poster-layouts 6/6, studio-skills 10/10.
+- Proof: `scripts/poster-proof/run.ts` → `C:/LayerStage/Studio-Proof/poster-proof-v2` (5 posters, strip.jpg).
+  - v1 found contrast failures in 3 of 5: accent kickers and CTAs (3.27 to 4.31:1), plus credits 21 px from the edge.
+  - v2 adds readable accent/CTA tokens, a scrim placed relative to the text block, and lifted credits. All 5 pass: minimum contrast 4.58 to 8.08, no findings.
+  - I looked at the strip: real NASA photos, credits shown, text fitted with no overflow.
