@@ -21,10 +21,10 @@
     const pf = D.fit(punchText, { size: 250, min: 96, width: 948, maxLines: 2 });
     let y = 430;
     if (p.lead) {
-      const lead = D.kt(tl, A, { text: p.lead, style: "mask-up", at: -0.12, x: 72, y, size: 96, min: 54, width: 936, maxLines: 3, maxHeight: Math.max(110, 1000 - pf.height - 430) });
+      const lead = D.kt(tl, A, { text: p.lead, style: "mask-up", at: -0.36, stagger: 0.018, x: 72, y, size: 96, min: 54, width: 936, maxLines: 3, maxHeight: Math.max(110, 1000 - pf.height - 430) });
       y += lead.h + 28;
     }
-    const punch = D.kt(tl, A, { text: punchText, style: "scale-pop", at: p.lead ? punchA - 0.1 : -0.1, x: 66, y, size: pf.size, min: 96, width: 948, maxLines: 2 });
+    const punch = D.kt(tl, A, { text: punchText, style: "scale-pop", at: p.lead ? punchA - 0.1 : -0.25, x: 66, y, size: pf.size, min: 96, width: 948, maxLines: 2 });
     LSM.wordHit(tl, punch.words[0], { at: punchA, scale: 1.08 });
     y += pf.height + 70;
 

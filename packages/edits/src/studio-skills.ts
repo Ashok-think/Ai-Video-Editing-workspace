@@ -18,7 +18,7 @@ export type StudioSkillId = (typeof STUDIO_SKILL_IDS)[number];
 
 /** LayerStage MCP tools a playbook may name: the ones that exist now and the studio tools built alongside this module. */
 export const STUDIO_TOOL_NAMES = [
-  "speech_timeline_import", "speech_transcribe", "speech_captions", "speech_semantic", "subshot_plan",
+  "speech_setup", "speech_timeline_import", "speech_transcribe", "speech_captions", "speech_semantic", "subshot_plan", "studio_asset_plan",
   "sound_library_index", "sound_plan", "sound_ducking", "sound_verify_sync", "earshot_status",
   "motion_kit", "motion_kit_install",
   "production_workspace", "production_write_file", "production_add_media", "production_render_scene", "production_import", "production_techniques",
@@ -174,12 +174,13 @@ export const STUDIO_SKILLS: readonly StudioSkill[] = [
     steps: [
       "List every picture and sound the plan needs and mark which ones the person's media covers; check candidates with media_frames for watermarks and burned-in text.",
       "Bring files in with media_import (allowed folders or https links) or, for a production package, production_add_media.",
+      "Inspect the actual media, then call studio_asset_plan with a purpose (claim, proof, context or reveal), declared subject tags, role and focal box for each story beat. Use the same beat ids as reel segment ids so saved image bindings feed studio_reel_build. Keep protected choices; video intervals guide native footage placement. This tool ranks metadata, not image meaning.",
       "Record origin, author, licence and usage for every source in the manifest production_import reads; use nothing whose licence does not allow changes and commercial use unless the person confirms.",
       "Where nothing licensed fits, make original artwork as scenes built from motion_kit components; never use logos, insignia or identifiable people without consent.",
       "Index the person's sounds with sound_library_index; music-length files stay blocked until the person confirms the rights.",
       "Make the music bed with music_bed, or use a track the person supplied with its licence; note which.",
     ],
-    tools: ["media_frames", "media_import", "production_add_media", "production_import", "motion_kit", "sound_library_index", "music_bed"],
+    tools: ["media_frames", "media_import", "studio_asset_plan", "production_add_media", "production_import", "motion_kit", "sound_library_index", "music_bed"],
     quality_bar: [
       { check: "Sources without a stated licence and origin", threshold: "0", limit: { max: 0, unit: "sources" }, measured_by: "production_import" },
       { check: "Blocked sounds used", threshold: "0", limit: { max: 0, unit: "files" }, measured_by: "sound_library_index" },
@@ -193,14 +194,15 @@ export const STUDIO_SKILLS: readonly StudioSkill[] = [
     use_when: ["There is narration or dialogue", "A listicle, tutorial or explainer needs numbered beats", "Shots hold too long or change for no reason"],
     inputs: ["The direction and section energies", "Narration audio, or a script for a voice", "Reference targets, if any"],
     steps: [
-      "Write the script in the shape studio_templates gives: a hook line under 2 s, one idea per sentence, the call to action last.",
+      "Write the story for the actual subject: a visible opening, one idea per beat, evidence or demonstration, then a satisfying finish. Read studio_templates only when that vocabulary fits; use original scenes or native footage when it does not.",
       "Time the words from the real audio with speech_transcribe, or speech_timeline_import with the voice service's alignment; fix the cause when validation is not ok.",
       "Find the beats with speech_semantic: mentions of what the video is about, numbers, list markers and sentence ends.",
+      "Give each beat a visual purpose and use studio_asset_plan to select inspected source media and framing. A proof beat needs actual evidence; unrelated decorative stock is not a substitute. Music may guide a justified cut, never force every picture change.",
       "Plan the reel with studio_reel_plan, or plan shots yourself and split them with subshot_plan; give every shot an energy.",
       "Keep the narration continuous across picture cuts; put inserts inside sentences on the words they show, using the subshot_plan anchors.",
       "Pass subshot_plan's visual_events to sound and the shot list to cut, motion and caption.",
     ],
-    tools: ["studio_templates", "speech_transcribe", "speech_timeline_import", "speech_semantic", "studio_reel_plan", "subshot_plan"],
+    tools: ["studio_templates", "studio_asset_plan", "speech_transcribe", "speech_timeline_import", "speech_semantic", "studio_reel_plan", "subshot_plan"],
     quality_bar: [
       { check: "Share of the voiced audio covered by timed words", threshold: "at least 0.8", limit: { min: 0.8, unit: "share" }, measured_by: "speech_timeline_import" },
       { check: "Longest planned subshot", threshold: `at most ${hold.high} s at high energy, ${hold.mid} s at mid, ${hold.low} s at low`, limit: { max: hold.high, unit: "s" }, measured_by: "subshot_plan" },

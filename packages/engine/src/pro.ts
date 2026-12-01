@@ -30,6 +30,8 @@ import { analyzeVideo, type AnalyzeOptions } from "./analyze.ts";
 import { planAudioMix } from "./export.ts";
 import { EARSHOT_INSTALL_HINT, detectEarshot } from "./earshot.ts";
 import { EXTRAS_INSTALL_GUIDE, detectExtras, extrasPython } from "./python-extras.ts";
+import { detectWindowsSpeech } from "./windows-speech.ts";
+import { resourceStatus } from "./managed-speech.ts";
 import { measureSound } from "./sound-library.ts";
 import { resolveFfmpeg } from "./ffmpeg.ts";
 import { decodeAudioMono, extractFramePng, probeMedia } from "./media.ts";
@@ -191,12 +193,18 @@ export async function detectCapabilities(store: ProjectStore, programs: string =
       isFile(cli),
       ffPath ? run(ffPath, ["-hide_banner", "-h", "filter=whisper"]).then((r) => /^Filter whisper/m.test(r.out)) : Promise.resolve(false),
     ]);
-    const extras = await detectExtras().catch(() => undefined);
+    const [extras, windowsVoice, managedSpeech] = await Promise.all([detectExtras().catch(() => undefined), detectWindowsSpeech(), resourceStatus()]);
     if (extras?.local_voice) {
       have.add("local-voice");
       details["local-voice"] = `Natural narration made on this computer with Kokoro-82M (Apache-2.0), with word timing (${extras.python})`;
-    } else missing["local-voice"] = `Optional: natural narration without an online service. ${EXTRAS_INSTALL_GUIDE}`;
-    if (extras?.speech_to_text) {
+    } else if (windowsVoice.available) {
+      have.add("local-voice");
+      details["local-voice"] = `Installed Windows narration with native word timing: ${windowsVoice.voices.map((voice) => voice.name).join(", ")}. No Python or API account needed.`;
+    } else missing["local-voice"] = `Provide your own narration or connect a TTS provider. On Windows an installed desktop speech voice works without Python. ${EXTRAS_INSTALL_GUIDE}`;
+    if (managedSpeech.available) {
+      have.add("speech-to-text");
+      details["speech-to-text"] = `Local English transcription with the verified optional speech package (whisper.cpp tiny.en). No Python or online service.${extras?.speech_to_text ? ` Existing faster-whisper is also available for supported other languages (${extras.python}).` : " Other languages require a suitable configured model or connected transcription provider."}`;
+    } else if (extras?.speech_to_text) {
       have.add("speech-to-text");
       details["speech-to-text"] = `Captions timed from the voice, on this computer: faster-whisper (${extras.python})`;
     } else if (modelOk && (filterOk || cliOk)) {
@@ -207,7 +215,7 @@ export async function detectCapabilities(store: ProjectStore, programs: string =
         filterOk || cliOk ? "" : "an FFmpeg 8.0 or newer that includes the whisper filter, set as LAYERSTAGE_FFMPEG (check with: ffmpeg -hide_banner -h filter=whisper; on Windows the full build from winget install Gyan.FFmpeg has it)",
         modelOk ? "" : `a whisper model such as ggml-base.en.bin (about 142 MB, MIT licence) from https://huggingface.co/ggerganov/whisper.cpp, with LAYERSTAGE_WHISPER_MODEL set to the file${model ? ` (${model} was not found)` : ""}`,
       ].filter(Boolean);
-      missing["speech-to-text"] = `Optional: captions timed to your own recordings without an online service. Needs ${needs.join(", and ")}. Or install LayerStage's Python extras instead: ${EXTRAS_INSTALL_GUIDE} Without either, captions use the word timing from the voice generator or a transcription service you connect, and are marked as estimated otherwise.`;
+      missing["speech-to-text"] = `Optional local English transcription: use speech_setup to review and explicitly approve the roughly 83 MiB package. No Python or API account is required. Existing alternatives: ${needs.join(", and ")}. Narration generated with an installed Windows voice already includes native timing.`;
     }
     const earshot = await detectEarshot().catch(() => undefined);
     if (earshot?.available) {
@@ -396,6 +404,32 @@ function rmsOf(s: Float32Array, from = 0, to = s.length): number {
   return b > a ? Math.sqrt(t / (b - a)) : 0;
 }
 
+/** Inspect physical export channels without a mono matrix or integer conversion clipping the evidence. */
+async function stereoSamplePeaks(file: string, ffmpeg: string): Promise<{ peak: number; clipped: number }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(ffmpeg, ["-hide_banner", "-nostdin", "-loglevel", "error", "-i", file, "-t", "600", "-ar", "48000", "-ac", "2", "-f", "f32le", "pipe:1"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    let peak = 0, clipped = 0, remainder = Buffer.alloc(0), stderr = "";
+    const timer = setTimeout(() => child.kill("SIGKILL"), 120_000);
+    child.stdout.on("data", (chunk: Buffer) => {
+      const bytes = remainder.length ? Buffer.concat([remainder, chunk]) : chunk;
+      const end = bytes.length - bytes.length % 4;
+      for (let i = 0; i < end; i += 4) {
+        const value = Math.abs(bytes.readFloatLE(i));
+        if (value > peak) peak = value;
+        if (value >= 0.999) clipped++;
+      }
+      remainder = Buffer.from(bytes.subarray(end));
+    });
+    child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-2000); });
+    child.on("error", (error) => { clearTimeout(timer); reject(error); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0 || remainder.length) reject(new Error(`Could not measure stereo sample peaks: ${stderr || `FFmpeg exited ${code}`}`));
+      else resolve({ peak, clipped });
+    });
+  });
+}
+
 /**
  * Mixes the composition's sound exactly as the exporter does (and each role on its own as a stem),
  * then measures it with FFmpeg's EBU R128 meter and the decoded samples.
@@ -413,7 +447,7 @@ export async function audioReview(store: ProjectStore, compositionId: string, op
     if (c.kind === "video" && asset.has_audio !== true) continue;
     clips.push({ ...c, file: await resolveInside(store.dir, asset.path) });
   }
-  const review: AudioReview = { composition_id: compositionId, method: "Mixed with the exporter's filter graph, measured with FFmpeg ebur128 (integrated loudness, true peak) and the decoded samples. Measured, not listened to.", clipped_samples: 0, stems: [], silences: [], findings };
+  const review: AudioReview = { composition_id: compositionId, method: "Mixed with the exporter's filter graph to unclamped float stereo, measured with FFmpeg ebur128 (integrated loudness, true peak); sample peak/clipping uses physical stereo channels. Mono is used only for RMS, silence and voice balance. Measured, not listened to.", clipped_samples: 0, stems: [], silences: [], findings };
   if (!clips.length) {
     findings.push({ severity: "warning", check: "no_audio", message: "The composition has no sound." });
     return review;
@@ -427,7 +461,7 @@ export async function audioReview(store: ProjectStore, compositionId: string, op
   try {
     const mixTo = async (subset: typeof clips, out: string) => {
       const plan = planAudioMix(subset, comp.duration)!;
-      const r = await ffmpegRun(info.path, ["-hide_banner", "-nostdin", "-y", "-f", "lavfi", "-t", "0.01", "-i", "anullsrc=r=48000:cl=stereo", ...plan.inputs, "-filter_complex", plan.filter, "-map", "[aout]", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", out]);
+      const r = await ffmpegRun(info.path, ["-hide_banner", "-nostdin", "-y", "-f", "lavfi", "-t", "0.01", "-i", "anullsrc=r=48000:cl=stereo", ...plan.inputs, "-filter_complex", plan.filter, "-map", "[aout]", "-ar", "48000", "-ac", "2", "-c:a", "pcm_f32le", out]);
       if (r.code !== 0) throw new Error(`FFmpeg could not mix the audio: ${r.stderr.slice(-400)}`);
     };
     const mix = path.join(tmp, "mix.wav");
@@ -440,13 +474,7 @@ export async function audioReview(store: ProjectStore, compositionId: string, op
     if (P && P !== "-inf") review.true_peak_dbfs = Number(P);
     const rate = 24000;
     const samples = await decodeAudioMono(mix, rate, 600, info.path);
-    let peak = 0;
-    let clipped = 0;
-    for (const v of samples) {
-      const a = Math.abs(v);
-      if (a > peak) peak = a;
-      if (a >= 0.999) clipped++;
-    }
+    const { peak, clipped } = await stereoSamplePeaks(mix, info.path);
     review.sample_peak_dbfs = r2(db(peak));
     review.clipped_samples = clipped;
     if (review.integrated_lufs !== undefined) {

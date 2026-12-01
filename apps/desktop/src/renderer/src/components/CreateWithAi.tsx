@@ -6,13 +6,14 @@ import { preferredRatio, requestedRatio, targetSeconds } from "../studio-target.
  * (built in, offline), then opens the saved project with its Production panel.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Clapperboard, Film, Mic, MonitorPlay, Package, Repeat, Sparkles, Type, User, Tv, FilePlus2, Music, X } from "lucide-react";
+import { Clapperboard, Film, Mic, MonitorPlay, Package, Repeat, Sparkles, Type, User, Tv, FilePlus2, Music, X, ArrowUpRight } from "lucide-react";
 import { FORMAT_SPECS, completeBrief, type BriefInput, type FormatSpec } from "@layerstage/edits";
 import { ASPECT_SIZES, type CreativeFormat, type ProCategory } from "@layerstage/core";
 import type { AgentId } from "@layerstage/agents/types";
 import { useAgent } from "../agent-store.ts";
 import { modelPreference, saveModelPreference } from "../model-preferences.ts";
 import { ModelControls } from "./ModelControls.tsx";
+import { STUDIO_STARTING_POINTS, StudioStartingPoints } from "./StudioStartingPoints.tsx";
 import { usePro } from "./ProPanel.tsx";
 import type { DirectorProgress, PickedMedia } from "../../../shared/api.ts";
 import { CREATE_WITH_AI_DESKTOP_ONLY } from "../backend.ts";
@@ -90,7 +91,7 @@ export function CreativeStudio({ busy, onClose }: { busy: boolean; onClose(): vo
   return (
     <section className="studio-entry" aria-labelledby="studio-heading">
       <header className="studio-entry-copy">
-        <h1 id="studio-heading">AI Creative Studio</h1>
+        <div><p className="studio-eyebrow">Your idea, in motion</p><h1 id="studio-heading">AI Creative Studio</h1><p className="studio-entry-lead">A clear story. A distinct look. Every detail yours.</p></div>
         <button type="button" className="btn small ghost" data-testid="modal-close" disabled={busy} onClick={onClose}>Back to projects</button>
       </header>
       <StudioForm focused promptInput={promptInput} homeBusy={busy} />
@@ -107,6 +108,8 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
   const [prompt, setPrompt] = useState(() => sessionStorage.getItem("layerstage.studio.draft") ?? "");
   const [styles] = useState(readStyles);
   const [styleId, setStyleId] = useState("");
+  const [startingPoint, setStartingPoint] = useState("");
+  const direction = STUDIO_STARTING_POINTS.find((point) => point.id === startingPoint);
   const style = styles.find((item) => item.id === styleId);
   const [chosenAspect, setChosenAspect] = useState<(typeof RATIOS)[number]>();
   const inferred = requestedRatio(prompt) ?? (/\b(reel|shorts)\b/i.test(prompt) ? "9:16" : undefined);
@@ -144,7 +147,7 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
     setBusy(true);
     setError("");
     const model = agent === "codex" ? modelPreference() : undefined;
-    const brief = [prompt.trim(), styleDirection(style)].filter(Boolean).join("\n\n");
+    const brief = [prompt.trim(), direction ? `Creative approach: ${direction.title}. ${direction.direction}` : "", styleDirection(style)].filter(Boolean).join("\n\n");
     try {
       const opened = await backend.proCreate({
         name: name.trim() || (kind === "video" ? "Studio video" : "Studio poster"),
@@ -194,20 +197,34 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
         const files = Array.from(event.dataTransfer.files);
         void backend.dropCreativeMedia(files).then((picked) => { addMedia(picked); setError(picked.length ? "" : "Choose a supported video, image, or audio file."); }, (problem: Error) => setError(problem.message));
       }}>
-      <textarea ref={promptInput} aria-label="Creative brief" data-testid={focused ? "ai-prompt" : "studio-home-prompt"} rows={3}
+      <div className="studio-brief-main">
+      <div className="studio-brief-heading"><span><Sparkles size={15}/> The creative brief</span><span className="muted small">Start with what you want people to feel.</span></div>
+      {direction && <div className="studio-direction-chip">{direction.title}<button type="button" className="icon-button" aria-label="Clear creative approach" onClick={() => setStartingPoint("")}><X size={12}/></button></div>}
+      <textarea ref={promptInput} aria-label="Creative brief" data-testid={focused ? "ai-prompt" : "studio-home-prompt"} rows={5}
         onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && canStart) { event.preventDefault(); void start(); } }}
         maxLength={20_000} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Make a 25-second vertical launch film. Open with the problem, then show the product in action." />
       <div className="row-actions studio-media">
         <button className="btn small ghost" disabled={backend.kind !== "desktop"} onClick={() => void pick("footage")}><Clapperboard size={14} /> Media</button>
         {kind === "video" && <button className="btn small ghost" disabled={backend.kind !== "desktop"} onClick={() => void pick("music")}><Music size={14} /> Audio</button>}
         <button className="btn small ghost" disabled={backend.kind !== "desktop"} onClick={() => void pick("reference")}><Repeat size={14} /> Reference video</button>
-        <span className="tl-spacer" />
-        <button className="btn primary" data-testid={focused ? "ai-start" : "studio-home-start"} disabled={!canStart} onClick={() => void start()}><Sparkles size={14} />{busy ? "Starting…" : kind === "video" && workflow === "collaborative" ? "Plan storyboard" : "Auto Create"}</button>
+        <span className="muted small studio-drop-hint">or drop your files here</span>
       </div>
+      {(media.length > 0 || reference) && <ul className="ai-files">
+        {media.map((file, index) => <li key={`${file.token}-${index}`}><span className="pill">{file.kind}</span><span className="ai-file-name">{file.name}</span><button className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => setMedia((files) => files.filter((_, i) => i !== index))}><X size={13} /></button></li>)}
+        {reference && <li><span className="pill">Reference</span><span className="ai-file-name">{reference.name}</span><button className="icon-button" aria-label="Remove reference" onClick={() => setReference(undefined)}><X size={13} /></button></li>}
+      </ul>}
+      <div className="studio-brief-footer"><div className="studio-create-summary"><strong>{kind === "video" ? `${seconds}-second video` : "Editable poster"}</strong><span>{aspect} · {kind === "video" ? "Native captions and separate audio" : "Native text and image layers"}</span></div>
+      <button className="btn primary studio-create-button" data-testid={focused ? "ai-start" : "studio-home-start"} disabled={!canStart} onClick={() => void start()}>{busy ? "Starting…" : kind === "video" && workflow === "collaborative" ? "Plan storyboard" : "Auto Create"}<ArrowUpRight size={16}/></button></div>
+      {backend.kind === "web" && <p className="muted small">{CREATE_WITH_AI_DESKTOP_ONLY}</p>}
+      {backend.kind === "desktop" && agents.length > 0 && !connected && <p className="warning small">Connect this agent in <button className="link" onClick={() => openSettings("connections")}>Settings</button>.</p>}
+      {error && <p className="warning" role="alert">{error}</p>}
+      </div>
+      <div className="studio-setup">
+      <h2>Production setup</h2><p className="muted small">Shape the output. Keep your own voice.</p>
       <div className="studio-options">
         <div className="studio-output-fields">
         <label className="field"><span className="field-label">Output</span>
-          <select data-testid="studio-kind" value={kind} onChange={(event) => { setKind(event.target.value as typeof kind); setChosenAspect(undefined); }}>
+          <select data-testid="studio-kind" value={kind} onChange={(event) => { setKind(event.target.value as typeof kind); setChosenAspect(undefined); setStartingPoint(""); }}>
             <option value="video">Video</option><option value="image">Image / Poster</option>
           </select>
         </label>
@@ -232,12 +249,6 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
         </label>
       </>}
       </div>
-      {(media.length > 0 || reference) && <ul className="ai-files">
-        {media.map((file, index) => <li key={`${file.token}-${index}`}><span className="pill">{file.kind}</span><span className="ai-file-name">{file.name}</span><button className="icon-button" aria-label={`Remove ${file.name}`} onClick={() => setMedia((files) => files.filter((_, i) => i !== index))}><X size={13} /></button></li>)}
-        {reference && <li><span className="pill">Reference</span><span className="ai-file-name">{reference.name}</span><button className="icon-button" aria-label="Remove reference" onClick={() => setReference(undefined)}><X size={13} /></button></li>}
-      </ul>}
-      {backend.kind === "web" && <p className="muted small">{CREATE_WITH_AI_DESKTOP_ONLY}</p>}
-      {backend.kind === "desktop" && agents.length > 0 && !connected && <p className="warning small">Connect this agent in <button className="link" onClick={() => openSettings("connections")}>Settings</button>.</p>}
       <details className="studio-advanced">
         <summary>Advanced settings</summary>
         {kind === "video" && <label className="field"><span className="field-label">Variants</span>
@@ -251,9 +262,9 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
         <label className="field"><span className="field-label">Project name</span><input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} /></label>
         {kind === "video" && <label className="field"><span className="field-label">Reference link</span><input type="url" value={referenceUrl} maxLength={1000} onChange={(event) => setReferenceUrl(event.target.value)} /></label>}
       </details>
-      {error && <p className="warning" role="alert">{error}</p>}
-
+      </div>
     </fieldset>
+    <StudioStartingPoints selected={startingPoint} disabled={busy || homeBusy} onChoose={(point) => { setStartingPoint(point.id); if (!prompt.trim()) setPrompt(point.example); if (kind !== point.kind) { setKind(point.kind); setChosenAspect(undefined); } promptInput.current?.focus(); }}/>
   </div>;
 }
 

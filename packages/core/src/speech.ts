@@ -175,6 +175,8 @@ const TAIL = 0.15;
 const SPLIT_COST = {
   /** A chunk that ends on a function word without punctuation, before the last word. */
   functionWordEnd: 1000,
+  /** Avoid breaking immediately after a short article-led phrase when the next content word fits. */
+  articleContinuation: 4,
   /** A single-word chunk whose word is not emphasised, does not follow a pause and is not a number marker like "One:". */
   orphan: 100,
   /** A chunk displayed for less than minDuration before the next spoken word. */
@@ -242,6 +244,7 @@ function splitCaptions(ws: readonly TimedSpeechWord[], o: CaptionLimits): [numbe
       const available = ws[j + 1] ? Math.max(0, ws[j + 1]!.start - w.start) : Infinity;
       const intentionalWord = count === 1 && (o.emphasis.has(w.i) || numberMarker(w.text));
       const shortfall = !intentionalWord && o.minDuration > 0 ? Math.max(0, 1 - available / o.minDuration) : 0;
+      const articleContinuation = j > i && j < n - 1 && !CAPTION_BREAK.test(ws[j]!.text) && !paused[j + 1] && /^(a|an|the)$/.test(bareWord(ws[j - 1]!.text)) && !opensPhrase(ws[j + 1]!.text);
       const cost =
         best[i]! +
         SPLIT_COST.chunk +
@@ -250,6 +253,7 @@ function splitCaptions(ws: readonly TimedSpeechWord[], o: CaptionLimits): [numbe
         (orphan ? SPLIT_COST.orphan : 0) +
         shortfall * SPLIT_COST.shortDisplay +
         (j < n - 1 && opensPhrase(ws[j]!.text) ? SPLIT_COST.functionWordEnd : 0) +
+        (articleContinuation ? SPLIT_COST.articleContinuation : 0) +
         (chars / o.maxChars) ** 2;
       if (cost < best[j + 1]!) {
         best[j + 1] = cost;

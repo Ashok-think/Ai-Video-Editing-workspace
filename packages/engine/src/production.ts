@@ -40,6 +40,7 @@ import { importMediaFile } from "./import.ts";
 import { sampleFrames } from "./analyze.ts";
 import { resolveInside } from "./paths.ts";
 import type { ProjectStore } from "./store.ts";
+import { copySceneTextEvidence } from "./scene-text-evidence.ts";
 
 export const PRODUCTIONS_DIR = "creative/productions";
 export const SCENE_CACHE_DIR = "creative/cache";
@@ -54,6 +55,7 @@ export interface SceneRenderJob {
   duration: number;
   out: string;
   poster?: { at: number; file: string };
+  text_review?: false | { samples?: number; frames?: number[]; min_text_px?: number };
 }
 
 export interface SceneRenderOutcome {
@@ -62,6 +64,8 @@ export interface SceneRenderOutcome {
   ms: number;
   error?: string;
   blocked: string[];
+  text_review?: string;
+  text_review_error?: string;
 }
 
 /** The sandboxed renderer command: LAYERSTAGE_SCENE_RENDERER is a JSON array (set by the desktop app for its MCP servers and agents). */
@@ -156,7 +160,7 @@ export interface ProductionBindings {
 /** Cache file of one scene render: keyed by the scene source, its values and the output size, shared by import and rerender. */
 async function sceneCacheFile(projectDir: string, sceneId: string, root: string, params: Record<string, unknown>, width: number, height: number, fps: number, duration: number, entry = "index.html"): Promise<{ file: string; key: string }> {
   const sorted = Object.fromEntries(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)));
-  const key = createHash("sha256").update(await hashTree(root)).update(JSON.stringify(["html-renderer-1", entry, width, height, fps, duration, sorted])).digest("hex").slice(0, 16);
+  const key = createHash("sha256").update(await hashTree(root)).update(JSON.stringify(["html-renderer-2-text-review", entry, width, height, fps, duration, sorted])).digest("hex").slice(0, 16);
   return { file: path.join(projectDir, SCENE_CACHE_DIR, `${sceneId}-${key}.mp4`), key };
 }
 
@@ -169,6 +173,7 @@ export async function cacheSceneRender(projectDir: string, sceneId: string, root
   const { file: out } = await sceneCacheFile(projectDir, sceneId, root, params, width, height, fps, duration, entry);
   await mkdir(path.dirname(out), { recursive: true });
   await copyFile(file, out);
+  await copySceneTextEvidence(file, out, { width, height });
   return out;
 }
 
@@ -298,8 +303,11 @@ export async function importProduction(store: ProjectStore, packageDir: string, 
       if (r.blocked.length) notes.push(`Scene "${s.name}" tried to load ${r.blocked.length} blocked address(es), for example ${r.blocked[0]}`);
     }
     file ??= path.join(kept, s.render!);
+    await copySceneTextEvidence(file, file, { width: m.stage.width, height: m.stage.height });
     const imp = await importMediaFile(store, file, { name: `scene-${s.id}` });
     if (!imp.result.ok) return { ok: false, notes, issues: [`scene ${s.id}: ${imp.result.issues[0]?.message ?? imp.result.reason}`], scenes };
+    const importedAsset = imp.result.project.assets[imp.asset_id]!;
+    await copySceneTextEvidence(file, await resolveInside(store.dir, importedAsset.path), { width: importedAsset.width ?? m.stage.width, height: importedAsset.height ?? m.stage.height });
     sceneAsset.set(s.id, { asset_id: imp.asset_id, by, params });
     scenes.push({ id: s.id, node_id: "", renderer: s.renderer, rendered_by: by, ...(ms !== undefined ? { ms } : {}) });
   }
@@ -557,13 +565,19 @@ export async function rerenderScene(store: ProjectStore, nodeId: string, values:
     const r = await (options.render ?? ((job) => renderSceneProcess(job, { ...(options.signal ? { signal: options.signal } : {}) })))({ root, entry: b.entry, params, width: b.width, height: b.height, fps: b.fps, duration: b.duration, out: tmp });
     if (!r.ok) {
       await rm(tmp, { force: true });
+      await rm(`${tmp}.text-review.json`, { force: true });
       return { ok: false, cached: false, ms: Date.now() - started, error: r.error ?? "Render failed" };
     }
     await copyFile(tmp, out);
+    await copySceneTextEvidence(tmp, out, { width: b.width, height: b.height });
     await rm(tmp, { force: true });
+    await rm(`${tmp}.text-review.json`, { force: true });
   }
+  await copySceneTextEvidence(out, out, { width: b.width, height: b.height });
   const imp = await importMediaFile(store, out, { name: `scene-${b.scene_id}-${key.slice(0, 6)}` });
   if (!imp.result.ok) return { ok: false, cached, ms: Date.now() - started, error: imp.result.issues[0]?.message ?? imp.result.reason };
+  const importedAsset = imp.result.project.assets[imp.asset_id]!;
+  await copySceneTextEvidence(out, await resolveInside(store.dir, importedAsset.path), { width: importedAsset.width ?? b.width, height: importedAsset.height ?? b.height });
   const result = await store.update(
     (p) => {
       const node = findComposition(p, b.composition_id)?.nodes.find((n) => n.node_id === nodeId);

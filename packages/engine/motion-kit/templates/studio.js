@@ -281,15 +281,20 @@
   /** Brand, list index and a progress bar for the whole video (outside the camera layer). */
   D.hud = (tl, root) => {
     const brand = h("div", "studio-hud-brand", null, root);
+    brand.setAttribute("data-layerstage-id", "studio-brand");
     const dot = h("span", "studio-hud-dot", null, brand);
     h("span", null, null, brand, S.hud.brand);
-    if (S.hud.index) h("div", "studio-hud-idx", null, root, S.hud.index);
+    if (S.hud.index) h("div", "studio-hud-idx", null, root, S.hud.index).setAttribute("data-layerstage-id", "studio-index");
     const track = h("div", "studio-hud-track", null, root);
     const fill = h("div", "studio-hud-fill", null, track);
     tl.keys(fill, "width", [[0, (936 * S.start) / S.total], [S.duration, (936 * (S.start + S.duration)) / S.total, "linear"]]);
     if (S.beats.length) LSM.beatPulse(tl, dot, { beats: S.beats, amount: 0.6, glow: 0.7, decay: 0.3 });
   };
-  D.credit = (root, text) => h("div", "studio-credit", null, root, text);
+  D.credit = (root, text) => {
+    const el = h("div", "studio-credit", null, root, text);
+    el.setAttribute("data-layerstage-id", "studio-credit");
+    return el;
+  };
 
   /**
    * Hard cuts on the planned subshots: each subshot is a new framing of the same scene with a slow creep.
@@ -342,8 +347,13 @@
         if (out.world) D.camera(tl, out.world, out.camera);
         D.hud(tl, root);
         if (S.credit) D.credit(root, S.credit);
-        LSM.grain(tl, root, { amount: S.look.palette.grain, seed: S.seed + 1 });
+        const texture = LSM.p("grain", S.look.palette.grain);
+        const grain = typeof texture === "number" && Number.isFinite(texture) ? Math.max(0, Math.min(0.08, texture)) : S.look.palette.grain;
+        if (grain > 0) LSM.grain(tl, root, { amount: grain, seed: S.seed + 1 });
       },
     });
+    // Sample the actual visual and spoken handovers as well as uniform frames.
+    const cueTimes = Object.values(S.cues || {}).flat().filter(Number.isFinite);
+    window.layerstage.reviewTimes = [...new Set([0, ...(S.cuts || []).map((c) => c.t), ...cueTimes, S.duration])].filter((t) => t >= 0 && t <= S.duration).sort((a, b) => a - b);
   };
 })();

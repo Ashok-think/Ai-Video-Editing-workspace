@@ -29,7 +29,11 @@
       const cy = f[1] + f[3] / 2;
       pics.forEach((p, i) => {
         const layer = LSM.h("div", "studio-fill", null, card);
-        const im = D.img(layer, p.src, { objectPosition: `${cx}% ${cy}%`, transformOrigin: `${cx}% ${cy}%` });
+        // Each source owns its focus; a second subject must not inherit the first picture's crop.
+        const own = p.focus || [30, 25, 40, 50];
+        const px = own[0] + own[2] / 2;
+        const py = own[1] + own[3] / 2;
+        const im = D.img(layer, p.src, { objectPosition: `${px}% ${py}%`, transformOrigin: `${px}% ${py}%` });
         tl.to(im, { start: 0, dur: S.duration, ease: "linear", from: { scale: 1.04 }, to: { scale: 1.14 } });
         if (i === 1) {
           tl.set(layer, 0, { opacity: 0 });

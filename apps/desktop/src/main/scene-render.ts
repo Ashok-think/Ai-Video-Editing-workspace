@@ -24,6 +24,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { BrowserWindow, app, session } from "electron";
 import { resolveFfmpeg } from "@layerstage/engine";
 import { SCENE_ASSETS_READY } from "./scene-assets.ts";
+import { sceneTextReport, sceneTextReviewScript, sceneTextSampleFrames, type SceneTextFrame } from "./scene-text-review.ts";
 
 export interface SceneRenderRequest {
   /** Folder the scene may read; nothing outside it loads. */
@@ -40,6 +41,8 @@ export interface SceneRenderRequest {
   /** Also write a PNG of this moment (seconds), for previews. */
   poster?: { at: number; file: string };
   frameTimeoutMs?: number;
+  /** Bounded DOM/SVG layout evidence beside the MP4. Enabled by default. */
+  text_review?: false | { samples?: number; frames?: number[]; min_text_px?: number };
 }
 
 export interface SceneRenderResult {
@@ -48,6 +51,9 @@ export interface SceneRenderResult {
   ms: number;
   error?: string;
   blocked: string[];
+  /** Optional local sidecar, never a replacement for reviewing rendered pixels. */
+  text_review?: string;
+  text_review_error?: string;
 }
 
 const inside = (root: string, file: string) => {
@@ -112,21 +118,25 @@ export async function renderHtmlScene(req: SceneRenderRequest): Promise<SceneRen
     win.setContentSize(req.width, req.height);
     await withTimeout(win.loadURL(url), 60_000, "Loading the scene");
     const timeout = req.frameTimeoutMs ?? 10_000;
-    await withTimeout(
+    const reviewTimes: number[] = await withTimeout(
       win.webContents.executeJavaScript(`(async () => {
         window.layerstage = window.layerstage || {};
         window.layerstage.params = window.layerstage.params || ${JSON.stringify(req.params)};
         if (window.layerstage.ready) await window.layerstage.ready;
         if (document.fonts && document.fonts.ready) await document.fonts.ready;
-        return true;
+        return Array.isArray(window.layerstage.reviewTimes) ? window.layerstage.reviewTimes.slice(0, 12).filter((time) => Number.isFinite(time)) : [];
       })()`),
       timeout * 3,
       "Preparing the scene",
     );
     const total = Math.max(1, Math.round(req.duration * req.fps));
+    const review = req.text_review === false ? undefined : req.text_review ?? {};
+    const sampleFrames = new Set(review ? sceneTextSampleFrames(total, review.samples, [...(review.frames ?? []), ...reviewTimes.map((time) => time * req.fps)]) : []);
+    const textFrames: SceneTextFrame[] = [];
     for (let i = 0; i < total; i++) {
       const t = i / req.fps;
-      await withTimeout(
+      const inspectText = sampleFrames.has(i);
+      const textFrame: SceneTextFrame | boolean = await withTimeout(
         win.webContents.executeJavaScript(`(async () => {
           const t = ${t};
           const ls = window.layerstage;
@@ -134,11 +144,13 @@ export async function renderHtmlScene(req: SceneRenderRequest): Promise<SceneRen
           else for (const a of document.getAnimations()) { a.pause(); a.currentTime = t * 1000; }
           await ${SCENE_ASSETS_READY};
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          return true;
+          ${inspectText ? `try { return ${sceneTextReviewScript(i, t, req.width, req.height, review?.min_text_px)}; }
+          catch (error) { return { frame: ${i}, time: ${t}, elements: [], font_failures: [], findings: [], truncated: false, error: String(error).slice(0, 300) }; }` : "return true;"}
         })()`),
         timeout,
         `Frame ${i + 1}`,
       );
+      if (inspectText && typeof textFrame === "object") textFrames.push(textFrame);
       win.webContents.invalidate();
       let image = await win.webContents.capturePage({ x: 0, y: 0, width: req.width, height: req.height });
       const size = image.getSize();
@@ -154,7 +166,18 @@ export async function renderHtmlScene(req: SceneRenderRequest): Promise<SceneRen
     enc.stdin.end();
     const code = await encDone;
     if (code !== 0) throw new Error(`Encoding failed: ${encErr.trim()}`);
-    return { ok: true, frames, ms: Date.now() - started, blocked };
+    let textReviewFile: string | undefined;
+    let textReviewError: string | undefined;
+    if (review) {
+      try {
+        textReviewFile = `${req.out}.text-review.json`;
+        await writeFile(textReviewFile, JSON.stringify(sceneTextReport({ width: req.width, height: req.height, fps: req.fps }, textFrames)));
+      } catch (error) {
+        textReviewFile = undefined;
+        textReviewError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    return { ok: true, frames, ms: Date.now() - started, blocked, ...(textReviewFile && { text_review: textReviewFile }), ...(textReviewError && { text_review_error: textReviewError }) };
   } catch (error) {
     enc.stdin.destroy();
     enc.kill("SIGKILL");

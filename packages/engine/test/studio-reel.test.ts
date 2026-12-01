@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { SoundAsset } from "@layerstage/edits";
 import { STUDIO_TEMPLATES, STUDIO_TEMPLATE_IDS, studioTemplateCatalog, type CueInput } from "../src/studio-templates.ts";
-import { STUDIO_TEMPLATES_DIR, checkReelSpec, envelopeBars, eventSound, findPhrase, hudBrand, planReel, prepareWords, punctuateWords, reelTokens, sceneHtml, type ReelContext, type ReelSpec, type ReelWord } from "../src/studio-reel.ts";
+import { STUDIO_TEMPLATES_DIR, checkReelSpec, envelopeBars, eventSound, findPhrase, hudBrand, planReel, prepareWords, punctuateWords, reelTokens, resolveLook, sceneHtml, type ReelContext, type ReelSpec, type ReelWord } from "../src/studio-reel.ts";
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 /** Words spoken at a steady pace, with a breath after commas and full stops. */
@@ -46,7 +46,7 @@ const wordAt = (text: string) => WORDS.find((w) => w.text.replace(/[,.]$/, "") =
 
 describe("studio templates", () => {
   it("registers every template with a script, valid slots, timing and sounds whose cues it produces", async () => {
-    expect(STUDIO_TEMPLATE_IDS.length).toBe(15);
+    expect(STUDIO_TEMPLATE_IDS.length).toBe(17);
     const files = await readdir(STUDIO_TEMPLATES_DIR);
     for (const id of STUDIO_TEMPLATE_IDS) {
       const t = STUDIO_TEMPLATES[id];
@@ -80,9 +80,42 @@ describe("studio templates", () => {
       if (f.endsWith(".css")) for (const m of src.matchAll(/(\d+)px var\(--lsm-font/g)) expect(Number(m[1]), `${f}: text under 34 px`).toBeGreaterThanOrEqual(34);
     }
   });
+
+  it("anchors original editorial detail and diagram highlights to supplied speech spans", () => {
+    const input: CueInput = { duration: 6, emphasis: [2.1], spans: { title: [0.1, 1], items: [[1.2, 1.8], [2.8, 3.4], [4.3, 5.1]] }, words: [], beats: [], downbeats: [], slots: { title: "A real process", items: ["Input", "Transform", "Output"] } };
+    expect(STUDIO_TEMPLATES["editorial-frame"].cues(input)).toEqual({ detail: 2.1 });
+    expect(STUDIO_TEMPLATES["diagram-flow"].cues(input)).toEqual({ items: [1.15, 2.75, 4.25] });
+    expect(STUDIO_TEMPLATES["editorial-frame"].visual.requires_asset_for).toContain("proof");
+    expect(STUDIO_TEMPLATES["editorial-frame"].images.max).toBe(1);
+    expect(STUDIO_TEMPLATES["diagram-flow"].images.max).toBe(0);
+  });
 });
 
 describe("studio reel spec", () => {
+  it("keeps legacy texture defaults and bounds an explicit clean look", () => {
+    expect(resolveLook().palette.grain).toBe(0.035);
+    expect(resolveLook({ grain: 0 }).palette.grain).toBe(0);
+    expect(resolveLook().palette.grain).toBe(0.035);
+    expect(checkReelSpec(spec({ look: { grain: 0.08 } })).ok).toBe(true);
+    for (const grain of [-0.001, 0.081, NaN, Infinity]) {
+      expect(checkReelSpec(spec({ look: { grain } })).ok).toBe(false);
+      expect(() => resolveLook({ grain })).toThrow(/grain/);
+    }
+  });
+
+  it("preserves overview framing and carries an explicit detail choice into editable scene defaults", () => {
+    const old = spec({ segments: [{ id: "proof", template: "editorial-frame", title: "Real source" }] });
+    expect(planReel(old, ctx()).scenes[0]!.framing).toBe("overview");
+    const detail = spec({ look: { grain: 0 }, segments: [{ ...old.segments[0]!, framing: "detail" }] });
+    expect(checkReelSpec(detail).ok).toBe(true);
+    const scene = planReel(detail, ctx()).scenes[0]!;
+    expect(scene.framing).toBe("detail");
+    expect(scene.look.palette.grain).toBe(0);
+    expect(sceneHtml(scene)).toContain('"grain":0,"framing":"detail"');
+    for (const framing of ["crop", ["detail"], true]) expect(checkReelSpec({ ...detail, segments: [{ ...detail.segments[0], framing }] }).ok).toBe(false);
+    expect(checkReelSpec({ ...detail, segments: [{ id: "wrong", template: "hook-title", title: "T", framing: "detail" }] }).ok).toBe(false);
+  });
+
   it("reports unknown templates, missing slots, duplicate ids and pictures without a licence", () => {
     const bad = checkReelSpec({
       title: "x",
@@ -170,6 +203,20 @@ describe("planReel", () => {
     const disabled = planReel(spec({ captions: false }), ctx());
     expect(disabled.captions).toEqual([]);
     expect(disabled.segments.every((s) => !s.captions)).toBe(true);
+  });
+
+  it("keeps a sentence-final native onset tail from creating an orphan caption, across a picture cut", () => {
+    const tokens = "LayerStage turns a clear idea into an editable video.".split(" ");
+    const starts = [0.1, 0.79, 1.13, 1.195, 1.53, 1.925, 2.24, 2.395, 2.835, 4.1];
+    const words = tokens.map((text, i) => ({ text, start: starts[i]!, end: starts[i + 1]! }));
+    const input = spec({ duration: 5, narration: { text: tokens.join(" ") }, segments: [
+      { id: "opening", template: "voice-wave", title: "Your idea" },
+      { id: "reveal", template: "voice-wave", title: "Editable video", at: "into an editable video" },
+    ] });
+    const plan = planReel(input, ctx({ words, narration_seconds: 4.1 }));
+    expect(plan.captions.map((c) => c.text)).toEqual(["LayerStage turns a clear idea", "Into an editable video"]);
+    expect(plan.captions.some((c) => c.start < plan.segments[1]!.start && c.start + c.duration > plan.segments[1]!.start)).toBe(true);
+    expect(plan.captions.every((c) => c.text.split(" ").length > 1)).toBe(true);
   });
 
   it("anchors every sound to what happens on screen and lands its hit on it", () => {

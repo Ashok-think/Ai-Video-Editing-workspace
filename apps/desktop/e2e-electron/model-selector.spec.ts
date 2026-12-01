@@ -63,7 +63,7 @@ test(`Codex model selection reaches the ${real ? "authenticated" : "scripted"} A
     await page.getByTestId("chat-effort").selectOption(nextEffort.id);
     await expect(page.getByTestId("turn-model").last()).toContainText(`Active model ${first.id} · ${firstEffort.id}`);
     await expect(page.getByTestId("agent-reply").last()).toContainText(real ? "LAYERSTAGE-ACP-ONE" : `Provider received ${first.id} with ${firstEffort.id}.`, { timeout: 90_000 });
-    await expect(page.getByTestId("steps-toggle").last()).toContainText("Worked", { timeout: 90_000 });
+    await expect(page.getByTestId("steps-toggle").last()).toContainText("Completed", { timeout: 90_000 });
     await send("LAYERSTAGE-ACP-TWO");
     await expect(page.getByTestId("agent-reply").last()).toContainText(real ? "LAYERSTAGE-ACP-TWO" : `Provider received ${next.id} with ${nextEffort.id}.`, { timeout: 90_000 });
     await expect(page.getByTestId("turn-model").last()).toContainText(`Active model ${next.id} · ${nextEffort.id}`);

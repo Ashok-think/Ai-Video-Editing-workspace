@@ -1,7 +1,7 @@
 /*
  * Studio template "search-grid" (original code for LayerStage, motion kit v2).
- * A search bar types the query, a grid of results opens on the first emphasised word, one is boxed
- * on the second and grows to fill the frame. Results are pictures, else tinted cards with labels.
+ * A populated result grid establishes the visual subject while the query types. Results brighten
+ * on the first emphasised word; the chosen source grows continuously out of the grid on the second.
  */
 (function () {
   "use strict";
@@ -31,15 +31,19 @@
       const left = 72 + (i % cols) * 318;
       const tp = top + Math.floor(i / cols) * 330;
       const t = LSM.h("div", "studio-card", { left: `${left}px`, top: `${tp}px`, width: `${tw}px`, height: `${th}px` }, world);
+      t.setAttribute("data-layerstage-id", `search-result-${i}`);
       const pic = pics.length ? pics[i % pics.length] : null;
       if (pic) D.img(t, pic.src);
       else D.art(t, i, labels[i] || "");
       t.home = [left, tp];
       tiles.push(t);
-      LSM.maskReveal(tl, t, { at: reveal + i * 0.06, dur: 0.35, shape: "iris", ease: "expoOut" });
+      LSM.maskReveal(tl, t, { at: -0.45 + i * 0.03, dur: 0.4, shape: "wipe-up", ease: "expoOut" });
+      tl.to(t, { start: reveal + i * 0.03, dur: 0.18, ease: "linear", from: { opacity: 0.62 }, to: { opacity: 1 } });
     }
     const pickI = Math.min(1, tiles.length - 1);
     const pick = tiles[pickI];
+    // The selected card intentionally expands across the sibling results.
+    pick.setAttribute("data-layerstage-allow-overlap", tiles.map((_, i) => `search-result-${i}`).join(" "));
     const sel = D.cue("pick", reveal + 0.6);
     const grow = D.cue("grow", sel + 0.42);
     const [hx, hy] = pick.home;

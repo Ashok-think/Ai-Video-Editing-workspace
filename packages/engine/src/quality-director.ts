@@ -48,6 +48,8 @@ import { LocalRenderer } from "./renderer.ts";
 import { measureSound, verifyRenderedSync, type SyncReport } from "./sound-library.ts";
 import { writeAtomic, type ProjectStore } from "./store.ts";
 import { visualReview, type VisualReview, type VisualReviewScene } from "./visual-review.ts";
+import { sceneBindings } from "./production.ts";
+import { reviewSceneTextEvidence, type SceneTextQuality } from "./scene-text-evidence.ts";
 
 export type QualityEnergy = "low" | "mid" | "high";
 
@@ -536,10 +538,17 @@ export async function qualityReview(store: ProjectStore, compositionId: string, 
   // ---------------------------------------------------------------- picture
   let visual: VisualReview | undefined;
   let pictureOk = false;
+  let sceneText: SceneTextQuality | undefined;
   if (!skip.has("visual")) {
+    const sourceNodeIds = (await sceneBindings(store.dir)).flatMap(({ production }) => production.scenes.filter((scene) => scene.renderer === "html" && scene.composition_id === compositionId).map((scene) => scene.node_id));
     const renderer = new LocalRenderer(store.dir, opts.ffmpegPath);
     try {
       await renderer.prepare(project);
+      sceneText = await reviewSceneTextEvidence(store.dir, project, compositionId, sourceNodeIds, (tick) => evaluateComposition(project, compositionId, tick).items.flatMap((item) => {
+        if (item.type !== "text") return [];
+        const box = glyphBox(item, (line) => renderer.measureLine(project, { asset_id: item.font.asset_id }, line, item.size, item.letter_spacing));
+        return [{ node_id: item.node_id, text: item.content, caption: captionIds.has(item.node_id), x: box.x, y: box.y, width: box.w, height: box.h, opacity: item.opacity, rotation: item.rotation }];
+      }));
       const n = Math.max(2, Math.floor(seconds * fps));
       const grid = Array.from({ length: n }, (_, i) => tickAt(i / fps));
       const sceneStarts = (scenes.length && scenes[0]!.start <= 1e-3 ? scenes : [{ id: "opening", start: 0, end: scenes[0]?.start ?? seconds, name: "Opening" }, ...scenes]).filter((s, i, all) => i === 0 || Math.abs(s.start - all[i - 1]!.start) > 1e-3);
@@ -691,6 +700,11 @@ export async function qualityReview(store: ProjectStore, compositionId: string, 
     } finally {
       renderer.dispose();
     }
+    if (!sceneText) sceneText = await reviewSceneTextEvidence(store.dir, project, compositionId, sourceNodeIds);
+    requests.push(...sceneText.requests);
+    notes.push(...sceneText.notes);
+    measured.scene_text = sceneText.measured;
+    method.push("Source-scene text: bounded DOM/SVG character-layout evidence stamped with the active media SHA-256 and dimensions. Local sample times are offset by clip start minus source trim; native text comparison requires matching unrotated full-stage geometry. Missing, stale, malformed and incomplete evidence is reported explicitly.");
 
     // visualReview: technical checks, repeated compositions, reference differences and editorial notes.
     try {
@@ -857,7 +871,7 @@ export async function qualityReview(store: ProjectStore, compositionId: string, 
     }
     measured.audio = { integrated_lufs: audio.integrated_lufs ?? null, true_peak_dbfs: audio.true_peak_dbfs ?? null, sample_peak_dbfs: audio.sample_peak_dbfs ?? null, clipped_samples: audio.clipped_samples, music_under_voice_db: audio.music_under_voice_db ?? null, stems: audio.stems.map((s) => ({ role: s.role, clips: s.clips, rms_dbfs: s.rms_dbfs })), silences: audio.silences };
   }
-  if (skip.size < 2 && !pictureOk && !visual && !audio) throw new Error(`Nothing could be measured: ${notes.join(" ")}`);
+  if (skip.size < 2 && !pictureOk && !visual && !audio && !sceneText?.measured.sampled_frames) throw new Error(`Nothing could be measured: ${notes.join(" ")}`);
 
   // ---------------------------------------------------------------- order, ids and bookkeeping
   requests.sort((a, b) => a.at - b.at || (a.severity === b.severity ? 0 : a.severity === "fix" ? -1 : 1));

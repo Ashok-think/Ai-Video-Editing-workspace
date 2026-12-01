@@ -20,10 +20,10 @@
       const pf = D.fit(punchText, { size: 240, min: 90, width: 948, maxLines: 2 });
       let y = 620;
       if (p.lead) {
-        const lead = D.kt(tl, A, { text: p.lead, style: "mask-up", at: -0.12, x: 72, y, size: 110, min: 54, width: 936, maxLines: 3, maxHeight: 360 });
+        const lead = D.kt(tl, A, { text: p.lead, style: "mask-up", at: -0.36, stagger: 0.018, x: 72, y, size: 110, min: 54, width: 936, maxLines: 3, maxHeight: 360 });
         y += lead.h + 20;
       }
-      const pe = D.kt(tl, A, { text: punchText, style: "scale-pop", at: punchAt - 0.08, x: 66, y, size: pf.size, width: 948, maxLines: 2, color: "var(--lsm-accent)" });
+      const pe = D.kt(tl, A, { text: punchText, style: "scale-pop", at: p.lead ? punchAt - 0.08 : -0.25, x: 66, y, size: pf.size, width: 948, maxLines: 2, color: "var(--lsm-accent)" });
       LSM.wordHit(tl, pe.words[0], { at: punchAt, scale: 1.1 });
       camera.punches.push({ at: punchAt, scale: 1.04, dur: 0.4 });
       LSM.transition(tl, { from: A, to: B, at: lockup, kind: "zoom-through", dur: 0.45 });

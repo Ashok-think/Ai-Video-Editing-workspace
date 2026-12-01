@@ -14,6 +14,7 @@ import { findComposition, validateManifest, type Project } from "@layerstage/cor
 import { newProject } from "@layerstage/edits";
 import { ProjectStore, importProduction, rerenderScene, resolveFfmpeg, sceneInfo, type SceneRenderJob } from "../src/index.ts";
 import { exampleDir } from "./helpers.ts";
+import { readSceneTextEvidence, type SceneTextReport } from "../src/scene-text-evidence.ts";
 
 const dirs: string[] = [];
 let pkg: string;
@@ -140,6 +141,50 @@ describe("production import and scene rerender", () => {
     expect(back).toMatchObject({ ok: true, cached: true });
     expect(renders.length).toBe(n0 + 1);
     expect((await sceneInfo(store, sceneNode))!.values.accent).toBe("#ff5a36");
+  }, 120_000);
+
+  it("retains the matching text inspection through import, rerender, cache reuse and undo", async () => {
+    const renderWithEvidence = async (job: SceneRenderJob) => {
+      const result = await fakeRender(job);
+      const bounds = { x: 10, y: 20, width: 80, height: 30 };
+      const report: SceneTextReport = { schema_version: 1, stage: { width: job.width, height: job.height, fps: job.fps },
+        sampled_frames: [{ frame: 30, time: 1, elements: [{ element_id: "headline", identity: "declared", text: String(job.params.word), font_family: "Arial", font_px: 32, rendered_text_px: 32, bounds, glyph_boxes: [bounds], visible_glyph_boxes: [bounds], visible_glyphs: 1, clipped_glyphs: 0 }], font_failures: [], findings: [], truncated: false }], findings: [], limitations: ["Synthetic layout evidence for propagation testing; not a visual quality result."] };
+      await writeFile(job.out + ".text-review.json", JSON.stringify(report));
+      return result;
+    };
+    const store = await newStore();
+    const imported = await importProduction(store, pkg, { actor: "test", render: renderWithEvidence });
+    expect(imported.ok).toBe(true);
+    const nodeId = imported.scenes[0]!.node_id;
+    const activeAsset = () => {
+      const node = findComposition(store.project, imported.composition_id!)!.nodes.find((n) => n.node_id === nodeId)!;
+      if (node.type !== "video") throw new Error("Expected source scene clip");
+      return { id: node.asset_id, asset: store.project.assets[node.asset_id]! };
+    };
+    const check = async (word: string) => {
+      const { asset } = activeAsset();
+      const evidence = await readSceneTextEvidence(path.join(store.dir, asset.path), { sha256: asset.sha256, width: asset.width!, height: asset.height! });
+      expect(evidence.status).toBe("complete");
+      expect("report" in evidence && evidence.report.sampled_frames[0]!.elements[0]!.text).toBe(word);
+    };
+    const original = activeAsset().id;
+    await check("EDIT");
+    expect(await rerenderScene(store, nodeId, { accent: "#00ff00", word: "YOURS" }, { actor: "test", render: renderWithEvidence })).toMatchObject({ ok: true, cached: false });
+    const revised = activeAsset().id;
+    expect(revised).not.toBe(original);
+    await check("YOURS");
+    const renderCount = renders.length;
+    expect(await rerenderScene(store, nodeId, { accent: "#ff5a36", word: "EDIT" }, { actor: "test", render: renderWithEvidence })).toMatchObject({ ok: true, cached: true });
+    expect(renders.length).toBe(renderCount);
+    await check("EDIT");
+    // Native undo changes the selected immutable asset; it must select its own
+    // inspection instead of a latest-per-scene sidecar that would show EDIT.
+    const selection = await store.update(() => [{ op: "update_node", node_id: nodeId, set: { asset_id: revised } }], { actor: "test", message: "Select revised render" });
+    expect(selection.ok).toBe(true);
+    await check("YOURS");
+    if (!selection.ok) throw new Error("Could not select revised render");
+    expect((await store.apply(selection.inverse)).ok).toBe(true);
+    await check("EDIT");
   }, 120_000);
 
   it("refuses a package with missing files and changes nothing", async () => {

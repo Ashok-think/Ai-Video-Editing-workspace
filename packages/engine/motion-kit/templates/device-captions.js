@@ -21,7 +21,10 @@
       y: py,
       width: pw,
       content(screen) {
-        if (pic) D.img(screen, pic.src);
+        if (pic) {
+          const focus = pic.focus || [0, 0, 100, 100];
+          D.img(screen, pic.src, { objectPosition: `${focus[0] + focus[2] / 2}% ${focus[1] + focus[3] / 2}%` });
+        }
         else D.presenter(screen);
         LSM.h("div", null, { position: "absolute", left: "0", right: "0", bottom: "0", height: "42%", background: "linear-gradient(180deg, transparent, rgba(0,0,0,0.62))" }, screen);
       },

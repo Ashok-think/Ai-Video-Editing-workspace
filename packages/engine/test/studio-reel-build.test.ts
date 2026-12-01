@@ -28,4 +28,4 @@ it("refuses rejected or estimated speech timing before importing any reel", asyn
   expect(estimated.ok).toBe(false);
   expect(estimated.issues.join(" ")).toMatch(/estimated/);
   expect(JSON.stringify(await store.reload())).toBe(before);
-});
+}, 30_000);

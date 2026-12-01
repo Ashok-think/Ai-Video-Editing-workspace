@@ -2,7 +2,8 @@
  * MCP tools for the semantic speech timeline.
  *
  *   speech_timeline_import  a transcript or alignment (ElevenLabs, whisper.cpp, OpenAI, a word list) for an audio asset or file, checked against the sound and saved
- *   speech_transcribe       local transcription with whisper.cpp (FFmpeg's whisper filter or whisper-cli); never downloads a model
+ *   speech_setup            status or explicitly approved installation of the optional English transcription package
+ *   speech_transcribe       local transcription with the verified package, existing Python extras, or configured whisper.cpp; never downloads a model
  *   speech_captions         caption chunks from a saved timeline, with emphasis, and a captions_add-ready word list
  *   speech_semantic         lexicon mentions, words to emphasise and speech events to cut on
  *   subshot_plan            subshots inside shots on the speech, music and picture clocks
@@ -18,11 +19,10 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { Id, TICKS_PER_SECOND } from "@layerstage/core";
 import { planSubshots } from "@layerstage/edits";
 import { AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, probeMedia, type ProjectStore } from "@layerstage/engine";
-// Source paths until @layerstage/core, @layerstage/edits and @layerstage/engine export these modules from their index.
 import { SPEECH_PROVIDERS, groupCaptions, type SpeechProvider, type SpeechTimeline } from "@layerstage/core";
 import { emphasisWords, findMentions, speechEvents, type LexiconEntry } from "@layerstage/edits";
 import { sha256File } from "@layerstage/engine";
-import { WhisperUnavailableError, detectExtras, transcribeLocal, importSpeechJson, loadSpeechTimeline, saveSpeechTimeline, transcribeWithWhisper, validateSpeechTimeline, type SpeechAudio } from "@layerstage/engine";
+import { WhisperUnavailableError, detectExtras, resourceStatus, installManagedSpeech, transcribeLocal, importSpeechJson, loadSpeechTimeline, saveSpeechTimeline, transcribeWithWhisper, validateSpeechTimeline, type SpeechAudio } from "@layerstage/engine";
 import { checkLocalFile, importFolders } from "./media-import.ts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -37,8 +37,9 @@ async function guard(fn: () => Promise<ToolResult>): Promise<ToolResult> {
 
 export const SPEECH_INSTRUCTIONS = `
 Speech timeline: words with their times for a voice-over or dialogue, saved in creative/speech/<id>.json and checked against the sound.
-- speech_timeline_import takes a transcript or alignment another tool made (ElevenLabs speech-to-text or text-to-speech with timestamps, whisper.cpp -ojf, OpenAI verbose_json with word timestamps, or a list of {text, start, end} in seconds) for an audio asset (or a local file), checks it against the audio and saves it. speech_transcribe does the same on this computer with whisper.cpp when a model is set up (LAYERSTAGE_WHISPER_MODEL); it never downloads one. Report the validation: words in silence, voiced audio without words, coverage. If it is not ok, fix the cause (wrong file, an offset, missing words) before cutting on it.
-- speech_captions groups the words into caption chunks (3 words, 18 characters, breaks on pauses and punctuation) with emphasised words, and returns words for captions_add. Captions from a timeline whose timing is "estimated" must be labelled as estimated to the person.
+- speech_timeline_import takes a measured transcript or alignment another tool made (ElevenLabs speech-to-text or text-to-speech with timestamps, whisper.cpp -ojf, OpenAI verbose_json with word timestamps, or a list of {text, start, end} in seconds) for an audio asset (or a local file), checks it against the audio and saves it. Preserve usable TTS alignment: installed Windows narration already provides native word timing and needs no transcription download.
+- speech_setup with operation="status" reports the optional Windows x64 English transcription package, exact download size and pinned sources. Only after the person approves this download, call operation="install" with confirmed_download=true. It needs no Python, API key or extra subscription. speech_transcribe uses it for English, or an existing configured model/Python speech package for other supported languages. It never downloads implicitly. tiny.en is English-only; never describe it as multilingual or auto-detection. Report the validation: words in silence, voiced audio without words, coverage. If it is not ok, fix the cause (wrong file, an offset, missing words) before cutting on it.
+- speech_captions groups the words into readable caption chunks (targets 5 words, 30 characters, 0.8 s minimum and 2.8 s maximum spoken span, with pauses, punctuation and grammatical phrase boundaries) with emphasised words, and returns words for captions_add. These are layout targets, not a reason to split a phrase into flashes. Inspect captions with the actual font and frame size; avoid showing a competing headline over the same words. Captions from a timeline whose timing is "estimated" must be labelled as estimated to the person.
 - speech_semantic finds the lexicon's mentions (what the video is about: entities, numbers, actions, concepts) and lists speech events. subshot_plan splits shots into subshots on those events, music beats and hold limits; its visual_events go straight into sound_plan.`;
 
 export interface SpeechToolContext {
@@ -140,6 +141,16 @@ export function registerSpeechTools(server: McpServer, ctx: SpeechToolContext): 
   };
 
   server.registerTool(
+    "speech_setup",
+    {
+      title: "Local speech package",
+      description: "Reports the optional local English transcription package, its size and pinned sources. operation=install requires the person's explicit approval and confirmed_download=true. Downloads about 83 MiB of verified whisper.cpp CPU files and tiny.en; no Python, API key or subscription. Installation never runs the binary. Existing narration/TTS alignment does not need this download. Other languages need an appropriate user-supplied model or connected provider.",
+      inputSchema: z.object({ operation: z.enum(["status", "install"]).default("status"), confirmed_download: z.boolean().default(false).describe("True only after the person explicitly approves this package download") }),
+    },
+    (input) => guard(async () => json(input.operation === "install" ? await installManagedSpeech({ confirmed_download: input.confirmed_download }) : await resourceStatus())),
+  );
+
+  server.registerTool(
     "speech_timeline_import",
     {
       title: "Import a speech timeline",
@@ -175,10 +186,10 @@ export function registerSpeechTools(server: McpServer, ctx: SpeechToolContext): 
     {
       title: "Transcribe speech locally",
       description:
-        "Transcribes an audio or video asset (or an allowed local file) locally. Uses the installed LayerStage Python speech extras when available. An explicit GGML model uses whisper.cpp through the FFmpeg whisper filter or whisper-cli. If neither route is configured, use speech_timeline_import with measured speech timings. Words that whisper only gives as part of a longer segment are placed against the voiced energy and marked interpolated. The timeline is validated and saved like speech_timeline_import.",
+        "Transcribes an audio or video asset (or an allowed local file) locally, without downloading. For English, uses the verified optional whisper.cpp tiny.en package installed with speech_setup. Other supported languages can use existing Python speech extras or a suitable configured GGML model. An explicit model (or LAYERSTAGE_WHISPER_MODEL) takes priority and uses the FFmpeg whisper filter or whisper-cli. If no route is configured, review speech_setup status or import measured timing with speech_timeline_import. Words only known within a longer segment are marked interpolated. The timeline is validated and saved.",
       inputSchema: z.object({
         ...AudioInput,
-        language: z.string().min(2).max(12).optional().describe("e.g. en, de; default auto-detect"),
+        language: z.string().min(2).max(12).optional().describe("e.g. en, de; managed tiny.en always uses English. Other models/providers may auto-detect when omitted"),
         model: AbsolutePath.optional().describe("Full path of a ggml model file in an allowed folder; default LAYERSTAGE_WHISPER_MODEL"),
         timeline_id: TimelineId.optional(),
       }),
@@ -188,17 +199,25 @@ export function registerSpeechTools(server: McpServer, ctx: SpeechToolContext): 
         const { store, folders: allowed } = await folders();
         const src = await audioSource(store, allowed, input);
         const model = input.model ? await allowedFile(input.model, allowed, [".bin", ".gguf", ".ggml"]) : undefined;
-        // LayerStage's optional Python extras (faster-whisper) first, when installed and no ggml model was named.
-        if (!model && (await detectExtras()).speech_to_text) {
+        const externalModel = Boolean(model || process.env.LAYERSTAGE_WHISPER_MODEL?.trim());
+        const managed = !externalModel ? await resourceStatus() : undefined;
+        const english = !input.language || /^en(?:-|$)/i.test(input.language) || /^auto$/i.test(input.language);
+        if (managed?.available && english) {
+          const timeline = await transcribeWithWhisper(src.file, { model: managed.model!, cli: managed.whisperCli!, language: "en", audioPath: src.audio.path, ...(src.audio.sha256 ? { sha256: src.audio.sha256 } : {}) });
+          return validateAndSave(store, src.file, input.timeline_id ?? src.id, timeline);
+        }
+        // Existing multilingual Python extras remain usable when the English-only package is installed.
+        if (!externalModel && (await detectExtras()).speech_to_text) {
           const timeline = await transcribeLocal(src.file, { ...(input.language ? { language: input.language } : {}), audioPath: src.audio.path, ...(src.audio.sha256 ? { sha256: src.audio.sha256 } : {}) });
           return await validateAndSave(store, src.file, input.timeline_id ?? src.id, timeline);
         }
+        if (managed?.available && !english) throw new Error("The installed tiny.en package supports English. Supply a suitable multilingual model or use a connected transcription provider for this language.");
         try {
           const timeline = await transcribeWithWhisper(src.file, { ...(model ? { model } : {}), ...(input.language ? { language: input.language } : {}), audioPath: src.audio.path, ...(src.audio.sha256 ? { sha256: src.audio.sha256 } : {}) });
           return await validateAndSave(store, src.file, input.timeline_id ?? src.id, timeline);
         } catch (error) {
           if (!(error instanceof WhisperUnavailableError)) throw error;
-          return json({ ok: false, error: error.message, alternatives: ["speech_timeline_import with a transcript from ElevenLabs speech-to-text, OpenAI or whisper.cpp", "speech_timeline_import with the alignment of a text-to-speech voice-over", "captions_add with text only (estimated timing, labelled as such)"] }, true);
+          return json({ ok: false, error: error.message, alternatives: ["speech_setup with operation=status to review the optional Windows x64 English package; install only after explicit download approval", "speech_timeline_import with a transcript from a connected transcription provider or whisper.cpp", "speech_timeline_import with the measured alignment of a text-to-speech voice-over", "captions_add with text only (estimated timing, labelled as such)"] }, true);
         }
       }),
   );
@@ -208,7 +227,7 @@ export function registerSpeechTools(server: McpServer, ctx: SpeechToolContext): 
     {
       title: "Caption chunks from a speech timeline",
       description:
-        "Groups a saved timeline's words into caption chunks: at most max_words (3) and max_chars (18), a new chunk after . ! ? : , and at pauses over break_on_pause_ms (220). A chunk starts on its first word and stays until the next one when the gap is under 0.25 s, else 0.15 s after its last word; at least min_duration (0.35 s) when there is room; never overlapping. Emphasis: numbers, list markers like \"One:\", lexicon mentions and the first content word after a pause. Also returns `words` ready for captions_add (pass start_seconds = where the audio starts on the timeline).",
+        "Groups saved speech into readable grammatical caption chunks. Defaults target 5 words, 30 characters, minimum 0.8 s when space permits, maximum 2.8 s spoken span, and pauses over 220 ms. Limits may stretch slightly to keep a phrase intact; chunks never overlap. Emphasis includes numbers, lexicon mentions and content words after pauses. Inspect font fit and competing headlines in the actual frame. Also returns words for captions_add; pass start_seconds where the audio begins. For exact chunk boundaries create native text clips from chunks.",
       inputSchema: z.object({
         timeline_id: TimelineId,
         max_words: z.number().int().min(1).max(8).optional(),
@@ -228,11 +247,11 @@ export function registerSpeechTools(server: McpServer, ctx: SpeechToolContext): 
         const emphasis = emphasisWords(t.words, mentions);
         const chunks = groupCaptions(t.words, {
           emphasis,
-          ...(input.max_words !== undefined ? { maxWords: input.max_words } : {}),
-          ...(input.max_chars !== undefined ? { maxChars: input.max_chars } : {}),
+          maxWords: input.max_words ?? 5,
+          maxChars: input.max_chars ?? 30,
           ...(input.break_on_pause_ms !== undefined ? { breakOnPauseMs: input.break_on_pause_ms } : {}),
-          ...(input.min_duration !== undefined ? { minDuration: input.min_duration } : {}),
-          ...(input.max_duration !== undefined ? { maxDuration: input.max_duration } : {}),
+          minDuration: input.min_duration ?? 0.8,
+          maxDuration: input.max_duration ?? 2.8,
         });
         const text = new Map(t.words.map((w) => [w.i, w.text]));
         const estimated = t.timing === "estimated";
@@ -243,7 +262,7 @@ export function registerSpeechTools(server: McpServer, ctx: SpeechToolContext): 
           ...(t.validation && !t.validation.ok ? { warning: `The timeline did not pass validation: ${t.validation.notes.join(" ")}` } : {}),
           chunks: chunks.map((c) => ({ ...c, emphasis_words: c.emphasis.map((i) => text.get(i)) })),
           words: t.words.filter((w) => w.start >= 0 && w.end <= 3600).slice(0, 3000).map((w) => ({ text: w.text.slice(0, 100), start: w.start, end: Math.max(w.start, w.end) })),
-          how_to_use: `captions_add with words (and start_seconds = where the audio starts on the timeline) and words_per_caption ${input.max_words ?? 3}; or build text clips from chunks, styling emphasis_words.`,
+          how_to_use: `captions_add with words (and start_seconds = where the audio starts on the timeline) and words_per_caption ${Math.min(6, input.max_words ?? 5)}; for exact grouping build native text clips from chunks, styling emphasis_words.`,
         });
       }),
   );

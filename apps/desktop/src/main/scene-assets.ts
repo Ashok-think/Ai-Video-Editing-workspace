@@ -1,4 +1,4 @@
-/** Shared preview/export barrier for images introduced or replaced by seek(t).
+/** Shared preview/export barrier for media introduced or replaced by seek(t).
  * A page load and two paint frames do not wait for a newly assigned image URL.
  * Keep this self-contained: it executes inside the scene's sandbox, without Node.
  */
@@ -31,6 +31,28 @@ export const SCENE_ASSETS_READY = String.raw`(async () => {
       if (state.svg.size > 64) state.svg.delete(state.svg.keys().next().value);
     }
     pending.push(ready);
+  }
+  for (const video of document.querySelectorAll("video")) {
+    if (!video.getAttribute("src") && !video.querySelector("source[src]") && !video.srcObject) continue;
+    // A scene owns currentTime through seek(t); a wall-clock video must not keep
+    // moving between the readiness check and capture.
+    video.pause();
+    const label = (video.getAttribute("src") || video.currentSrc || "video").slice(0, 180);
+    if (video.error) throw new Error("Scene video could not be decoded: " + label);
+    if (video.readyState >= 2 && !video.seeking) continue;
+    pending.push(new Promise((resolve, reject) => {
+      const clear = () => {
+        video.removeEventListener("loadeddata", check);
+        video.removeEventListener("seeked", check);
+        video.removeEventListener("error", fail);
+      };
+      const check = () => { if (video.readyState >= 2 && !video.seeking) { clear(); resolve(); } };
+      const fail = () => { clear(); reject(new Error("Scene video could not be decoded: " + label)); };
+      video.addEventListener("loadeddata", check);
+      video.addEventListener("seeked", check);
+      video.addEventListener("error", fail);
+      if (video.error) fail(); else check();
+    }));
   }
   await Promise.all(pending);
   await document.fonts.ready;

@@ -18,6 +18,7 @@ test("Home shows the studio as a card; Open Creative Studio opens the studio pag
   const output = (await page.getByTestId("studio-kind").boundingBox())!;
   const ratio = (await page.getByTestId("studio-ratio").boundingBox())!;
   expect(ratio.y).toBeGreaterThan(output.y + output.height);
+  await page.screenshot({ path: "test-results/studio-creation-full.png", fullPage: true });
   await page.getByText("Advanced settings", { exact: true }).click();
   await expect(page.getByTestId("ai-duration")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "AI Creative Studio" })).toBeVisible();
@@ -37,6 +38,23 @@ test("the Layer Editor keeps its original chat on the right", async ({ page }) =
   const viewer = (await page.getByTestId("viewer").boundingBox())!;
   expect(chatBox.x).toBeGreaterThan(viewer.x + viewer.width);
   await page.screenshot({ path: "test-results/home-layout-editor.png" });
+});
+
+test("Studio directions preserve a written brief and work on a narrow screen", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("creative-studio").click();
+  const brief = page.getByTestId("ai-prompt");
+  await brief.fill("My original launch story with supplied footage.");
+  await page.getByTestId("studio-start-explain").click();
+  await expect(brief).toHaveValue("My original launch story with supplied footage.");
+  await expect(page.getByTestId("studio-start-explain")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("studio-start-poster").click();
+  await expect(page.getByTestId("studio-kind")).toHaveValue("image");
+  await expect(brief).toHaveValue("My original launch story with supplied footage.");
+  await page.setViewportSize({ width: 740, height: 900 });
+  await expect(brief).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "test-results/studio-creation-narrow.png", fullPage: true });
 });
 
 test("Studio reopens with media, the viewer and right-hand chat", async ({ page }) => {

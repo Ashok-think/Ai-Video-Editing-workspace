@@ -19,7 +19,7 @@
     tl.to(mark, { start: -0.25, dur: 0.6, ease: "back(1.8)", from: { opacity: 0, scale: 0.6, y: 30 }, to: { opacity: 1, scale: 1, y: 0 } });
     const quote = String(S.slots.quote || D.text("title", S.slots.title));
     const em = D.emphasisIn(quote);
-    const q = D.kt(tl, world, { text: quote, style: "blur-in", at: -0.15, stagger: 0.025, x: 72, y: 480, size: 96, min: 46, width: 936, maxLines: 8, maxHeight: 860, color: P.muted, emphasis: em, emphasisColor: P.muted, lineHeight: 1.1 });
+    const q = D.kt(tl, world, { text: quote, style: "mask-up", at: -0.4, stagger: 0.012, dur: 0.6, x: 72, y: 480, size: 96, min: 46, width: 936, maxLines: 8, maxHeight: 860, color: P.muted, emphasis: em, emphasisColor: P.muted, lineHeight: 1.1 });
     // Light each word on its spoken time (in order); unspoken words light in turn.
     const parts = quote.split(/\s+/).filter(Boolean);
     let k = 0;

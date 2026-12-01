@@ -68,8 +68,9 @@
   position: absolute;
   left: 72px;
   right: 72px;
-  top: 1534px;
-  font: 700 34px/1.1 var(--lsm-font-body);
+  top: 1506px;
+  /* The bundled fonts' actual glyph ranges exceed a 1.1 line box. Reserve their full height. */
+  font: 700 34px/1.6 var(--lsm-font-body);
   color: var(--lsm-muted);
   text-align: center;
   white-space: nowrap;

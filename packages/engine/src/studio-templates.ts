@@ -10,6 +10,7 @@
  * exactly where the picture changes. Pure: no I/O.
  */
 import type { ShotEnergy, SoundEventKind } from "@layerstage/edits";
+import type { BeatVisualPurpose } from "./beat-asset-plan.ts";
 
 export const STUDIO_TEMPLATE_IDS = [
   "hook-title",
@@ -22,6 +23,8 @@ export const STUDIO_TEMPLATE_IDS = [
   "search-grid",
   "beat-timeline",
   "photo-focus",
+  "editorial-frame",
+  "diagram-flow",
   "stat-counter",
   "quote",
   "chips-list",
@@ -67,6 +70,16 @@ export interface CueInput {
 
 export type Cues = Record<string, number | number[]>;
 
+/** Original composition guidance. A drawn placeholder cannot substantiate a proof claim. */
+export interface TemplateVisualContract {
+  purposes: BeatVisualPurpose[];
+  asset_roles: string[];
+  requires_asset_for: BeatVisualPurpose[];
+  crop_guidance: string;
+  first_frame: string;
+  handover: string;
+}
+
 export interface StudioTemplate {
   id: StudioTemplateId;
   name: string;
@@ -80,6 +93,7 @@ export interface StudioTemplate {
   /** The scene shows the words being said, so native captions skip it. */
   shows_spoken_words: boolean;
   images: { max: number; without: string };
+  visual: TemplateVisualContract;
   sounds: TemplateSound[];
   cues(c: CueInput): Cues;
 }
@@ -126,6 +140,7 @@ const T: StudioTemplate[] = [
     energy: "high",
     shows_spoken_words: true,
     images: { max: 0, without: "typography only" },
+    visual: { purposes: ["claim", "context"], asset_roles: [], requires_asset_for: [], crop_guidance: "Keep the statement within the type safe area; no image crop.", first_frame: "The opening statement is already entering, including a single-word hook.", handover: "Prepare the incoming number or body before the whip; word emphasis stays speech timed." },
     sounds: [
       { cue: "punchA", kind: "hit", strength: 0.7, density: "low", what: "first punch word lands" },
       { cue: "whip", kind: "whoosh", strength: 0.55, density: "mid", what: "whip to the second beat" },
@@ -139,8 +154,8 @@ const T: StudioTemplate[] = [
       const next = c.words.find((w) => w.start > titleEnd + 0.01)?.start;
       const whip = inside(c, fin(next !== undefined ? next - 0.03 : undefined, Math.max(punchA + 0.5, 0.5 * c.duration))!, punchA + 0.3);
       // The number starts popping just before the whip shows it, so the incoming frame is never empty.
-      const numberIn = inside(c, fin(c.spans.number?.[0], whip + 0.03)! - 0.08, whip - 0.12);
-      const bodyIn = c.slots.number !== undefined ? inside(c, fin(c.spans.body?.[0], whip + 0.15)! - 0.12, whip) : inside(c, whip - 0.15, 0);
+      const numberIn = Math.min(whip - 0.18, inside(c, fin(c.spans.number?.[0], whip + 0.03)! - 0.08, whip - 0.12));
+      const bodyIn = c.slots.number !== undefined ? inside(c, fin(c.spans.body?.[0], whip + 0.15)! - 0.12, whip) : Math.min(whip - 0.2, inside(c, fin(c.spans.body?.[0], whip)! - 0.12, 0));
       const punchB = inside(c, fin(punchIn(c, c.spans.body), c.spans.body?.[1], whip + 0.8)!, whip + 0.2);
       return { punchA, whip, numberIn, bodyIn, punchB };
     },
@@ -163,6 +178,7 @@ const T: StudioTemplate[] = [
     energy: "high",
     shows_spoken_words: false,
     images: { max: 0, without: "typography only" },
+    visual: { purposes: ["claim", "context"], asset_roles: [], requires_asset_for: [], crop_guidance: "Reserve room for the index, headline and supporting line; no image crop.", first_frame: "The headline is visible with the index instead of waiting for its spoken cue.", handover: "Keep the headline established while the supporting line and chips arrive." },
     sounds: [
       { cue: "hit", kind: "hit", strength: 0.6, density: "mid", what: "emphasised word lands" },
       { cue: "items", kind: "pop", strength: 0.4, density: "high", what: "chip pops in" },
@@ -191,6 +207,7 @@ const T: StudioTemplate[] = [
     energy: "high",
     shows_spoken_words: true,
     images: { max: 1, without: "a drawn presenter silhouette on the screen" },
+    visual: { purposes: ["proof", "context"], asset_roles: ["screen", "presenter"], requires_asset_for: ["proof"], crop_guidance: "Keep the supplied screen or presenter focus inside the phone; preserve readable interface details.", first_frame: "The phone and its content are visible before live captions begin.", handover: "The device persists while word-timed captions replace each other." },
     sounds: [{ cue: "underline", kind: "pop", strength: 0.45, density: "high", what: "underline draws under the word" }],
     cues(c): Cues {
       const underline = inside(c, fin(c.emphasis.find((t) => t !== undefined), 0.6 * c.duration)!, 0.2);
@@ -214,6 +231,7 @@ const T: StudioTemplate[] = [
     energy: "high",
     shows_spoken_words: false,
     images: { max: 0, without: "drawn UI only" },
+    visual: { purposes: ["context", "reveal"], asset_roles: [], requires_asset_for: [], crop_guidance: "Keep transcript lines and linked clips together; no image crop.", first_frame: "The editable transcript and its timeline are established before selection.", handover: "Hold the surrounding transcript during the selected-line deletion to explain the change." },
     sounds: [
       { cue: "select", kind: "click", strength: 0.5, density: "mid", what: "cursor selects the line" },
       { cue: "cut", kind: "glitch", strength: 0.55, density: "low", what: "the line and its clip are deleted" },
@@ -241,6 +259,7 @@ const T: StudioTemplate[] = [
     energy: "high",
     shows_spoken_words: false,
     images: { max: 1, without: "a drawn glossy sphere as the subject" },
+    visual: { purposes: ["reveal", "proof"], asset_roles: ["subject", "product"], requires_asset_for: ["proof"], crop_guidance: "Use a focus box with subject breathing room; luma key needs a compatible dark border, otherwise retain the source.", first_frame: "The original subject is visible before the removal scan.", handover: "Retain the subject while the scan removes its old background and the new backdrop arrives." },
     sounds: [{ cue: "swap", kind: "pop", strength: 0.5, density: "low", what: "the new backdrop appears" }],
     cues(c): Cues {
       const scan = inside(c, fin(c.emphasis[0], 0.35)!, 0.15);
@@ -251,7 +270,7 @@ const T: StudioTemplate[] = [
   {
     id: "voice-wave",
     name: "Voice waveform",
-    shows: "The narration's real waveform drawn as bars with a playhead, a headline that slots in on its word and chips.",
+    shows: "The narration's real waveform drawn as bars with a playhead, an established headline whose accent follows its spoken cue, and supporting chips.",
     slots: [
       { slot: "title", required: true, use: "headline (its last emphasised word in the accent colour)" },
       { slot: "number", use: "badge number" },
@@ -265,6 +284,7 @@ const T: StudioTemplate[] = [
     energy: "high",
     shows_spoken_words: false,
     images: { max: 0, without: "waveform only" },
+    visual: { purposes: ["context", "claim"], asset_roles: [], requires_asset_for: [], crop_guidance: "Keep headline and measured waveform separate; no image crop.", first_frame: "The complete headline, badge and measured waveform establish the subject at the cut.", handover: "The waveform persists through the headline colour emphasis and language chips." },
     sounds: [{ cue: "items", kind: "tick", strength: 0.3, density: "high", what: "chip pops in" }],
     cues(c): Cues {
       const spoken = c.emphasis.filter((t): t is number => t !== undefined);
@@ -289,6 +309,7 @@ const T: StudioTemplate[] = [
     energy: "high",
     shows_spoken_words: false,
     images: { max: 1, without: "a drawn landscape with a subject" },
+    visual: { purposes: ["proof", "reveal"], asset_roles: ["subject", "landscape"], requires_asset_for: ["proof"], crop_guidance: "Supply the real subject focus box; keep its full bounds inside the destination crop.", first_frame: "The landscape and its subject are visible before the crop moves.", handover: "Keep the same subject continuous while the crop changes aspect ratio." },
     sounds: [{ cue: "crop", kind: "whoosh", strength: 0.4, density: "high", what: "the crop frame moves" }],
     cues(c): Cues {
       const crop = inside(c, fin(c.emphasis[0], 0.6)! - 0.12, 0.2);
@@ -298,7 +319,7 @@ const T: StudioTemplate[] = [
   {
     id: "search-grid",
     name: "Search and pick",
-    shows: "A search bar types a query, a grid of results opens, one is boxed and grows to fill the frame.",
+    shows: "A populated result grid establishes the subject while a query types; matching results brighten, one is boxed and grows continuously to fill the frame.",
     slots: [
       { slot: "title", required: true, use: "badge label" },
       { slot: "number", use: "badge number" },
@@ -313,6 +334,7 @@ const T: StudioTemplate[] = [
     energy: "high",
     shows_spoken_words: false,
     images: { max: 6, without: "tinted result cards with the item labels" },
+    visual: { purposes: ["context", "reveal", "proof"], asset_roles: ["result", "detail"], requires_asset_for: ["proof"], crop_guidance: "Use recognizable thumbnails and preserve the selected asset focus as its result expands.", first_frame: "A populated result grid establishes the subject before query and selection emphasis.", handover: "Keep the selected result continuous as it grows over the other results." },
     sounds: [{ cue: "pick", kind: "shutter", strength: 0.55, density: "low", what: "a result is picked" }],
     cues(c): Cues {
       const reveal = inside(c, fin(c.emphasis[0], 0.9)! - 0.25, 0.3);
@@ -323,12 +345,12 @@ const T: StudioTemplate[] = [
   {
     id: "beat-timeline",
     name: "Beat timeline",
-    shows: "A timeline whose clips snap onto the music's beats under a picture frame that changes on every beat, with a headline on its word.",
+    shows: "A timeline whose clips snap onto music markers under a picture frame whose sources change on selected subshots; beats guide the edit without forcing every image change.",
     slots: [
       { slot: "title", required: true, use: "headline (its last emphasised word in the accent colour)" },
       { slot: "number", use: "badge number" },
       { slot: "kicker", use: "badge label (else the headline)" },
-      { slot: "images", use: "up to 4 pictures that change on the beats" },
+      { slot: "images", use: "up to 4 pictures that change on selected subshots" },
       { slot: "items", use: "card labels when there are no images" },
       { slot: "emphasis", use: "the headline lands on the first of these" },
     ],
@@ -338,6 +360,7 @@ const T: StudioTemplate[] = [
     energy: "high",
     shows_spoken_words: false,
     images: { max: 4, without: "tinted cards with the item labels" },
+    visual: { purposes: ["context", "reveal"], asset_roles: ["montage", "detail"], requires_asset_for: [], crop_guidance: "Give each source its own focus box; avoid alternating crops that lose the subject.", first_frame: "The first source is visible above the clip timeline before a music beat.", handover: "Use music as an edit suggestion; retain a clear subject and readable hold between selected changes." },
     sounds: [{ cue: "downbeats", kind: "hit", strength: 0.45, density: "mid", what: "a clip snaps onto the downbeat" }],
     cues(c): Cues {
       const titleIn = inside(c, fin(c.emphasis[0], c.spans.title?.[0], 0.8)! - 0.12, 0);
@@ -362,9 +385,56 @@ const T: StudioTemplate[] = [
     energy: "mid",
     shows_spoken_words: false,
     images: { max: 2, without: "a giant typographic card of the title" },
+    visual: { purposes: ["proof", "context", "reveal"], asset_roles: ["subject", "detail", "location"], requires_asset_for: ["proof"], crop_guidance: "Preserve the supplied focus box and enough surrounding context to explain the circled detail.", first_frame: "The source picture is established before the circle or label.", handover: "Overlap the second source over the first; maintain the subject relationship through the dissolve." },
     sounds: [{ cue: "focus", kind: "pop", strength: 0.45, density: "mid", what: "the circle draws around the subject" }],
     cues(c): Cues {
       return { labelIn: inside(c, fin(c.spans.title?.[0], 0.2)! - 0.1, 0), focus: inside(c, fin(c.emphasis[0], 0.45 * c.duration)!, 0.25), swap: inside(c, fin(c.emphasis[1], 0.62 * c.duration)!, 0.4) };
+    },
+  },
+  {
+    id: "editorial-frame",
+    name: "Editorial source and detail",
+    shows: "A readable editorial headline above a real source picture. Overview framing preserves a contextual detail inset; detail framing fits the whole supplied focus region in the dominant panel on its spoken cue. An optional supplied detail label sits below the image.",
+    slots: [
+      { slot: "title", required: true, use: "editorial headline; keep it concise" },
+      { slot: "kicker", use: "section or source context" },
+      { slot: "images", use: "one real source image; focus [x,y,w,h] is the actual detail crop in percent" },
+      { slot: "items", use: "first item labels the detail; do not invent a factual claim" },
+      { slot: "body", use: "supporting statement for a type-only version without an image" },
+      { slot: "emphasis", use: "first word reveals the detail insert" },
+    ],
+    good_for: ["editorial film", "documentary evidence", "product detail", "visual explanation"],
+    min_seconds: 2.5,
+    max_seconds: 8,
+    energy: "mid",
+    shows_spoken_words: false,
+    images: { max: 1, without: "an honest type-only statement; never a fabricated evidence image" },
+    visual: { purposes: ["proof", "context", "reveal"], asset_roles: ["subject", "detail", "evidence"], requires_asset_for: ["proof", "reveal"], crop_guidance: "Use a focus box around the meaningful detail. The overview and magnified insert come from the same licensed source; retain enough context to explain the relationship.", first_frame: "The source image and headline are established at the cut.", handover: "Keep the overview continuous while a focus crop enters; do not obscure either with captions." },
+    sounds: [{ cue: "detail", kind: "pop", strength: 0.35, density: "mid", what: "the source detail insert reveals" }],
+    cues(c): Cues {
+      return { detail: inside(c, fin(c.emphasis[0], c.spans.items[0]?.[0], 0.5 * c.duration)!, 0.4) };
+    },
+  },
+  {
+    id: "diagram-flow",
+    name: "Explain a process",
+    shows: "Two to five supplied labels connected in a clear sequence. All steps are visible at the cut; connectors draw and the current step highlights on its spoken cue without replacing earlier text.",
+    slots: [
+      { slot: "title", required: true, use: "the actual process being explained" },
+      { slot: "items", required: true, use: "2 to 5 supplied steps or causal labels, up to 80 characters each; no invented facts" },
+      { slot: "kicker", use: "optional context for the sequence" },
+      { slot: "emphasis", use: "headline words in the accent colour" },
+    ],
+    good_for: ["process", "cause and effect", "educational explainer", "workflow", "sequence"],
+    min_seconds: 3,
+    max_seconds: 10,
+    energy: "low",
+    shows_spoken_words: false,
+    images: { max: 0, without: "an original diagram of only the supplied labels" },
+    visual: { purposes: ["context", "claim"], asset_roles: [], requires_asset_for: [], crop_guidance: "Keep every supplied label readable in its own node. Connections establish only the sequence specified by the author; this drawing does not substantiate factual claims.", first_frame: "The full process is visible before highlights begin.", handover: "Keep all steps in place while speech-timed accents travel down the diagram." },
+    sounds: [{ cue: "items", kind: "tick", strength: 0.25, density: "high", what: "a spoken step highlights" }],
+    cues(c): Cues {
+      return { items: itemTimes(c, Math.min(5, c.slots.items?.length ?? 0), 0.3) };
     },
   },
   {
@@ -383,6 +453,7 @@ const T: StudioTemplate[] = [
     energy: "high",
     shows_spoken_words: false,
     images: { max: 0, without: "typography only" },
+    visual: { purposes: ["claim", "context"], asset_roles: [], requires_asset_for: [], crop_guidance: "Fit number, units and source label together; no image crop.", first_frame: "The counter is visible before it reaches the stated value.", handover: "Retain the landed value while its descriptive label enters; substantiate figures with separate sourced evidence." },
     sounds: [{ cue: "land", kind: "hit", strength: 0.8, density: "low", what: "the number lands" }],
     cues(c): Cues {
       const land = inside(c, fin(c.spans.stat?.[0], c.emphasis.find((t) => t !== undefined), 0.55 * c.duration)!, 0.45);
@@ -404,6 +475,7 @@ const T: StudioTemplate[] = [
     energy: "mid",
     shows_spoken_words: true,
     images: { max: 0, without: "typography only" },
+    visual: { purposes: ["claim", "context"], asset_roles: [], requires_asset_for: [], crop_guidance: "Keep the full quote and attribution readable; no image crop.", first_frame: "The first quote words are visible before spoken-word highlighting.", handover: "Keep previously read words visible as the spoken highlight advances." },
     sounds: [{ cue: "hit", kind: "pop", strength: 0.4, density: "high", what: "emphasised word lands" }],
     cues(c): Cues {
       const hit = fin(c.emphasis.find((t) => t !== undefined));
@@ -413,7 +485,7 @@ const T: StudioTemplate[] = [
   {
     id: "chips-list",
     name: "Checklist",
-    shows: "A headline and a stack of big pills that pop in one by one as each is said, the newest highlighted.",
+    shows: "An established headline and a readable checklist preview; each point moves forward and highlights as it is said.",
     slots: [
       { slot: "title", required: true, use: "headline" },
       { slot: "items", required: true, use: "2 to 5 points" },
@@ -426,6 +498,7 @@ const T: StudioTemplate[] = [
     energy: "high",
     shows_spoken_words: false,
     images: { max: 0, without: "typography only" },
+    visual: { purposes: ["context", "claim"], asset_roles: [], requires_asset_for: [], crop_guidance: "Reserve room for every checklist row before fitting the headline; no image crop.", first_frame: "The headline and a muted preview of all points establish the complete checklist.", handover: "Retain previous and upcoming points while the current row moves forward and highlights." },
     sounds: [{ cue: "items", kind: "pop", strength: 0.4, density: "mid", what: "a point pops in" }],
     cues(c): Cues {
       const titleIn = inside(c, fin(c.spans.title?.[0], 0.1)! - 0.12, -0.12);
@@ -449,6 +522,7 @@ const T: StudioTemplate[] = [
     energy: "mid",
     shows_spoken_words: false,
     images: { max: 2, without: "tinted panels with the labels" },
+    visual: { purposes: ["proof", "reveal", "context"], asset_roles: ["before", "after"], requires_asset_for: ["proof"], crop_guidance: "Use comparable views with matching subject scale; preserve both focus boxes and honest state labels.", first_frame: "The first state is established before the second-state wipe.", handover: "Keep the first state visible as the second wipes in, so the difference remains inspectable." },
     sounds: [{ cue: "wipe", kind: "whoosh", strength: 0.5, density: "low", what: "the second panel wipes in" }],
     cues(c): Cues {
       return { wipe: inside(c, fin(c.emphasis[0], c.spans.items[1]?.[0], 0.5 * c.duration)! - 0.08, 0.35) };
@@ -471,6 +545,7 @@ const T: StudioTemplate[] = [
     energy: "mid",
     shows_spoken_words: true,
     images: { max: 0, without: "typography only" },
+    visual: { purposes: ["claim", "reveal"], asset_roles: [], requires_asset_for: [], crop_guidance: "Keep the closing statement and lockup inside the same safe region; no image crop.", first_frame: "The closing statement is already visible, including a single-word statement.", handover: "Start the incoming lockup before the zoom-through uncovers it, then hold the final action." },
     sounds: [
       { cue: "punch", kind: "hit", strength: 0.9, density: "low", what: "the closing word lands" },
       { cue: "lockupFx", kind: "whoosh", strength: 0.5, density: "mid", what: "zoom-through to the lockup" },

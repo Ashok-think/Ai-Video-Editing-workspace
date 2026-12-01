@@ -5,8 +5,8 @@
  * template from studio-templates.ts and filling its slots). LayerStage does the rest, the way the
  * Demo A build did by hand:
  *
- *   narration words measured from the audio (a given transcript, else faster-whisper on this
- *   computer, else the synthesiser's own word times; never estimated from the text length)
+ *   narration words from a supplied transcript, the synthesiser's own measured alignment,
+ *   or local transcription; never estimated from the text length
  *   -> segments cut one frame before their first spoken word -> subshots on the speech, beat and
  *   picture clocks -> HTML scenes from the templates on motion kit v2 -> native word-timed captions
  *   -> sound effects anchored to what happens on screen (the person's library first, bundled CC0
@@ -21,21 +21,28 @@ import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Canvas, GlobalFonts } from "@napi-rs/canvas";
-import { findComposition, groupCaptions, type Project, type ProTarget, type SpeechTimeline } from "@layerstage/core";
+import { TICKS_PER_SECOND, findComposition, groupCaptions, type Project, type ProTarget, type SpeechTimeline } from "@layerstage/core";
 import { beatClock, detectBeats, findMentions, planSoundDesign, planSubshots, speechEvents, type LexiconEntry, type ShotSpan, type SoundAsset, type SoundEvent, type SoundPlan, type SubshotKind, type SubshotPlan } from "@layerstage/edits";
 import { findLibraryFont } from "@layerstage/fonts";
 import { exportVideo } from "./export.ts";
 import { fitCaptionText } from "./caption-fit.ts";
 import { withReelBuildLock } from "./reel-build-lock.ts";
+import { bindReelAssetPlan } from "./reel-asset-plan.ts";
+import { validBeatFocus } from "./beat-asset-plan.ts";
+import { assertProductionMediaSource, referenceOnlyAssetIds } from "./reference-assets.ts";
 import { resolveFfmpeg } from "./ffmpeg.ts";
 import { fontsDir } from "./fonts.ts";
 import { decodeAudioMono, probeMedia } from "./media.ts";
 import { MOTION_KIT_DIR, copyKitFonts, copyMotionKit } from "./motion-kit.ts";
 import { writeMusicBed } from "./music-bed.ts";
 import { resolveInside } from "./paths.ts";
-import { ProJobs, audioReview, type AudioReview } from "./pro.ts";
+import { ProJobs, type AudioReview } from "./pro.ts";
 import { importProduction, productionWorkspace, type ImportProductionOptions } from "./production.ts";
-import { detectExtras, speakLocal, transcribeLocal } from "./python-extras.ts";
+import { detectExtras, speakLocal } from "./python-extras.ts";
+import { detectWindowsSpeech, speakWindows } from "./windows-speech.ts";
+import { measureReelSpeech, REEL_SPEECH_LANGUAGE } from "./reel-speech.ts";
+import { measureReelMusicGain } from "./reel-audio.ts";
+import { masterReelAudio } from "./reel-mastering.ts";
 import { bundledSoundLibrary, indexSoundFolder, readSoundIndex, verifyRenderedSync, type SyncReport } from "./sound-library.ts";
 import { importSpeechJson, saveSpeechTimeline, validateSpeechTimeline } from "./speech.ts";
 import type { ProjectStore } from "./store.ts";
@@ -76,6 +83,8 @@ export interface ReelSegment {
   stat?: ReelStat;
   quote?: string;
   images?: ReelImageRef[];
+  /** Editorial-frame source treatment; overview preserves the original inset composition. */
+  framing?: "overview" | "detail";
   /** Spoken words to hit on their spoken time. */
   emphasis?: string[];
 }
@@ -100,9 +109,13 @@ export interface ReelLook {
   body_font?: string;
   /** One CSS grade on every picture, so all shots share a look. */
   grade?: ReelGrade;
+  /** Full-frame texture amount. Zero keeps real product/UI imagery clean; omitted uses the theme. */
+  grain?: number;
 }
 export interface ReelSpec {
   title: string;
+  /** Imported narration transcription language; default en. auto needs a multilingual provider/model. Does not select a TTS voice. */
+  language?: string;
   /** Seconds; default the narration plus 1.2 s. Inside a running Pro job it must equal the job's length. */
   duration?: number;
   stage?: { width: number; height: number; fps: number };
@@ -135,11 +148,15 @@ export function checkReelSpec(raw: unknown): { ok: boolean; spec?: ReelSpec; pro
   if (!isObj(raw)) return { ok: false, problems: [{ severity: "error", kind: "spec", message: "The spec must be a JSON object." }] };
   const s = raw as Partial<ReelSpec> & Record<string, unknown>;
   if (!str(s.title, 120)) bad("title: 1 to 120 characters.");
+  if (s.language !== undefined && !(typeof s.language === "string" && s.language.length <= 12 && REEL_SPEECH_LANGUAGE.test(s.language))) bad("language: a language code such as en, hi, de, en-US, or auto (at most 12 characters).");
   if (s.duration !== undefined && !(typeof s.duration === "number" && s.duration >= 3 && s.duration <= 180)) bad("duration: 3 to 180 seconds.");
   if (s.stage !== undefined && !(isObj(s.stage) && [s.stage.width, s.stage.height].every((n) => Number.isInteger(n) && (n as number) >= 240 && (n as number) <= 4096) && Number.isInteger(s.stage.fps) && s.stage.fps >= 12 && s.stage.fps <= 60)) bad("stage: { width, height (240-4096), fps (12-60) }.");
   const n = s.narration as Record<string, unknown> | undefined;
   if (!isObj(n) || [n.asset_id, n.file, n.text].filter((x) => x !== undefined).length !== 1) bad("narration: exactly one of { asset_id }, { file } or { text, voice?, speed? }.");
   else if (n.text !== undefined && !str(n.text, 6000)) bad("narration.text: 1 to 6000 characters.");
+  else if (n.asset_id !== undefined && !str(n.asset_id, 64)) bad("narration.asset_id: a non-empty asset id (at most 64 characters).");
+  else if (n.file !== undefined && !str(n.file, 1000)) bad("narration.file: a non-empty file path (at most 1000 characters).");
+  else if (n.voice !== undefined && (!str(n.voice, 180) || /[\u0000-\u001f\u007f]/.test(String(n.voice)))) bad("narration.voice: an installed voice name, windows:<name>, or Kokoro voice id (at most 180 characters).");
   else if (n.speed !== undefined && !(typeof n.speed === "number" && n.speed >= 0.6 && n.speed <= 1.6)) bad("narration.speed: 0.6 to 1.6.");
   const m = s.music as Record<string, unknown> | undefined;
   if (m !== undefined) {
@@ -155,6 +172,7 @@ export function checkReelSpec(raw: unknown): { ok: boolean; spec?: ReelSpec; pro
       if (look.accent !== undefined && !(typeof look.accent === "string" && HEX.test(look.accent))) bad("look.accent: a colour like #c6ff3d.");
       if (look.theme !== undefined && !(REEL_THEMES as readonly unknown[]).includes(look.theme)) bad(`look.theme: one of ${REEL_THEMES.join(", ")}.`);
       if (look.grade !== undefined && !(REEL_GRADES as readonly unknown[]).includes(look.grade)) bad(`look.grade: one of ${REEL_GRADES.join(", ")}.`);
+      if (look.grain !== undefined && !(typeof look.grain === "number" && Number.isFinite(look.grain) && look.grain >= 0 && look.grain <= 0.08)) bad("look.grain: a finite number from 0 to 0.08; use 0 for clean product/UI proof.");
       for (const k of ["display_font", "body_font"] as const) if (look[k] !== undefined && !(typeof look[k] === "string" && findLibraryFont(String(look[k]).replace(/\.(ttf|otf)$/i, "")))) bad(`look.${k}: "${String(look[k])}" is not a library font (fonts_list lists them).`);
     }
   }
@@ -181,6 +199,8 @@ export function checkReelSpec(raw: unknown): { ok: boolean; spec?: ReelSpec; pro
     }
     for (const k of ["at", "title", "kicker", "body", "quote"] as const) if (g[k] !== undefined && !str(g[k], k === "quote" || k === "body" ? 300 : 160)) bad(`segment "${id}": ${k} must be non-empty text (at most ${k === "quote" || k === "body" ? 300 : 160} characters).`, id);
     if (g.items !== undefined && !(Array.isArray(g.items) && g.items.length <= 8 && g.items.every((v) => str(v, 80)))) bad(`segment "${id}": items is a list of up to 8 short texts.`, id);
+    if (g.template === "diagram-flow" && (!Array.isArray(g.items) || g.items.length < 2 || g.items.length > 5)) bad(`segment "${id}": diagram-flow needs 2 to 5 supplied labels.`, id);
+    if (g.framing !== undefined && (g.template !== "editorial-frame" || typeof g.framing !== "string" || !["overview", "detail"].includes(g.framing))) bad(`segment "${id}": framing is overview or detail for editorial-frame only.`, id);
     if (g.emphasis !== undefined && !(Array.isArray(g.emphasis) && g.emphasis.length <= 8 && g.emphasis.every((v) => str(v, 60)))) bad(`segment "${id}": emphasis is a list of up to 8 spoken words.`, id);
     if (g.number !== undefined && !(typeof g.number === "number" || str(g.number, 6))) bad(`segment "${id}": number is a number or up to 6 characters.`, id);
     if (g.stat !== undefined && !(isObj(g.stat) && typeof g.stat.value === "number" && Number.isFinite(g.stat.value) && str(g.stat.label, 80))) bad(`segment "${id}": stat is { value: number, prefix?, suffix?, label }.`, id);
@@ -190,7 +210,7 @@ export function checkReelSpec(raw: unknown): { ok: boolean; spec?: ReelSpec; pro
         for (const im of g.images) {
           if (!isObj(im) || (im.asset_id === undefined) === (im.file === undefined)) bad(`segment "${id}": each image is { asset_id } or { file, license, author?, source_url? }.`, id);
           else if (im.file !== undefined && !str(im.license, 200)) bad(`segment "${id}": image ${String(im.file)} needs its licence (license).`, id);
-          if (isObj(im) && im.focus !== undefined && !(Array.isArray(im.focus) && im.focus.length === 4 && im.focus.every((v) => typeof v === "number" && v >= 0 && v <= 100))) bad(`segment "${id}": image focus is [x, y, width, height] in percent.`, id);
+          if (isObj(im) && im.focus !== undefined && !(Array.isArray(im.focus) && validBeatFocus(im.focus))) bad(`segment "${id}": image focus is a positive [x, y, width, height] box inside the source in percent.`, id);
         }
     }
     for (const u of t.slots) {
@@ -229,6 +249,7 @@ export const REEL_GRADE_FILTERS: Readonly<Record<ReelGrade, string>> = {
 };
 
 export function resolveLook(look: ReelLook = {}) {
+  if (look.grain !== undefined && (!Number.isFinite(look.grain) || look.grain < 0 || look.grain > 0.08)) throw new Error("look.grain must be a finite number from 0 to 0.08.");
   const theme = look.theme ?? "midnight";
   const p = PALETTES[theme];
   const font = (q: string | undefined, fallback: string) => {
@@ -236,7 +257,7 @@ export function resolveLook(look: ReelLook = {}) {
     return { file: path.basename(f.file), family: f.family, name: f.name, weight: f.weight };
   };
   const { accent: themeAccent, ...palette } = p;
-  return { theme, accent: (look.accent ?? themeAccent).toLowerCase(), grade: look.grade ?? "none", grade_filter: REEL_GRADE_FILTERS[look.grade ?? "none"], display: font(look.display_font, "space-grotesk-bold"), body: font(look.body_font, "dm-sans-bold"), palette };
+  return { theme, accent: (look.accent ?? themeAccent).toLowerCase(), grade: look.grade ?? "none", grade_filter: REEL_GRADE_FILTERS[look.grade ?? "none"], display: font(look.display_font, "space-grotesk-bold"), body: font(look.body_font, "dm-sans-bold"), palette: { ...palette, grain: look.grain ?? palette.grain } };
 }
 export type ResolvedLook = ReturnType<typeof resolveLook>;
 
@@ -411,6 +432,7 @@ export interface CaptionText {
 export interface SceneData {
   id: string;
   template: StudioTemplateId;
+  framing?: "overview" | "detail";
   name: string;
   index: number;
   of: number;
@@ -521,7 +543,7 @@ export function planReel(spec: ReelSpec, ctx: ReelContext): ReelPlan {
   const look = resolveLook(spec.look);
   const words = prepareWords(ctx.words ?? []);
   const timing: ReelPlan["speech"]["timing"] = words.length ? (ctx.timing ?? "measured") : "none";
-  if (!words.length) problems.push({ severity: "warning", kind: "no_timing", message: "No measured word times: segments are split evenly, nothing is timed to words and there are no captions. Pass a transcript, or install the speech extras." });
+  if (!words.length) problems.push({ severity: "warning", kind: "no_timing", message: "No measured word times: segments are split evenly, nothing is timed to words and there are no captions. Pass measured alignment or a transcript, or set up local transcription with speech_setup." });
   const flat = flatTokens(words);
   const segs = spec.segments;
   const n = segs.length;
@@ -660,7 +682,9 @@ export function planReel(spec: ReelSpec, ctx: ReelContext): ReelPlan {
     if (duration > t.max_seconds) problems.push({ severity: "warning", kind: "too_long", segment: s.id, message: `segment "${s.id}" is ${duration.toFixed(2)} s; ${t.id} holds attention for at most about ${t.max_seconds} s. Split it.` });
     const marks: Record<string, number> = {};
     for (const w of localWords) for (const tok of reelTokens(w.text)) marks[tok] ??= w.start;
-    const chunks = localWords.length
+    // Only the device template paints these chunks. Native caption revisions
+    // must not invalidate cached renders of unrelated scene artwork.
+    const chunks = s.template === "device-captions" && localWords.length
       ? groupCaptions(localWords.map((w, k) => ({ ...w, i: k })), { maxWords: 4, maxChars: 22 }).map((c) => ({ text: c.text, start: c.start, end: c.end, words: localWords.slice(c.words[0], c.words[1] + 1) }))
       : [];
     const amps = s.template === "voice-wave" && ctx.envelope ? envelopeBars(ctx.envelope, start, end, 44) : [];
@@ -685,6 +709,7 @@ export function planReel(spec: ReelSpec, ctx: ReelContext): ReelPlan {
       words: localWords,
       marks,
       slots: { ...(s.title ? { title: s.title } : {}), ...(s.kicker ? { kicker: s.kicker } : {}), ...(s.body ? { body: s.body } : {}), ...(s.items ? { items: s.items } : {}), ...(number !== undefined ? { number } : {}), ...(s.stat ? { stat: s.stat } : {}), ...(s.quote ? { quote: s.quote } : {}), ...(s.emphasis ? { emphasis: s.emphasis } : {}) },
+      ...(s.template === "editorial-frame" ? { framing: s.framing ?? "overview" } : {}),
       spans: { title: spans.title ?? null, kicker: spans.kicker ?? null, body: spans.body ?? null, quote: spans.quote ?? null, number: spans.number ?? null, stat: spans.stat ?? null, stat_label: spans.stat_label ?? null, items: spans.items.map((x) => x ?? null) },
       emphasis,
       cues,
@@ -704,12 +729,22 @@ export function planReel(spec: ReelSpec, ctx: ReelContext): ReelPlan {
     const style = spec.captions ? spec.captions.style : "pop";
     const numberTok = (w: string) => reelTokens(w).some((t) => /^\d/.test(t));
     const emph = new Set(segs.flatMap((s) => (s.emphasis ?? []).flatMap((e) => reelTokens(e))));
-    for (const seg of segments) {
-      if (!seg.captions) continue;
+    // A picture cut does not end a spoken phrase. Keep captions continuous
+    // across adjacent scenes unless a scene deliberately carries the words.
+    const captionRuns: { start: number; end: number }[] = [];
+    for (const segment of segments) {
+      if (!segment.captions) continue;
+      const previous = captionRuns.at(-1);
+      if (previous && Math.abs(previous.end - segment.start) < 0.02) previous.end = segment.end;
+      else captionRuns.push({ start: segment.start, end: segment.end });
+    }
+    for (const seg of captionRuns) {
       const ws = words.map((w, k) => ({ ...w, i: k })).filter((w) => w.start >= seg.start - 0.02 && w.start < seg.end - 0.02);
       // Native captions can wrap to two lines. Give a spoken clause enough
       // room before splitting it into fragments such as "One seriously".
-      const chunks = groupCaptions(ws, { maxWords: 5, maxChars: 30, minDuration: 0.8, maxDuration: 2.1 });
+      // Native onset alignment can include a sentence's breathing space in
+      // its final word boundary. Allow a readable clause to include that tail.
+      const chunks = groupCaptions(ws, { maxWords: 5, maxChars: 30, minDuration: 0.8, maxDuration: 2.8 });
       chunks.forEach((c, k) => {
         const next = chunks[k + 1];
         const raw = c.text.replace(/[,.:;!?…]+$/g, "").replace(/[,:;]/g, "").trim();
@@ -845,7 +880,7 @@ const htmlEscape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
 export function sceneHtml(scene: SceneData): string {
-  const defaults: Record<string, string> = { accent: scene.look.accent, ...(scene.slots.title && scene.slots.title.length <= 200 ? { title: scene.slots.title } : {}) };
+  const defaults: Record<string, string | number | boolean> = { accent: scene.look.accent, grain: scene.look.palette.grain, ...(scene.template === "editorial-frame" ? { framing: scene.framing ?? "overview" } : {}), ...(scene.slots.title && scene.slots.title.length <= 200 ? { title: scene.slots.title } : {}) };
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -924,6 +959,7 @@ export function eventSound(s: SoundAsset): boolean {
 async function projectAsset(store: ProjectStore, id: string, kinds: string[]): Promise<{ file: string; license?: string; source_url?: string }> {
   const a = store.project.assets[id];
   if (!a || !kinds.includes(a.kind)) throw new Error(`No ${kinds.join(" or ")} asset "${id}" in the project.`);
+  if ((await referenceOnlyAssetIds(store)).has(id)) throw new Error(`Reference-only asset "${id}" cannot be used as production media.`);
   return { file: await resolveInside(store.dir, a.path), ...(a.license?.name ? { license: a.license.name } : {}), ...(a.license?.source_url ? { source_url: a.license.source_url } : {}) };
 }
 
@@ -939,7 +975,8 @@ function gridFrom(raw: unknown, where: string): ReelMusicClock {
 export async function buildReel(store: ProjectStore, specInput: ReelSpec, opts: BuildReelOptions = {}): Promise<BuildReelResult> {
   const notes: string[] = [];
   const empty = { cuts_per_minute: 0, median_shot: 0, max_hold: 0, captions: 0, sfx: 0 };
-  const checked = checkReelSpec(specInput);
+  await store.reload();
+  const checked = checkReelSpec(await bindReelAssetPlan(store, specInput));
   if (!checked.ok || !checked.spec) return { ok: false, workspace: "", stats: empty, reviews: {}, problems: checked.problems, issues: checked.problems.filter((p) => p.severity === "error").map((p) => p.message), notes };
   const spec = checked.spec;
   const ffmpeg = (await resolveFfmpeg(opts.ffmpegPath)).path;
@@ -955,6 +992,7 @@ async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: B
   const notes: string[] = [];
   const empty = { cuts_per_minute: 0, median_shot: 0, max_hold: 0, captions: 0, sfx: 0 };
   const media = path.join(ws, "media");
+  const references = await referenceOnlyAssetIds(store);
   progress(`Workspace ${ws}`);
 
   // Narration.
@@ -964,10 +1002,30 @@ async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: B
   const narrationRaw = path.join(media, "narration-source.wav");
   const n = spec.narration;
   if ("text" in n) {
-    const extras = await detectExtras();
-    if (!extras.local_voice) throw new Error("No local voice on this computer. Make the narration with a connected text-to-speech tool (for example ElevenLabs), import it with media_import, and pass narration: { asset_id }. Or install LayerStage's Python extras.");
-    progress("Speaking the narration on this computer (Kokoro)");
-    const voice = await speakLocal(n.text, narrationRaw, { voice: n.voice ?? "af_heart", speed: n.speed ?? 1.1 });
+    const [extras, windows] = await Promise.all([detectExtras(), detectWindowsSpeech()]);
+    const requestedWindowsVoice = n.voice?.replace(/^windows:/i, "");
+    const windowsVoice = windows.voices.find((voice) => voice.name.toLowerCase() === requestedWindowsVoice?.toLowerCase());
+    let voice: { seconds: number; words: ReelWord[]; voice: string } | undefined;
+    let voiceOrigin = "";
+    let voiceLicense = "";
+    if (extras.local_voice && !windowsVoice && !n.voice?.startsWith("windows:")) {
+      progress("Speaking the narration on this computer (Kokoro)");
+      try {
+        voice = await speakLocal(n.text, narrationRaw, { voice: n.voice ?? "af_heart", speed: n.speed ?? 1.1 });
+        voiceOrigin = `Kokoro-82M (voice ${voice.voice}, speed ${n.speed ?? 1.1})`;
+        voiceLicense = "Kokoro-82M weights Apache-2.0; output free to use";
+      } catch (error) {
+        notes.push(`Optional Kokoro voice unavailable: ${(error as Error).message.slice(0, 180)}.`);
+      }
+    }
+    if (!voice && windows.available) {
+      progress("Speaking with an installed Windows voice and native word timing");
+      const native = await speakWindows(n.text, narrationRaw, { ...(windowsVoice ? { voice: windowsVoice.name } : n.voice?.startsWith("windows:") ? { voice: requestedWindowsVoice } : {}), rate: Math.max(-10, Math.min(10, Math.round(Math.log2(n.speed ?? 1) * 5))) });
+      voice = native;
+      voiceOrigin = `Windows speech (voice ${native.voice}; word onsets from native speech events)`;
+      voiceLicense = native.license;
+    }
+    if (!voice) throw new Error("No local narration voice is available. On Windows enable an installed desktop speech voice, or provide your own narration file or connected TTS alignment.");
     ttsWords = punctuateWords(voice.words, n.text);
     const limit = target?.duration_seconds ?? spec.duration;
     if (spec.transcript === undefined && limit !== undefined && voice.seconds > limit) {
@@ -979,7 +1037,7 @@ async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: B
         notes.push(`Generated narration fitted at ${narrationRate.toFixed(3)}× without trimming speech.`);
       }
     }
-    narr = { file: narrationRaw, origin: `Generated on this computer with Kokoro-82M (voice ${voice.voice}, speed ${n.speed ?? 1.1}); loudness normalised to -16 LUFS with FFmpeg`, license: "Kokoro-82M weights Apache-2.0; output free to use", usage: "generated" };
+    narr = { file: narrationRaw, origin: `Generated on this computer with ${voiceOrigin}; loudness normalised to -16 LUFS with FFmpeg`, license: voiceLicense, usage: "generated" };
   } else if ("asset_id" in n) {
     const a = await projectAsset(store, n.asset_id, ["audio", "video"]);
     narr = { file: a.file, origin: `Project asset ${n.asset_id}; loudness normalised to -16 LUFS with FFmpeg`, license: a.license ?? "the person's file (licence not recorded)", usage: "user-supplied", ...(a.source_url ? { source_url: a.source_url } : {}) };
@@ -987,31 +1045,24 @@ async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: B
     narr = { file: path.resolve(n.file), origin: n.origin ?? `The person's file ${path.basename(n.file)}; loudness normalised to -16 LUFS with FFmpeg`, license: n.license ?? "supplied by the person (licence not stated)", usage: n.license && /generated|apache|cc0|free/i.test(n.license) ? "generated" : "user-supplied" };
   }
   const narrationFile = path.join(media, "narration.wav");
+  await assertProductionMediaSource(store, narr.file, references);
   const voiceFilters = [narrationRate === 1 ? "" : `atempo=${narrationRate.toFixed(6)}`, "loudnorm=I=-16:TP=-1.5:LRA=11"].filter(Boolean).join(",");
   await run(ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-i", narr.file, "-vn", "-af", voiceFilters, "-ar", "48000", narrationFile]);
   const narrationSeconds = r3((await probeMedia(narrationFile, ffmpeg)).duration / 705_600_000);
 
-  // Word times: the given transcript, then faster-whisper here, then the synthesiser's own times.
+  // Use the voice generator's real alignment before running another model.
   let timeline: SpeechTimeline | undefined;
   const audio = { path: "media/narration.wav", duration: narrationSeconds };
   if (spec.transcript !== undefined) {
     timeline = importSpeechJson(spec.transcript, audio);
     notes.push(`Word times from the given transcript (${timeline.provider}).`);
+  } else if (ttsWords?.length) {
+    timeline = importSpeechJson({ words: ttsWords }, audio, { provider: "tts-alignment" });
+    notes.push("Word onsets from the voice generator; end boundaries are the next onset or the final audio boundary.");
   } else {
-    const extras = await detectExtras();
-    if (extras.speech_to_text) {
-      progress("Measuring the word times (faster-whisper)");
-      try {
-        timeline = { ...(await transcribeLocal(narrationFile, { audioPath: audio.path })), audio };
-        notes.push("Word times measured from the narration with faster-whisper on this computer.");
-      } catch (error) {
-        notes.push(`faster-whisper failed (${(error as Error).message.slice(0, 200)}).`);
-      }
-    }
-    if (!timeline && ttsWords?.length) {
-      timeline = importSpeechJson({ words: ttsWords }, audio, { provider: "tts-alignment" });
-      notes.push("Word times from the synthesiser (Kokoro); no speech-to-text here to measure them.");
-    }
+    const measured = await measureReelSpeech(narrationFile, { ...(spec.language ? { language: spec.language } : {}), audioPath: audio.path, ffmpegPath: ffmpeg, onProgress: progress });
+    timeline = { ...measured.timeline, audio };
+    notes.push(...measured.notes);
   }
   let words: ReelWord[] | undefined;
   if (timeline) {
@@ -1041,6 +1092,7 @@ async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: B
     music = { file, origin: `Original music bed synthesised by LayerStage (music-bed.ts, mood ${m.mood}, ${grid.bpm} BPM, seed ${grid.seed}); no samples`, license: "CC0-1.0", usage: "original" };
   } else if ("file" in m || "asset_id" in m) {
     const src = "file" in m ? { file: path.resolve(m.file) } : await projectAsset(store, m.asset_id, ["audio"]);
+    await assertProductionMediaSource(store, src.file, references);
     const file = path.join(media, `music${path.extname(src.file).toLowerCase() || ".wav"}`);
     await copyFile(src.file, file);
     const lic = "file" in m ? m.license : (src as { license?: string }).license;
@@ -1066,6 +1118,7 @@ async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: B
         pm = { file: a.file, origin: `Project asset ${im.asset_id}`, license: a.license ?? "the person's picture (licence not recorded)", usage: "user-supplied", ...(a.source_url ? { source_url: a.source_url } : {}) };
       } else pm = { file: path.resolve(im.file), origin: im.source_url ? `Downloaded from ${im.source_url}` : `The person's file ${path.basename(im.file)}`, license: im.license, usage: /public|nasa|cc0|not copyrighted/i.test(im.license) ? "public-domain" : "licensed", ...(im.author ? { author: im.author } : {}), ...(im.source_url ? { source_url: im.source_url } : {}) };
       const ext = path.extname(pm.file).toLowerCase() || ".jpg";
+      await assertProductionMediaSource(store, pm.file, references);
       const name = `${s.id}-${k + 1}${ext}`;
       pictures.push({ id: `img-${s.id}-${k + 1}`.slice(0, 48), src: pm.file, name, media: pm });
       list.push({ src: `img/${name}`, ...(im.focus ? { focus: im.focus } : {}), ...(pm.author ? { credit: pm.author } : {}) });
@@ -1164,6 +1217,23 @@ async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: B
   const total = plan.duration;
   const lastSpoken = words?.at(-1)?.end ?? narrationSeconds;
   const musicSeconds = music ? r3((await probeMedia(music.file, ffmpeg)).duration / 705_600_000) : 0;
+  const bedDuration = r3(Math.min(total, musicSeconds || total));
+  // Measure the exporter stems with the same frame-quantized placements/fades
+  // production_import will use. A quiet or loud source bed must not receive an arbitrary constant.
+  const tpf = TICKS_PER_SECOND / plan.stage.fps;
+  const audioTicks = (seconds: number) => Math.round(seconds * plan.stage.fps) * tpf;
+  const measuredClip = (id: string, file: string, start: number, seconds: number, sourceStart = 0, volume = 1, fadeOut = 0) => {
+    const duration = Math.max(tpf, Math.min(audioTicks(total) - audioTicks(start), audioTicks(seconds)));
+    return { node_id: id, asset_id: id, kind: "audio" as const, file, start: audioTicks(start), duration, source_start: audioTicks(sourceStart), volume, fade_in: 0, fade_out: Math.min(audioTicks(fadeOut), Math.floor(duration / 2 / tpf) * tpf) };
+  };
+  const musicGain = music ? await measureReelMusicGain(ffmpeg,
+    measuredClip("vo", narrationFile, 0, Math.min(total, narrationSeconds)),
+    measuredClip("bed", music.file, 0, bedDuration, 0, 1, 0.8),
+    placements.map((p, i) => measuredClip(`fx-${i + 1}`, path.join(ws, sfxFiles.get(p.sound)!.path), r3(p.start), r3(Math.min(p.duration, total - p.start)), r3(p.source_start ?? 0), r3(Math.min(1, p.volume)))), total) : undefined;
+  if (musicGain) {
+    await writeFile(path.join(ws, "music-balance.json"), JSON.stringify(musicGain, null, 2));
+    notes.push(`Measured music gain ${musicGain.volume.toFixed(4)}; ${musicGain.predicted_under_voice_db !== undefined ? `${musicGain.predicted_under_voice_db.toFixed(2)} dB under speech in voiced windows` : "no measurable speech/music balance"}.`, ...musicGain.limited_by);
+  }
   const src = (id: string, kind: "audio" | "image", rel: string, role: string, x: Media) => ({ id, kind, path: rel, role, origin: x.origin.slice(0, 400), license: x.license.slice(0, 200), usage: x.usage, ...(x.author ? { author: x.author.slice(0, 200) } : {}), ...(x.source_url ? { source_url: x.source_url.slice(0, 1000) } : {}) });
   const used = new Set(plan.scenes.map((s) => s.template));
   const manifest = {
@@ -1173,7 +1243,7 @@ async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: B
     stage: plan.stage,
     duration: total,
     category: target?.category ?? "reel_short",
-    producer: { agent: "LayerStage AI Creative Studio (studio reel)", tools: ["layerstage-studio-reel", "motion-kit-v2", ...(timeline ? [timeline.provider] : []), ...("text" in n ? ["kokoro"] : []), "ffmpeg"] },
+    producer: { agent: "LayerStage AI Creative Studio (studio reel)", tools: ["layerstage-studio-reel", "motion-kit-v2", ...(timeline ? [timeline.provider] : []), ...("text" in n ? [narr.origin.includes("Windows speech") ? "windows-sapi" : "kokoro"] : []), "ffmpeg"] },
     techniques: [
       ...(plan.captions.length ? ["word-synced-captions"] : []),
       ...(words ? ["cut-before-word"] : []),
@@ -1183,7 +1253,7 @@ async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: B
       ...([...used].some((t) => ["device-captions", "transcript-edit", "search-grid", "beat-timeline"].includes(t)) ? ["ui-demo-mock"] : []),
       ...(used.has("stat-counter") ? ["data-count-up"] : []),
       ...(look.grade !== "none" ? ["look-grades"] : []),
-      "film-grain-bloom",
+      ...(look.palette.grain > 0 ? ["film-grain-bloom"] : []),
     ],
     sources: [
       src("narration", "audio", "media/narration.wav", "narration", narr),
@@ -1200,19 +1270,19 @@ async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: B
       renderer: "html",
       source_dir: `scenes/${sc.id}`,
       entry: "index.html",
-      params: [{ key: "accent", label: "Accent colour", type: "color", default: sc.look.accent }, ...(sc.slots.title && sc.slots.title.length <= 200 ? [{ key: "title", label: "Headline", type: "text", default: sc.slots.title }] : [])],
+      params: [{ key: "accent", label: "Accent colour", type: "color", default: sc.look.accent }, { key: "grain", label: "Film grain", type: "number", default: sc.look.palette.grain, min: 0, max: 0.08, step: 0.005 }, ...(sc.template === "editorial-frame" ? [{ key: "framing", label: "Source framing", type: "select", default: sc.framing ?? "overview", options: ["overview", "detail"] }] : []), ...(sc.slots.title && sc.slots.title.length <= 200 ? [{ key: "title", label: "Headline", type: "text", default: sc.slots.title }] : [])],
       technique: `html+motion-kit-v2 studio template ${sc.template}`,
       transition_in: "cut",
     })),
     texts: plan.captions,
     audio: [
       { id: "vo", source: "narration", role: "narration", start: 0, duration: Math.min(total, narrationSeconds), volume: 1 },
-      ...(music ? [{ id: "bed", source: "music", role: "music", start: 0, duration: r3(Math.min(total, musicSeconds || total)), volume: 0.12, fade_out: 0.8 }] : []),
+      ...(music ? [{ id: "bed", source: "music", role: "music", start: 0, duration: bedDuration, volume: musicGain!.volume, fade_out: 0.8 }] : []),
       ...placements.map((p, i) => ({ id: `fx-${i + 1}`, source: sfxFiles.get(p.sound)!.id, role: "sfx", cue: p.cue.slice(0, 200), start: r3(p.start), duration: r3(Math.min(p.duration, total - p.start)), source_start: r3(p.source_start ?? 0), volume: r3(Math.min(1, p.volume)) })),
     ],
     soundtrack: {
       narration: "One continuous voice track; every segment cuts one frame before its first spoken word.",
-      ...(music ? { music: `${clock ? `${clock.bpm} BPM bed` : "Music bed"} about 10 dB under the voice by level${clock?.stinger !== undefined ? `, stinger at ${clock.stinger.toFixed(2)} s` : ""}.` } : {}),
+      ...(music ? { music: `${clock ? `${clock.bpm} BPM bed` : "Music bed"}; gain ${musicGain!.volume.toFixed(4)}, ${musicGain!.predicted_under_voice_db !== undefined ? `${musicGain!.predicted_under_voice_db!.toFixed(2)} dB under speech in measured voiced windows` : "balance unavailable"} (10 dB target, sample headroom constrained; music-balance.json records method and limits)${clock?.stinger !== undefined ? `, stinger at ${clock.stinger.toFixed(2)} s` : ""}.` } : {}),
       ...(placements.length ? { sfx: "Only where something happens on screen; each sound's measured hit lands on its event." } : {}),
       ...(total - lastSpoken > 1 ? { silences: [{ start: r3(lastSpoken), duration: r3(total - lastSpoken), reason: music ? "The voice ends; the music rings out under the end card." : "The voice ends; the end card holds." }] } : {}),
     },
@@ -1234,9 +1304,15 @@ async function buildReelInWorkspace(store: ProjectStore, spec: ReelSpec, opts: B
   const comp = imp.composition_id;
   const reviews: BuildReelResult["reviews"] = {};
   if (opts.reviews !== false) {
-    progress("Reviewing the sound and the pictures");
+    progress("Measuring and mastering the imported native audio tracks");
+    const mastering = await masterReelAudio(store, comp, { production_id: imp.production_id ?? "", actor: opts.actor ?? "studio-reel", ffmpegPath: ffmpeg });
+    await writeFile(path.join(ws, "audio-mastering.json"), JSON.stringify(mastering, null, 2));
+    notes.push(...mastering.limitations);
+    if (mastering.applied) notes.push(`Applied a measured common gain of +${mastering.plan.gain_db.toFixed(2)} dB to this production's native audio tracks; source files, speech timing and relative track balance are unchanged.`);
+    if (mastering.verification_error) throw new Error(`${mastering.verification_error} The saved audio change remains undoable; audio-mastering.json contains its inverse patch.`);
+    reviews.audio = mastering.after;
+    progress("Reviewing the pictures");
     await store.reload();
-    reviews.audio = await audioReview(store, comp, { ffmpegPath: ffmpeg });
     const project: Project = await store.reload();
     const c = findComposition(project, comp);
     const scenes = (c?.kind === "video" ? c.nodes : []).filter((x) => x.type === "video" && x.timing && x.transform.width >= plan.stage.width * 0.9).map((x) => ({ id: x.node_id, start: x.timing!.start / 705_600_000, end: (x.timing!.start + x.timing!.duration) / 705_600_000, name: x.name }));

@@ -14,6 +14,9 @@
     // A giant outlined number behind the headline gives the frame its mass.
     if (S.slots.number != null) {
       const ghost = LSM.h("div", null, { position: "absolute", right: "40px", top: "300px", font: "700 620px/0.9 var(--lsm-font-display)", color: "transparent", webkitTextStroke: "4px var(--studio-line-strong)", letterSpacing: "-0.04em" }, world, String(S.slots.number).padStart(2, "0"));
+      // The oversized index is a decorative underlay behind the readable headline.
+      ghost.setAttribute("data-layerstage-allow-overlap", "*");
+      ghost.setAttribute("aria-hidden", "true");
       tl.to(ghost, { start: -0.3, dur: 1.4, ease: "expoOut", from: { x: 120, opacity: 0 }, to: { x: 0, opacity: 1 } });
       tl.to(ghost, { start: 1.1, dur: Math.max(1, S.duration), ease: "linear", to: { x: -40 } });
     }
@@ -21,7 +24,8 @@
     const em = D.emphasisIn(title);
     const items = (S.slots.items || []).slice(0, 4);
     const bottom = Z.bottom - (items.length ? 190 : 20) - (S.slots.body ? 170 : 0);
-    const head = D.kt(tl, world, { text: title, style: "slot", at: D.cue("titleIn", -0.12), x: 72, y, size: 150, min: 64, width: 936, maxLines: 4, maxHeight: Math.max(140, bottom - y), emphasis: em, emphasisColor: "var(--lsm-accent)" });
+    // Establish the subject at the cut; the spoken cue still drives its word hit below.
+    const head = D.kt(tl, world, { text: title, style: "slot", at: -0.36, stagger: 0.018, x: 72, y, size: 150, min: 64, width: 936, maxLines: 4, maxHeight: Math.max(140, bottom - y), emphasis: em, emphasisColor: "var(--lsm-accent)" });
     const hitAt = D.cue("hit", null);
     if (hitAt != null && em.length) {
       const w = head.words[em[0]];

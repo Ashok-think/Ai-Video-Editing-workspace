@@ -90,6 +90,7 @@ import { loadImage } from "@napi-rs/canvas";
 import { checkLocalFile, downloadMedia, importFolders, type DownloadOptions } from "./media-import.ts";
 import { REVIEW_INSTRUCTIONS, registerReviewTools } from "./review-tools.ts";
 import { SPEECH_INSTRUCTIONS, registerSpeechTools } from "./speech-tools.ts";
+import { registerBeatAssetTools } from "./beat-asset-tools.ts";
 import { SOUND_INSTRUCTIONS, registerSoundTools } from "./sound-tools.ts";
 import { MOTION_INSTRUCTIONS, registerMotionTools } from "./motion-tools.ts";
 
@@ -1638,6 +1639,7 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
 
   registerReviewTools(server, { current, actor });
   registerSpeechTools(server, { current });
+  registerBeatAssetTools(server, { current });
   registerSoundTools(server, { current });
   registerMotionTools(server, { current });
   registerStudioTools(server, { current, actor, ...(options.importFolders ? { folders: options.importFolders } : {}) });

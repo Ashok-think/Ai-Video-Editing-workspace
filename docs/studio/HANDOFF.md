@@ -6,6 +6,15 @@ Written 2026-11-24 so another session or account can continue. Deadline: 2026-12
 
 The 4.5.0 Studio build is documented in [Windows and Studio verification](RELEASE_4.5.md). The sections below describe the earlier sprint state.
 
+## 2026-12-01 continuation
+
+The current implementation and actual video/model/audio evidence are documented in
+[4.5.2 verification](RELEASE_4.5.2.md). The person explicitly clarified that the
+**AI Creative Studio creation screen** may be polished; preserve Home and editor
+chat. They approved the pinned optional local transcription download and test.
+The earlier “not started” speech rows below are historical: the managed Windows
+x64 tiny.en package and Windows narration route are now implemented and tested.
+
 ## Scope (from the person)
 - Only the AI Creative Studio engines ("prompt work"). The Home/UI is done: do not change UI or the Layer Editor.
 - Don't run tests that aren't needed. Run only the new tests and per-package typechecks.

@@ -1,0 +1,373 @@
+# START HERE — LayerStage continuation checkpoint
+
+Saved **2026-12-01** at the person's request before account credits run out.
+This is a handoff, **not a claim that the whole release is complete**.
+
+## First instructions for the next session
+
+1. Work in **`C:/LayerStage/LayerStage-Git`**, not the environment's older
+   `C:/LayerStage/Ai-Video-Editing-workspace-main` copy.
+2. Read this file, `AGENTS.md`, and `docs/studio/RELEASE_4.5.2.md`.
+3. Inspect `git status`, current branch and HEAD. At this checkpoint branch is
+   **main**, HEAD **`0cd0263`**, and the new 4.5.2 work is **not committed/pushed**.
+   All changes are saved on disk. Do not reset, clean, stash indiscriminately or
+   rebuild completed features.
+4. Preserve these **three pre-existing user changes**. Do not stage, revert or
+   overwrite them:
+   - `apps/desktop/e2e-electron/real-agent.spec.ts`
+   - `packages/core/src/production.ts`
+   - `packages/core/test/pro.test.ts`
+5. Finish the **last grain/framing patch** and its focused proof first; see the
+   precise remaining work below. Then finish candidate packaging/smoke testing,
+   update evidence and commit/push only verified owned changes directly to main.
+   No force pushes or release publication of an unverified installer.
+
+Suggested user message for a fresh session:
+
+> Continue from docs/studio/CONTINUE_NEXT_2026_12_01.md. Preserve the three protected
+> dirty files, Home, editor chat, projects and previous installers. Finish the
+> pending grain/framing proof and Windows release verification, then commit/push
+> verified owned changes. Reuse completed evidence and avoid repeating broad tests
+> unless changed code or failures justify it.
+
+## What the person wants / constraints
+
+- Keep the two modes: AI Creative Studio and the existing native Layer Editor.
+- Polish **only the AI Creative Studio creation screen**. Preserve Home and the
+  existing right-hand editor chat. This was explicitly clarified by the person.
+- Use the existing authenticated Codex/ChatGPT connection. **Do not require Claude
+  Pro or another OpenAI API subscription.** Available models must come from the
+  real connection, and selection must reach subsequent requests.
+- Better actual videos: readable captions, coherent scene handovers, real assets
+  chosen/framed for the story, portable speech, original licensed techniques,
+  editable source/native layers and separate audio tracks.
+- The person approved local Windows narration with music/SFX and explicitly
+  approved the optional pinned whisper.cpp/tiny.en download/test. **It is already
+  installed and tested; do not download or synthesize again just to repeat proof.**
+- Paid permissions were asserted generally, but no authenticated paid Orion
+  package was available. Public Orion pages were studied; no private code/styles
+  were extracted. Use actual accessible, licence-permitted sources.
+- Preserve all user projects and old installers. Clean only identified unwanted
+  owned caches/temp items; do not indiscriminately delete Downloads or AppData.
+- Do not claim to beat HyperFrames or promise virality without evidence.
+
+## Completed in the preceding pushed milestone
+
+`0cd0263` — “Fix Studio captions, scene readiness and reel build reliability”.
+It was pushed. Prior work included readable-caption segmentation/font fitting,
+invalid/estimated timing rejection, exclusive reel-build lock, image readiness,
+stale-preview race fix and editable data-chart source recipes. Its checks were
+417 unit passes / 2 skipped, typecheck, desktop build, 3 focused browser passes
+and an actual 30-frame Electron chart render. See
+`docs/studio/ORION_FOLLOWUP_2026_11_29.md` and local
+`C:/LayerStage/research/orion-followup-2026-11-29/index.html`.
+
+## Implemented in the current saved, uncommitted work
+
+### Studio and model selection
+
+- New `StudioStartingPoints.tsx` with five original SVG directions. Choosing one
+  keeps an existing brief. `CreateWithAi.tsx` and scoped `styles.css` changes give
+  the Studio a larger brief and separate production settings.
+- No source changes to `Home.tsx` or `AgentPanel.tsx`.
+- Dynamic model/reasoning controls preserved. A real authenticated Electron test
+  fetched the catalogue, sent Astra/low then Sol/medium in the **same session**,
+  and verified accepted active selections plus saved preferences.
+- Fixed an obsolete test assertion “Worked” to the actual existing “Completed”
+  label. The provider requests worked; the stale assertion caused the first test
+  failure. The focused real test then passed in 38.7 seconds.
+
+### Speech beyond this development PC
+
+- `windows-speech.ts`: installed Windows desktop voices via fixed PowerShell/C#
+  System.Speech helper and JSON stdin, hidden process, staged output, real native
+  onset events. Supports actual installed voice names through the MCP schema.
+- `managed-speech.ts`: optional Python-free Windows x64 whisper.cpp CPU package
+  plus English tiny.en, explicit confirmation, pinned URLs/bytes/SHA-256, bounded
+  archive extraction, atomic install/pointer, retained notices, verified status.
+- Actual approved download succeeded. Actual transcription of the original
+  10.52-second voice produced 24 measured words in 1,409 ms; 90.8% voiced coverage,
+  median onset offset 7.5 ms. Brand transcription and one onset needed review.
+- David and Zira actual native speech proofs passed validation. The native unit
+  integration test is opt-in (`LAYERSTAGE_NATIVE_SPEECH_TEST=1`); do not repeatedly
+  synthesize during ordinary tests.
+- `reel-speech.ts` shares language-aware routing with build/dry-run. Configured
+  model wins; auto/non-English never silently uses tiny.en. Optional Python extras
+  remain fallbacks, not requirements. Imported measured alignment is preserved.
+- `speech_setup` is registered. No further model download is needed for this
+  checkpoint. English tiny.en/Windows x64 limitations must remain explicit.
+
+### Captions, scene text and handovers
+
+- Captions cross adjacent caption-enabled picture cuts. A native onset tail with
+  breathing space no longer forces an orphan final word. A weak article-led
+  continuation penalty avoids splits such as “a clear” / “idea” when the phrase
+  fits. This is a heuristic, not a full grammar model.
+- Bounded actual Chromium DOM/SVG glyph/layout inspection: first/last frames,
+  handover hints and uniform samples, at most 12 per scene. Stable source IDs,
+  technical clipping/font failures and labelled heuristic small/overlap checks.
+- Sidecar follows the active video hash/dimensions through import, cache,
+  rerender and undo. Missing/stale/failed/truncated or zero-visible-trim coverage
+  cannot pass. Native caption conflicts are inspected when geometry is supported.
+- Fixed actual shared credit clipping and late/clipped voice-wave headline/badge.
+  Relevant existing templates now show a subject at the cut. Photos use their
+  own focal boxes. Music pulses guide rather than force image cuts.
+- Only device-captions serializes the chunks it paints; unrelated native-caption
+  changes no longer pollute other scene-source cache data.
+
+### Story-beat assets and original techniques
+
+- `beat-asset-plan.ts` and `studio_asset_plan`: metadata-only deterministic ranking,
+  claim/proof/context/reveal purpose, role, focal boxes, measured video intervals,
+  ranked reasons and protected choices. Saved in `creative/asset-plan.json`.
+- `reel-asset-plan.ts` consumes matching saved image choices if segment images are
+  omitted, preserves explicit choices, checks current/disk hashes.
+- `reference-assets.ts` excludes reference-only assets, equal-content aliases,
+  references in unfinished Pro jobs and renamed file-path imports.
+- Added original `editorial-frame` and `diagram-flow`; registry now **17**.
+  Both actual 4-second proofs rendered 96/96 frames, deterministic seeks and zero
+  DOM findings. No competitor proprietary assets/code were bundled.
+- Director/research/story playbooks and Pro prompt now select inspected real
+  media for each beat and allow custom scenes/footage instead of forcing all
+  subjects into listicle/UI-card patterns.
+
+### Measured audio / mastering
+
+- `reel-audio.ts` replaces the fixed .12 music volume with actual exporter-stem
+  speech-window balance and physical stereo peak constraints. Actual gain .1909
+  achieved music **10.00 dB below narration**.
+- `reel-mastering.ts` applies a common linear gain only when every audio clip is
+  owned by the new production. Revision checked, undoable, source/ratio preserving,
+  native-volume limit 2, actual post-measurement required. `reviews:false` keeps
+  the existing fast/no-review opt-out.
+- Fixed `audioReview` to mix float stereo and measure physical L/R clipping/peak;
+  mono remains for RMS/silence/voice balance. Earlier mono downmix could falsely
+  show clipping from a safe correlated stereo mix.
+- Final proof common factor **1.202264 (+1.60 dB)**: PCM **−15.9 LUFS / −1.4 dBTP**;
+  actual encoded MP4 **−16.0 LUFS / −1.5 dBTP**, zero review requests.
+- All 5 native audio clips edited, inverse-restored and reopened exactly. r22 and
+  r23 H.264 video packet payloads are byte-identical; only audio changed.
+- Last tiny mastering evidence fix also requires a matching composition ID before
+  `verified=true`. Focused wrong-composition regression passed. File has 8 cases;
+  the preceding broad run contained the earlier 7 cases.
+
+## Exact evidence and projects to preserve
+
+Main evidence folder: **`C:/LayerStage/research/studio-next-2026-11-30/`**.
+The folder name reflects when this multi-day work began.
+
+- `index.html`: top-level viewer, model/creation screenshots and test links.
+- `product-proof/index.html`: r12, r22, r23, actual frames and complete evidence.
+- Final video: `product-proof/exports/pro-layerstage-your-idea-2-r23.mp4`.
+- `product-proof/mastering-result.json`, `native-editability.json`,
+  `encoded-audio.json`, `video-only-identity.json`, `quality-result.json` and
+  `proof-report.json` (check exact filenames in the viewer).
+- The isolated project is at `product-proof`; export revision 23, current project
+  revision 25 after edit/inverse verification; composition contents match.
+- Source first scene:
+  `product-proof/creative/productions/layerstage-your-idea-your-edit-mx3bi7un/scenes/idea`.
+- `codex-catalog.json`, `codex-turns.json`, `creative-studio-models.png`,
+  `chat-models.png`: real catalogue and selected-model requests.
+- `manual-*`, `layer-editor-poster.png`, `layer-editor-video.png`: actual Windows
+  Electron editing and export evidence.
+- `new-techniques/`: original technique proof clips/sources/results.
+- `hyperframes-comparison/index.html`, `comparison.json`, `inputs.json`,
+  `paired-frames.png`, `REVIEW.md`: controlled public CLI comparison.
+- Previous native speech/model proofs:
+  `C:/LayerStage/research/studio-next-2026-11-29/`.
+- Proof source: **`scripts/studio-next-proof/build.ts`**. Do not rerun the entire
+  frozen proof just to regenerate files; reuse it and target only changed scenes.
+- `source-checkpoint.json`: complete owned changed-path snapshot and protected
+  paths. A separate source-only checkpoint archive is saved beside it.
+
+## HyperFrames comparison and the LAST unfinished quality patch
+
+The actual cached HyperFrames CLI 0.9.78 rendered 360 frames / 12 s / 1080×1920 /
+30 fps / H.264 CRF18 using the same brief, original r12 reference, source image,
+narration, music/SFX stems and common gains. Six media/four font hashes match.
+No paid account, cloud render or download was used. The background preview was
+stopped after review.
+
+This is a comparison of **agent-authored public-tool compositions**, not the
+hosted HyperFrames AI planner. Do not claim general superiority. Native HF audio
+mixing was 2.5 dB hotter despite identical gains; its original is preserved, and
+an explicitly labelled optional volume-matched playback derivative is provided.
+
+Actual frame review found HF's dominant real-UI crop easier to read than
+LayerStage's smaller inset, and LayerStage's global animated grain made UI text
+noisy and the file larger (33 MB vs .786 MB; different texture/composition entropy,
+**not an encoder-superiority result**).
+
+**The visual agent is landing the bounded fix at checkpoint time:**
+
+- Optional `look.grain` 0..0.08, omitted preserves theme; use 0 for clean UI proof.
+- Optional editorial `framing: "overview" | "detail"`, default overview.
+- Existing scene parameters should expose grain/framing, no new duplicate
+  template/library/core schema. Dominant detail must use the real supplied focus.
+- Files involved: `studio-reel.ts` look/segment validation and serialization,
+  `studio-tools.ts` Zod schema, `studio.js` grain use, `editorial-frame.js`, registry
+  metadata and focused tests.
+- **Inspect the final diff/agent checkpoint before treating this patch as
+  verified.** Some field/schema edits are on disk; final focused tests and a real
+  separate detail-scene proof are still required unless a final receipt below
+  supersedes this statement.
+- No separate detail variant render or proof script had started when the proof
+  agent checkpointed. Next: create only a first-scene (~4.067 s) variant under
+  `C:/LayerStage/research/studio-next-2026-12-01/product-proof-detail`, same screenshot
+  and focal crop, grain=0/detail. Preserve r23 and the matched HF baseline. Inspect
+  actual frames/motion/text and record scene size; do not rerender unrelated scenes.
+
+## Test/build results — do not blindly repeat
+
+- `pnpm typecheck`: passed; final log `typecheck-final.log` (before last visual
+  parameter edits; run affected typechecks once after that patch freezes).
+- Full **`pnpm test` passed: 487 passed / 3 skipped across nine packages** in
+  `unit-tests-serial.log`. This includes 176 engine passes, 60 MCP passes, 36 desktop
+  passes; last tiny wrong-composition regression separately passed afterward.
+- Browser full suite: **79 passed / 2 skipped**, `browser-tests.log`. UI has not
+  changed after this suite. Do not rerun solely for docs or audio/source changes.
+- Real authenticated model test: **1 passed**, `electron-model-followup.log`.
+- Manual real Electron edit/undo/redo/save/reopen/PNG/MP4 workflow: **1 passed**,
+  `electron-tests.log` (that first run also contains the stale model-test failure).
+- Actual original template/DOM/native speech/transcription/render proofs above.
+- `desktop-build-final.log`: source desktop build passed, before the last small
+  grain/framing/evidence changes. Final packaging must build frozen latest source.
+- Earlier full runs encountered real media contention/timeouts and an overly
+  short 5 s reel-build fixture timeout. Fixed the fixture timeout to 30 s and added
+  **`packages/engine/vitest.config.ts` with `fileParallelism:false`**, so multiple
+  FFmpeg worker pools do not starve performance/preservation checks. Serial full
+  run passed; no performance assertion was weakened. Earlier failed logs remain.
+- Avoid heavy concurrent video encodes during timing-sensitive unit benchmarks.
+
+## Windows release status — BUILT, NOT SMOKE-VERIFIED
+
+- App package version is **4.5.2**.
+- Candidate NSIS build succeeded:
+  `release-4.5.2/LayerStage-4.5.2-windows-x64-setup.exe`, **138,910,962 bytes**,
+  plus blockmap/latest.yml and `win-unpacked` in the main local evidence folder.
+- **This candidate predates the final grain/framing and tiny evidence fixes. It
+  is not the final tested release. Do not publish/install it as verified.**
+- No signing certificate is configured. Earlier 4.5.1 was rejected by Windows
+  Code Integrity. The new 4.5.2 candidate has **not yet been launched/smoke-tested**;
+  do not infer its exact result from the older failure.
+- Actual installed per-user `resources/app.asar/package.json` was checked on
+  December 1 and reports **4.5.1**, correcting the earlier assumed 4.5.0 state.
+  The entire installed folder, old installers and projects are preserved.
+  Electron executable FileVersion45.3.2 is not the LayerStage app version.
+- Initial packaging failed because a correctly declared/locked `tslib@2.9.1`
+  target directory was missing. Restored **only** that pinned cached package from
+  an isolated offline install (no downloads/config edits). Builder26.18.0 then
+  succeeded. `packaging-dependency-repair.json` records the repair.
+
+After freezing the last patch:
+
+```powershell
+# Canonical cwd: C:/LayerStage/LayerStage-Git
+$env:ELECTRON_RUN_AS_NODE=$null
+pnpm --filter @layerstage/desktop run build
+pnpm --filter @layerstage/desktop exec electron-builder --win nsis --x64 --publish never --config.directories.output=C:/LayerStage/research/studio-next-2026-12-01/release-4.5.2-final
+```
+
+Smoke-test the final unpacked app with an isolated user-data/projects directory,
+then the installer as safely supported. Existing tests accept
+`LAYERSTAGE_APP_EXECUTABLE=<.../win-unpacked/LayerStage.exe>`. Use a focused actual
+open/edit/save/reopen/export test. If Windows blocks it, record the exact error and
+stop that launch path. **Never bypass Windows security or change policy.** A valid
+signing/distribution path is then an external release requirement. Do not overwrite
+the working install or publish update metadata.
+
+## Remaining work in order
+
+1. Freeze/review the final grain/framing patch; run its focused tests/typechecks.
+   Render and inspect the separate first-scene variant, preserving all baselines.
+2. Update `RELEASE_4.5.2.md`, the evidence index and this checkpoint with exact
+   results. Do not call pending tests/builds completed.
+3. Build latest source into a **new output folder**, perform Windows packaged-app
+   smoke testing and record installer hash/signature/result. No installed-app
+   replacement until verified. Resolve legitimate code signing if blocked.
+4. Inspect/fetch `origin/main`, preserve the three protected dirty files, stage
+   **only owned verified changes**, commit and push directly to main. No tag/public
+   release for an unverified installer. This checkpoint has not done that push.
+5. Broader still-open requirements: reproduce the historical 0.86→1.34 s cold
+   preview change under matched conditions; wider category/long-form/human review;
+   a hosted-AI HyperFrames comparison if actual authorized access is available;
+   production signing and another-machine release testing. Do not confuse the
+   completed public CLI comparison with those broader claims.
+6. Audit earlier 4.1–4.4 requested editing features against actual code/evidence,
+   not stale requirement documents, before claiming every old phase complete.
+   Existing presets, style references, SFX metadata/waveforms, beat markers,
+   Explorer drops, native editing and circle revisions must be preserved.
+
+## Latest incremental receipt (2026-12-01)
+
+After the initial checkpoint, the person asked to **continue working** and keep
+this handoff current for another agent. The grain/framing implementation is now
+code-frozen. Engine and MCP typechecks and the scripts typecheck passed. Focused
+checks passed: Studio reel **19/19**, mastering **8/8**, MCP speech/schema **4/4**.
+These are additional affected checks; the earlier broad suite remains 487/3.
+Actual detail-scene DOM/focal/motion proof is being completed separately.
+
+A latest-source desktop build passed (`desktop-build-latest.log`). A separate
+final package build is running into
+`C:/LayerStage/research/studio-next-2026-12-01/release-4.5.2-final`;
+inspect `installer-build-latest.log` and actual outputs before claiming success.
+Do not replace the installed app or overwrite the earlier candidate. Cleanup is
+being audited for obsolete build copies/intermediates only; no additional removal
+has yet been claimed at this receipt.
+
+### Superseding final verification / cleanup receipt
+
+- Latest source typechecks passed. Additional MCP grain/framing consistency test
+  passed: schema **5/5**; actual tool catalogue **1/1**. Studio reel19/mastering8
+  passed. The original full suite was487/3; the additional focused counts overlap.
+- Final offline/pinned-runtime NSIS packaging **succeeded**. Final installer is
+  **138,994,632bytes** in the Dec1 final-release folder.
+- **Final unpacked Windows application smoke passed**: real open/edit/undo/redo/
+  save/reopen/PNG/MP4. Log and hashes:
+  `C:/LayerStage/research/studio-next-2026-12-01/packaged-smoke/`.
+  The installed application was not replaced. NSIS install/uninstall lifecycle,
+  public update publication and another-machine signing remain untested.
+- Grain/framing actual first-scene proof completed at
+  `C:/LayerStage/research/studio-next-2026-12-01/product-proof-detail/index.html`:
+  122frames,12cleanDOMsamples,5passingfocalchecks, exact software seek pixels.
+  The same-focus controlled version is preserved. A separate corrected-focus
+  variant is being added after visual review found that the old source focus
+  cropped part of the raster prompt; inspect the viewer for the latest receipt.
+- Cleanup **performed**:7obsoletecompiled/cachepaths plus the redundant Nov30
+  4.5.2unpackedbuild, **479,131,055logicalbytes (~457MiB)**, moved to Recycle Bin.
+  Seven initial entries were individually confirmed in the bin; the additional
+  superseded-build receipt is separate. Bin was not emptied. Earlier installer,
+  installed4.5.1,onlyprior4.5.1rollback,source,models,projects/proofs stay preserved.
+- Current source checkpoint ZIP and checksum are referenced by
+  `research/studio-next-2026-11-30/source-checkpoint-latest.json`. It includes the
+  protected files for recovery only; **do not stage those protected edits**.
+- Root is now preparing the verified owned-code commit/push; check actual Git
+  state rather than assuming the earlier uncommitted snapshot is still current.
+
+## Practical environment and preservation notes
+
+- **`ELECTRON_RUN_AS_NODE=1` is set in the environment. Clear it in the child shell
+  before real Electron launches.** Otherwise a render can exit0 without rendering.
+- Dev scene-renderer setting for an MCP server started manually:
+
+```powershell
+$env:LAYERSTAGE_SCENE_RENDERER='["C:/LayerStage/LayerStage-Git/apps/desktop/node_modules/electron/dist/electron.exe","C:/LayerStage/LayerStage-Git/apps/desktop"]'
+```
+
+- The desktop renderer accepts `--render-scene request.json` and writes a result
+  JSON plus optional `.text-review.json`. Preserve sandbox/no-network restrictions.
+- Windows computer-use helper was unavailable on the last attempt (native pipe
+  not found, including reset/retry). Native Electron testing worked. If computer
+  use is needed, read its skill and reacquire a live window; never reuse stale
+  handles or bypass authentication/security dialogs.
+- Cleanup already performed earlier: **17 allowlisted items / 375,119,474 bytes**
+  were moved to Windows Recycle Bin. Receipt/script at
+  `research/orion-followup-2026-11-29/cleanup-receipt.json` and `cleanup.ps1`.
+  **Recycle Bin was not emptied**, so this remains recoverable and does not itself
+  reclaim disk capacity until emptied. Do not claim otherwise or delete projects.
+- Keep downloaded speech models, proof source assets, source-backed project
+  folders/history and previous installers. Old unknown temp directories were left
+  intact rather than guessed safe.
+- Prior research: `research/ecosystem-2026-11-29/index.html` and JSON source/license
+  register; `docs/studio/ORION_FOLLOWUP_2026_11_29.md`; existing HyperFrames research
+  under `docs/research/hyperframes`. Do not redo all research before implementing.

@@ -13,11 +13,12 @@ import { realpath, stat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { MUSIC_MOODS, ProJobs, bundledSoundLibrary, decodeAudioMono, detectExtras, importSpeechJson, readSoundIndex, resolveInside, transcribeLocal, type ProjectStore } from "@layerstage/engine";
+import { MUSIC_MOODS, ProJobs, bundledSoundLibrary, decodeAudioMono, importSpeechJson, readSoundIndex, resolveInside, type ProjectStore } from "@layerstage/engine";
 import { beatClock, detectBeats } from "@layerstage/edits";
 // New modules of @layerstage/engine, by source path until its index exports them.
 import { STUDIO_TEMPLATE_IDS, studioTemplateCatalog } from "../../engine/src/studio-templates.ts";
 import { CAPTION_STYLES, REEL_GRADES, REEL_MOODS, REEL_THEMES, buildReel, checkReelSpec, eventSound, planReel, summarizeReelPlan, type ReelContext, type ReelSpec } from "../../engine/src/studio-reel.ts";
+import { measureReelSpeech, REEL_SPEECH_LANGUAGE } from "../../engine/src/reel-speech.ts";
 import { checkLocalFile, importFolders } from "./media-import.ts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -31,9 +32,11 @@ async function guard(fn: () => Promise<ToolResult>): Promise<ToolResult> {
 }
 
 export const STUDIO_INSTRUCTIONS = `
-Studio reel (any topic, Demo A quality, one short spec): call studio_templates, write the spec, check it with studio_reel_plan, then studio_reel_build. LayerStage measures the narration's word times, cuts each segment one frame before its phrase, plans subshots on the speech and beat clocks, renders the template scenes, adds word-timed captions, sounds on what happens on screen and the music, imports, reviews and exports.
-- Spec: { title, narration: {asset_id}|{file}|{text, voice?}, transcript?, music: {mood}|{file, grid?}|{asset_id}|{none:true}, look: {accent, theme, grade}, segments: [{ id, template, at: "phrase where it starts", title, kicker, body, items, number, stat, quote, images, emphasis: [spoken words] }], captions: {style}, sfx: {density} }.
-- One template per segment; fill only its slots, with the person's words. Templates have no built-in topic text; pictures are optional.
+Studio reel: when its visual vocabulary fits the actual story, call studio_templates, write the spec, check it with studio_reel_plan, then studio_reel_build. Use custom source scenes or native footage for other compositions. LayerStage measures narration timing, cuts each segment one frame before its phrase, plans speech-led subshots with optional music guidance, renders scenes, adds native captions and separate audio, imports, reviews and exports.
+- Spec: { title, language?, narration: {asset_id}|{file}|{text, voice?}, transcript?, music: {mood}|{file, grid?}|{asset_id}|{none:true}, look: {accent, theme, grade}, segments: [{ id, template, at: "phrase where it starts", title, kicker, body, items, number, stat, quote, images, emphasis: [spoken words] }], captions: {style}, sfx: {density} }.
+- Imported narration transcription defaults to English for existing specs. Set language to its actual language code, or auto with a suitable multilingual model/provider. The optional tiny.en package handles English only. A configured whisper model takes priority; provider failures and fallbacks are reported. Supplied measured transcript/TTS alignment is preserved without retranscription. language does not select a TTS voice: choose a matching installed Windows voice by name (or windows:<name>) or supported Kokoro id.
+- One template per segment; fill only its slots with supplied or verified content. Inspect real assets, then use studio_asset_plan with matching beat/segment ids, purpose, subject role and focal crop. Saved image bindings fill omitted images; explicit images take precedence. Keep reference media analysis-only. Some visual purposes require real imagery; never fabricate evidence or diagram facts.
+- For real product/UI proof use look.grain: 0 and editorial-frame framing: "detail" with a verified image.focus box. The full focus region fits in the dominant source panel on its spoken cue. Omitted grain preserves the theme; omitted framing preserves the overview/inset composition. Both remain editable scene parameters.
 - Without a local voice, make the narration with a connected text-to-speech tool (for example ElevenLabs), media_import it, pass narration: { asset_id } and its word alignment as transcript.
 - Fix what studio_reel_plan reports (unmatched "at" phrases, segments too short for their template, holds over the limit) before building. Inside a Pro job the reel takes the job's size and length.`;
 
@@ -48,7 +51,7 @@ export interface StudioToolContext {
 const Text = (max: number) => z.string().trim().min(1).max(max);
 const LocalPath = z.string().min(3).max(1000);
 const Pct = z.number().min(0).max(100);
-const Focus = z.tuple([Pct, Pct, Pct, Pct]).describe("Subject box [x, y, width, height] in percent of the picture");
+const Focus = z.tuple([Pct, Pct, Pct, Pct]).refine(([x, y, w, h]) => w > 0 && h > 0 && x + w <= 100 && y + h <= 100, "Focus must have positive size and stay inside the source picture").describe("Subject box [x, y, width, height] in percent of the picture");
 const Grid = z.object({ bpm: z.number().min(40).max(240), beats: z.array(z.number().min(0).max(3600)).max(4000), downbeats: z.array(z.number().min(0).max(3600)).max(1000).optional(), drop: z.number().min(0).optional(), stinger: z.number().min(0).optional() });
 const Image = z.union([
   z.strictObject({ asset_id: z.string().max(64), focus: Focus.optional() }),
@@ -66,16 +69,18 @@ export const ReelSegmentSchema = z.strictObject({
   stat: z.strictObject({ value: z.number(), prefix: z.string().max(8).optional(), suffix: z.string().max(24).optional(), label: Text(80) }).optional(),
   quote: Text(300).optional(),
   images: z.array(Image).max(6).optional(),
+  framing: z.enum(["overview", "detail"]).optional().describe("editorial-frame only: overview keeps the contextual inset; detail magnifies the supplied focus box in the dominant source panel"),
   emphasis: z.array(Text(60)).max(8).optional().describe("Spoken words to hit on their spoken time, in the order they are said"),
-});
+}).refine((segment) => segment.framing === undefined || segment.template === "editorial-frame", { path: ["framing"], message: "framing applies to editorial-frame only" });
 export const ReelSpecSchema = z.strictObject({
   title: Text(120),
+  language: z.string().max(12).regex(REEL_SPEECH_LANGUAGE).optional().describe("Imported narration transcription language, e.g. en, hi, de, en-US or auto. Default en; auto needs a multilingual provider/model. Does not select a TTS voice"),
   duration: z.number().min(3).max(180).optional().describe("Seconds; default the narration + 1.2 s; inside a Pro job leave it out (it is the job's length)"),
   stage: z.strictObject({ width: z.number().int().min(240).max(4096), height: z.number().int().min(240).max(4096), fps: z.number().int().min(12).max(60) }).optional().describe("Default 1080x1920 at 30 fps, or the Pro job's target"),
   narration: z.union([
-    z.strictObject({ asset_id: z.string().max(64) }),
+    z.strictObject({ asset_id: Text(64) }),
     z.strictObject({ file: LocalPath, license: Text(200).optional(), origin: Text(400).optional() }),
-    z.strictObject({ text: Text(6000), voice: z.string().regex(/^[abefhijpz][fm]_[a-z]+$/).optional(), speed: z.number().min(0.6).max(1.6).optional() }),
+    z.strictObject({ text: Text(6000), voice: Text(180).regex(/^[^\u0000-\u001f\u007f]+$/).optional().describe("Installed Windows voice name, windows:<name>, or supported Kokoro id"), speed: z.number().min(0.6).max(1.6).optional() }),
   ]),
   transcript: z.unknown().optional().describe("Raw transcript or alignment JSON with word times measured from this narration (ElevenLabs, whisper, a word list)"),
   music: z
@@ -86,7 +91,7 @@ export const ReelSpecSchema = z.strictObject({
       z.strictObject({ none: z.literal(true) }),
     ])
     .optional(),
-  look: z.strictObject({ accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), theme: z.enum(REEL_THEMES).optional(), display_font: z.string().max(80).optional(), body_font: z.string().max(80).optional(), grade: z.enum(REEL_GRADES).optional() }).optional(),
+  look: z.strictObject({ accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), theme: z.enum(REEL_THEMES).optional(), display_font: z.string().max(80).optional(), body_font: z.string().max(80).optional(), grade: z.enum(REEL_GRADES).optional(), grain: z.number().min(0).max(0.08).optional().describe("Texture amount; use 0 for clean real UI/product proof. Omitted preserves the chosen theme.") }).optional(),
   segments: z.array(ReelSegmentSchema).min(1).max(40),
   captions: z.union([z.strictObject({ style: z.enum(CAPTION_STYLES), skip: z.array(z.string().max(48)).max(40).optional() }), z.literal(false)]).optional(),
   sfx: z.union([z.strictObject({ library_dir: LocalPath.optional(), density: z.enum(["low", "mid", "high"]) }), z.literal(false)]).optional(),
@@ -121,7 +126,7 @@ async function checkPaths(spec: ReelSpec, folders: string[]): Promise<ReelSpec> 
   return s;
 }
 
-/** Words for the dry run: the transcript, else faster-whisper on the narration, else an even spread of the script (dry run only). */
+/** Words for the dry run: supplied transcript, requested local measurement, else a clearly labelled script estimate. */
 async function dryRunWords(store: ProjectStore, spec: ReelSpec, measure: boolean): Promise<{ ctx: Pick<ReelContext, "words" | "timing" | "narration_seconds">; note?: string }> {
   const n = spec.narration;
   let file: string | undefined;
@@ -135,9 +140,9 @@ async function dryRunWords(store: ProjectStore, spec: ReelSpec, measure: boolean
     const t = importSpeechJson(spec.transcript, { path: "narration", duration: seconds || 600 });
     return { ctx: { words: t.words, timing: "measured", narration_seconds: seconds || (t.words.at(-1)?.end ?? 0) } };
   }
-  if (file && measure && (await detectExtras()).speech_to_text) {
-    const t = await transcribeLocal(file);
-    return { ctx: { words: t.words, timing: "measured", narration_seconds: seconds }, note: "Word times measured with faster-whisper for this dry run." };
+  if (file && measure) {
+    const measured = await measureReelSpeech(file, { ...(spec.language ? { language: spec.language } : {}) });
+    return { ctx: { words: measured.timeline.words, timing: "measured", narration_seconds: seconds }, note: measured.notes.join(" ") };
   }
   if ("text" in n) {
     const parts = n.text.split(/\s+/).filter(Boolean);
@@ -145,7 +150,7 @@ async function dryRunWords(store: ProjectStore, spec: ReelSpec, measure: boolean
     const words = parts.map((text, i) => ({ text, start: 0.25 + i / rate, end: 0.25 + (i + 0.85) / rate }));
     return { ctx: { words, timing: "tts", narration_seconds: 0.5 + parts.length / rate }, note: `Timing ESTIMATED from the script (${rate.toFixed(1)} words/s) for this dry run only; the build measures the spoken words and never captions from an estimate.` };
   }
-  return { ctx: { narration_seconds: seconds }, note: "No transcript and no speech-to-text here: the dry run has no word times (pass transcript, or measure: true where faster-whisper is installed)." };
+  return { ctx: { narration_seconds: seconds }, note: "The dry run has no word times: pass a measured transcript or measure: true with an installed local transcription route. It never downloads one implicitly." };
 }
 
 export function registerStudioTools(server: McpServer, ctx: StudioToolContext): void {
@@ -234,7 +239,7 @@ export function registerStudioTools(server: McpServer, ctx: StudioToolContext): 
     "studio_reel_build",
     {
       title: "Studio reel: build",
-      description: "Builds the reel from the spec and imports it as an editable timeline: narration (loudness-normalised; spoken here with Kokoro when narration is text and a local voice exists), word times measured from it, template scenes rendered by LayerStage (source-backed: the person can change their accent and headline), native word-timed captions, sound effects anchored to what happens on screen (the person's library first, bundled CC0 sounds after), the music bed, provenance for every file; then audio_review and visual_review. With export: true it also exports an MP4 and measures where every sound lands in it. Inside a running Pro job the package uses the job's size, frame rate, length and composition. Takes a few minutes.",
+      description: "Builds the reel from the spec and imports it as an editable timeline: narration (loudness-normalised; spoken with an installed Windows voice or optional existing local provider when narration is text), word times measured from it, template scenes rendered by LayerStage (source-backed: the person can change their accent and headline), native word-timed captions, sound effects anchored to what happens on screen (the person's library first, bundled CC0 sounds after), the music bed, provenance for every file; then audio_review and visual_review. With export: true it also exports an MP4 and measures where every sound lands in it. Inside a running Pro job the package uses the job's size, frame rate, length and composition. Takes a few minutes.",
       inputSchema: z.object({ spec: ReelSpecSchema, export: z.boolean().optional() }),
     },
     ({ spec, export: doExport }) =>

@@ -107,7 +107,7 @@ Bundled with LayerStage and copied into projects when a person or an agent picks
 
 The whoosh, fast whoosh, impact, riser, pop, click, glitch and swoosh-down sounds are synthesised for LayerStage by `scripts/make-sfx.mjs` (no recordings or samples from others) and released under CC0 1.0. They are copied into a project when a person or an agent adds one.
 
-## fflate (local sound-pack ZIP import)
+## fflate (local sound-pack ZIP import and verified optional speech packages)
 
 ```text
 MIT License
@@ -132,3 +132,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Optional local transcription (downloaded separately)
+
+The application does not bundle a speech model. After an explicit download confirmation,
+`speech_setup` installs the pinned whisper.cpp b5454 CPU package and converted Whisper
+tiny.en weights. Both are MIT licensed. The installation retains their full notices,
+source URLs, exact byte counts and SHA-256 values beside the resources. See
+[whisper.cpp's licence](https://github.com/ggml-org/whisper.cpp/blob/b5454/LICENSE)
+and [OpenAI Whisper's licence](https://github.com/openai/whisper/blob/main/LICENSE).
+Windows narration uses the person's installed desktop speech voices through System.Speech;
+no Windows voice files are redistributed by LayerStage.

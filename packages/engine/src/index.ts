@@ -26,3 +26,7 @@ export * from "./talking-head.ts";
 export * from "./look.ts";
 export * from "./voice-clean.ts";
 export * from "./music-bed.ts";
+export * from "./windows-speech.ts";
+export * from "./managed-speech.ts";
+export * from "./beat-asset-plan.ts";
+export * from "./reference-assets.ts";
