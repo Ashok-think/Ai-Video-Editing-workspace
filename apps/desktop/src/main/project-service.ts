@@ -21,6 +21,7 @@ import exportWorkerPath from "./export-worker.ts?modulePath";
  */
 export class ProjectService {
   private readonly preview = new ScenePreview();
+  private previewEpoch = 0;
   private store: ProjectStore | undefined;
   private watcher: FSWatcher | undefined;
   private lastRevision = -1;
@@ -126,19 +127,29 @@ export class ProjectService {
 
   /** The source-backed creative scene a clip shows, or null. */
   async sceneInfo(nodeId: string): Promise<SceneInfoView | null> {
-    if (!this.store) return null;
-    return (await sceneInfo(this.store, nodeId)) ?? null;
+    const store = this.store;
+    const epoch = this.previewEpoch;
+    if (!store) return null;
+    const info = await sceneInfo(store, nodeId);
+    if (this.store !== store || this.previewEpoch !== epoch) return null;
+    // Scene selection is fresh intent, even if project-open prewarming expired.
+    if (info?.renderer === "html") this.preview.prewarm();
+    return info ?? null;
   }
 
   async sceneFrame(nodeId: string, values: Record<string, string | number | boolean>, seconds: number, resolution: 540 | 720): Promise<SceneFrameResult> {
     const store = this.requireStore();
+    const epoch = this.previewEpoch;
+    const started = performance.now();
     if (!Number.isFinite(seconds) || (resolution !== 540 && resolution !== 720) || !values || typeof values !== "object" || Array.isArray(values)) {
       return { ok: false, error: "Invalid preview request." };
     }
     try {
       const input = await scenePreviewInput(store, nodeId, values, seconds);
-      if (!input || this.store !== store) return { ok: false, error: "Live preview is unavailable for this clip." };
-      return this.preview.frame(input, resolution);
+      if (!input || this.store !== store || this.previewEpoch !== epoch) return { ok: false, error: "Live preview is unavailable for this clip." };
+      const bindingLookup = performance.now() - started;
+      const result = await this.preview.frame(input, resolution);
+      return result.ok ? { ...result, timing: { ...result.timing, bindingLookup, serviceTotal: performance.now() - started } } : result;
     } catch (error) {
       return { ok: false, error: (error as Error).message };
     }
@@ -146,14 +157,18 @@ export class ProjectService {
 
   async proDraftFrame(id: string, seconds: number, resolution: 540 | 720): Promise<SceneFrameResult> {
     const store = this.requireStore();
+    const epoch = this.previewEpoch;
+    const started = performance.now();
     if (!Number.isFinite(seconds) || (resolution !== 540 && resolution !== 720)) return { ok: false, error: "Invalid preview request." };
     const job = await new ProJobs(store.dir).latest();
     if (job?.status !== "running" && job?.status !== "paused") return { ok: false, error: "This draft is no longer active." };
     const { fps, width, height, duration_seconds } = job.target;
     const scene = (await draftSceneSources(store.dir, job.job_id, duration_seconds)).find((item) => item.id === id);
-    if (!scene || this.store !== store) return { ok: false, error: "The draft scene is unavailable." };
+    if (!scene || this.store !== store || this.previewEpoch !== epoch) return { ok: false, error: "The draft scene is unavailable." };
     const frame = Math.min(Math.max(0, Math.round(scene.duration * fps) - 1), Math.max(0, Math.round(seconds * fps)));
-    return this.preview.frame({ root: scene.root, entry: scene.entry, params: scene.params, fps, frame, width, height }, resolution);
+    const sourceLookup = performance.now() - started;
+    const result = await this.preview.frame({ root: scene.root, entry: scene.entry, params: scene.params, fps, frame, width, height }, resolution);
+    return result.ok ? { ...result, timing: { ...result.timing, sourceLookup, serviceTotal: performance.now() - started } } : result;
   }
 
   /** Rerenders one creative scene in the sandboxed renderer and swaps its clip (one revision by desktop-editor). */
@@ -212,11 +227,12 @@ export class ProjectService {
 
   async open(dir: string): Promise<OpenedProject> {
     const store = await ProjectStore.open(dir);
+    const epoch = ++this.previewEpoch;
     this.preview.close();
     this.watcher?.close();
     this.store = store;
-    if (store.project.compositions.some((comp) => comp.nodes.some((node) => node.type === "video" && node.provenance?.tool === "production_import"))) {
-      setImmediate(() => { if (this.store === store) this.preview.prewarm(); });
+    if (store.project.compositions.some((comp) => comp.nodes.some((node) => node.type === "video" && (node.provenance?.tool === "production_import" || node.provenance?.tool?.startsWith("creative_scene:"))))) {
+      setImmediate(() => { if (this.store === store && this.previewEpoch === epoch) this.preview.prewarm(); });
     }
     this.lastRevision = store.project.revision;
     // Writes are atomic renames, so watch the folder rather than the file.
@@ -398,6 +414,7 @@ export class ProjectService {
 
   /** Stops the watcher and any running export so the app can exit promptly. */
   close() {
+    this.previewEpoch++;
     this.preview.close();
     clearTimeout(this.debounce);
     this.watcher?.close();
