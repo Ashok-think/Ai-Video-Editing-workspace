@@ -1,5 +1,22 @@
 # START HERE — LayerStage continuation checkpoint
 
+## Update, 2026-12-01 afternoon (Kiro session; details in SESSION_NOTES_2026_12_01_KIRO.md)
+
+- **`e4c50ea` Preview prewarm:** Codex's unfinished `project-service.ts` change was verified and committed.
+  - What it does: prewarms on `creative_scene:*` provenance and on HTML scene selection; a preview epoch keeps closed or switched projects from warming; previews report timing fields.
+  - Checks: 9 unit tests pass, and the node, web and e2e typechecks pass (`tsconfig.e2e.json` now loads `electron-vite/node` types).
+  - Matched benchmark, 3 trials each: prewarmed first frame, median 678 → 549 ms (`windowSetup` ~80 → ~2 ms). The cold path didn't change in code (493 → 581 ms median, within machine variance at n=3).
+  - The historical 0.86 → 1.34 s cold change was **not reproduced** (cold stays at 0.5-0.6 s).
+- **`d4f039b` Poster Studio:**
+  - `poster_layouts`, `poster_build` and `poster_review`: native, token-styled layers; 6 layouts, 5 formats, 5 themes; text fitted with the real fonts; review measured on the real pixels.
+  - A new "Poster Designer" skill (12 skills).
+  - Proof: `C:/LayerStage/Studio-Proof/poster-proof-v2/strip.jpg`.
+- **Still open, unchanged:**
+  - NSIS install/uninstall on an isolated machine. It wasn't attempted here because it would touch the working 4.5.1 install.
+  - Wider category/long-form quality evaluation.
+  - The 4.1-4.4 feature audit.
+  - Posters aren't in the Creative Studio UI flow yet (agent tools only; the UI is out of scope unless the person asks).
+
 Saved **2026-12-01** at the person's request before account credits run out.
 This is a handoff, **not a claim that the whole release is complete**.
 
