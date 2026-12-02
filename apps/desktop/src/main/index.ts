@@ -20,7 +20,7 @@ import { RecentProjects } from "./recent.ts";
 import { CreativeService } from "./creative-service.ts";
 import { ProService } from "./pro-service.ts";
 import { agentMcpServers, describeAgentServer } from "./agent-mcp-config.ts";
-import { applySoundPrefs, loadSoundPrefs } from "./sound-prefs.ts";
+import { applySoundPrefs, loadSoundPrefs, saveSoundPrefs } from "./sound-prefs.ts";
 import { runSceneRenderCli, sceneRendererCommand } from "./scene-render.ts";
 import os from "node:os";
 import { UpdateService, type Updater } from "./update-service.ts";
@@ -90,14 +90,19 @@ const pro = new ProService(
   (dir) => mainWindow?.webContents.send(IPC.proChanged, dir),
   () => mcpServers.runPrograms(),
   (agent, model) => agents.validateModel(agent, model),
-  async () => [
+  () => serverLines(),
+  async () => (await loadSoundPrefs(app.getPath("userData"))).folders,
+);
+
+/** One line per MCP server the agents in LayerStage can use, for capability checks (ElevenLabs, for example). */
+async function serverLines(): Promise<string[]> {
+  return [
     ...(await mcpServers.enabled().catch(() => [])).map((s) => `${s.name} ${"url" in s && s.url ? s.url : ""} ${"command" in s && s.command ? s.command : ""} ${"args" in s && Array.isArray(s.args) ? s.args.join(" ") : ""}`),
     // Servers connected in the agents' own settings (ElevenLabs in Codex, for example) count too.
     // Only when the person lets the agents in LayerStage use the servers they added to them (Settings → MCP servers).
     ...((await mcpServers.allowAgentMcp().catch(() => true)) ? (await agentMcpServers().catch(() => [])).map(describeAgentServer) : []),
-  ],
-  async () => (await loadSoundPrefs(app.getPath("userData"))).folders,
-);
+  ];
+}
 /**
  * LayerStage's version. Installed builds know it. Started from out/main (development,
  * tests), Electron finds no package.json there and reports its own version instead.
@@ -124,8 +129,22 @@ const updates = new UpdateService({
   },
 });
 
-/** Settings → Better results: checks optional programs and installs one when the person presses Install. */
-const setup = new SetupService(app.getPath("userData"), (progress) => mainWindow?.webContents.send(IPC.setupProgress, progress));
+/** Settings → Setup Center: checks what LayerStage can use and installs a program only when the person presses Install. */
+const setup = new SetupService(app.getPath("userData"), (progress) => mainWindow?.webContents.send(IPC.setupProgress, progress), undefined, process.platform, {
+  agents: async () => (await agents.connections()).agents,
+  voiceServers: () => serverLines(),
+  sounds: {
+    load: () => loadSoundPrefs(app.getPath("userData")),
+    save: async (prefs) => {
+      await saveSoundPrefs(app.getPath("userData"), prefs);
+      applySoundPrefs(prefs);
+    },
+    pick: async () => {
+      const picked = await dialog.showOpenDialog(mainWindow!, { title: "Choose a folder of your own sound effects or music", properties: ["openDirectory"] });
+      return picked.canceled ? undefined : picked.filePaths[0];
+    },
+  },
+});
 
 const validAgent = (agent: unknown): agent is AgentId => typeof agent === "string" && (isCliAgent(agent) || isApiAgent(agent));
 
@@ -509,7 +528,7 @@ if (renderMode) void app.whenReady().then(() => runSceneRenderCli(process.argv[r
 else if (primary) app.whenReady().then(async () => {
   // The person's sound folders and never-use sounds reach the agents' MCP server through the environment.
   applySoundPrefs(await loadSoundPrefs(app.getPath("userData")));
-  // The FFmpeg installed from Settings → Better results, when PATH does not have it yet.
+  // The FFmpeg installed from Settings → Setup Center, when PATH does not have it yet.
   await setup.restore();
   recent = new RecentProjects(app.getPath("userData"), exampleTarget());
   protocol.handle(ASSET_SCHEME, async (request) => {

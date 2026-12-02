@@ -2,7 +2,7 @@
 
 /** Agents LayerStage starts as programs over ACP. */
 export type CliAgentId = "claude" | "codex" | "gemini" | "copilot";
-/** An OpenAI-compatible API the person added in Settings → Connections: "api:<provider id>". */
+/** An OpenAI-compatible API the person added in Settings → API keys: "api:<provider id>". */
 export type ApiAgentId = `api:${string}`;
 export type AgentId = CliAgentId | ApiAgentId;
 

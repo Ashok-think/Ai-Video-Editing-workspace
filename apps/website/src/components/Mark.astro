@@ -1,0 +1,10 @@
+---
+/** The LayerStage mark: three stacked layers, as in the app. */
+const { size = 28 } = Astro.props as { size?: number };
+---
+
+<svg class="mark" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+  <path d="M12 3 21 7.5 12 12 3 7.5Z" fill="#ffffff" opacity=".95"></path>
+  <path d="M12 8.2 21 12.7 12 17.2 3 12.7Z" fill="#b3a8ff" opacity=".85"></path>
+  <path d="M12 13.4 21 17.9 12 22.4 3 17.9Z" fill="#8b7bff"></path>
+</svg>

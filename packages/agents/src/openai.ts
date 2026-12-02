@@ -73,7 +73,7 @@ function responseErrorFrom(status: number, text: string, what: string): Provider
         ? " Check the base URL (it usually ends in /v1)."
         : status === 429
           ? quota
-            ? " This model's allowance is used up for now: choose another model in Settings → Connections, or try again later."
+            ? " This model's allowance is used up for now: choose another model in Settings → API keys, or try again later."
             : " The provider is rate limiting: wait a moment and try again."
           : status === 409
             ? " The provider was still busy with an earlier request: try again."

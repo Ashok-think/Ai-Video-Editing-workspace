@@ -200,8 +200,8 @@ export class ProjectService {
         engine = english ? "faster-whisper (base.en)" : "faster-whisper (base, multilingual)";
       } else {
         const managed = await resourceStatus();
-        if (!managed.available) return { ok: false, error: "Whisper is not installed on this computer. Install it in Settings → Better results." };
-        if (lang && !/^en(?:-|$)/i.test(lang)) return { ok: false, error: "The installed Whisper understands English only. For other languages, install Better speech-to-text in Settings → Better results." };
+        if (!managed.available) return { ok: false, error: "Whisper is not installed on this computer. Install it in Settings → Setup Center." };
+        if (lang && !/^en(?:-|$)/i.test(lang)) return { ok: false, error: "The installed Whisper understands English only. For other languages, install Better speech-to-text in Settings → Setup Center." };
         timeline = await transcribeWithWhisper(file, { model: managed.model!, cli: managed.whisperCli!, language: "en" });
         engine = "whisper.cpp (tiny.en)";
       }

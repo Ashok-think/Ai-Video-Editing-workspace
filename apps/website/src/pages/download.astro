@@ -1,0 +1,157 @@
+---
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import SectionHead from "../components/SectionHead.astro";
+import CodeBlock from "../components/CodeBlock.astro";
+import { ASSET_URL, RELEASE, RELEASE_PAGE_URL, RELEASES_URL, TAG, megabytes, published } from "../data/release.ts";
+
+const notes = [
+  "Setup Center (Home, or Settings → Setup Center): checks FFmpeg, Codex, Claude Code, ElevenLabs, Whisper, Python, faster-whisper, Earshot and your sound library, and installs the programs you choose with one press.",
+  "Audio-first AI Studio: your script is used word for word, your own recording can drive the cut, and “no audio” means none.",
+  "Eight studied video styles, including Kinetic launch, and five poster styles, as “Start in a style” cards on Home.",
+  "Auto captions from the voice, in about 100 languages with faster-whisper, and “Apply to all captions”.",
+  "Sound effects are levelled when they are imported, and the same file is never added twice.",
+];
+
+const limits = [
+  "The installer is not code-signed yet, so Windows SmartScreen may warn before it runs (see Install, step 3).",
+  "Updates are manual for now: download the new installer and run it over the old one. Your projects are kept.",
+  "FFmpeg is not included. LayerStage installs it with winget when you press Install in the Setup Center, or you install it yourself.",
+  "AI Studio needs Codex or Claude Code with your own account. This release has been run end to end with Codex.",
+  "Windows only. There is no macOS, Linux or portable build in this release.",
+];
+---
+
+<Base title="Download LayerStage for Windows" description="Download LayerStage for Windows 10 and 11 (64-bit): version, size, SHA-256 checksum, release notes, installation steps and known limitations." current="download">
+  <div class="wrap page">
+    <header class="page-head hero-in" style="--d: 0">
+      <p class="eyebrow">Download centre</p>
+      <h1>Download LayerStage</h1>
+      <p class="lede">Free for Windows 10 and Windows 11 (64-bit). The installer comes from GitHub Releases.</p>
+    </header>
+
+    <section class="release-card hero-in" style="--d: 2" aria-labelledby="release-title">
+      <div class="release-card-head">
+        <div>
+          <p class="eyebrow">Windows installer</p>
+          <h2 id="release-title">LayerStage {RELEASE.version}</h2>
+          <p class="muted">Built {RELEASE.date}</p>
+        </div>
+        {
+          published ? (
+            <a class="btn btn-primary btn-large" href={ASSET_URL} rel="noopener">
+              <Icon name="Download" size={18} /> Download for Windows
+            </a>
+          ) : (
+            <div class="unavailable" role="status">
+              <Icon name="Clock" size={18} />
+              <div>
+                <strong>Not published yet</strong>
+                <span>This installer is built and tested, but it is not on GitHub Releases yet. The download button appears here when it is.</span>
+              </div>
+            </div>
+          )
+        }
+      </div>
+      <dl class="release-facts">
+        <div><dt>File</dt><dd><code>{RELEASE.file}</code></dd></div>
+        <div><dt>Download size</dt><dd>{megabytes(RELEASE.bytes)} ({RELEASE.bytes.toLocaleString("en-US")} bytes)</dd></div>
+        <div><dt>Installed size</dt><dd>About {megabytes(RELEASE.installedBytes)}, plus room for your projects</dd></div>
+        <div><dt>System</dt><dd>{RELEASE.os} ({RELEASE.arch})</dd></div>
+        <div><dt>Price</dt><dd>Free</dd></div>
+        <div><dt>Signed</dt><dd>{RELEASE.signed ? "Yes" : "Not yet"}</dd></div>
+        <div class="wide"><dt>SHA-256</dt><dd><code class="hash">{RELEASE.sha256}</code></dd></div>
+      </dl>
+      <p class="muted small">
+        {
+          published ? (
+            <>Hosted on GitHub Releases: <a href={RELEASE_PAGE_URL}>{TAG} release page</a> · <a href={RELEASES_URL}>all releases</a>.</>
+          ) : (
+            <>Installers are published on GitHub Releases, never on this website.</>
+          )
+        }
+      </p>
+    </section>
+
+    <section class="section" aria-labelledby="install">
+      <SectionHead eyebrow="Install" title="Four steps." id="install" />
+      <ol class="guide-steps" data-reveal-stagger>
+        <li>
+          <h3>Download the installer</h3>
+          <p>Download <code>{RELEASE.file}</code> from the GitHub release. It is a {megabytes(RELEASE.bytes)} download and takes about {megabytes(RELEASE.installedBytes)} on disk.</p>
+        </li>
+        <li>
+          <h3>Check the file (optional)</h3>
+          <p>In PowerShell, in the folder you downloaded to, run the command below. The result must match the SHA-256 above, letter for letter.</p>
+          <CodeBlock label="PowerShell" code={`Get-FileHash .\\${RELEASE.file} -Algorithm SHA256`} />
+        </li>
+        <li>
+          <h3>Run it</h3>
+          <p>Double-click the file. Choose <strong>Only for me</strong> to install without administrator rights; you can also choose the folder. When it finishes, LayerStage is in the Start menu.</p>
+          <div class="callout">
+            <Icon name="ShieldAlert" size={18} />
+            <p>Because the installer is not code-signed yet, Windows may show <em>Windows protected your PC</em>. If you downloaded it from the LayerStage GitHub release and the checksum matches, choose <strong>More info</strong>, then <strong>Run anyway</strong>. Keep SmartScreen and your antivirus turned on.</p>
+          </div>
+        </li>
+        <li>
+          <h3>Open LayerStage and finish setup</h3>
+          <p>Open <strong>Setup Center</strong> on the Home screen. Install FFmpeg there to export video, and connect an agent if you want AI Studio. The <a href="/setup/">Setup Guide</a> walks through each one.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="section" aria-labelledby="notes">
+      <SectionHead eyebrow="Release notes" title={`What is new in ${RELEASE.version}`} id="notes" />
+      <ul class="ticks" data-reveal>{notes.map((n) => <li>{n}</li>)}</ul>
+    </section>
+
+    <section class="section" aria-labelledby="requirements">
+      <SectionHead eyebrow="System requirements" title="What your computer needs" id="requirements" />
+      <div class="req-grid" data-reveal-stagger>
+        <article>
+          <Icon name="HardDrive" size={18} />
+          <h3>Required</h3>
+          <ul>
+            <li>Windows 10 or 11, 64-bit (x64)</li>
+            <li>About {megabytes(RELEASE.installedBytes)} for LayerStage, plus space for projects</li>
+            <li>FFmpeg (free) to export video: a 110 MB download</li>
+          </ul>
+        </article>
+        <article>
+          <Icon name="Bot" size={18} />
+          <h3>For AI features</h3>
+          <ul>
+            <li>An internet connection</li>
+            <li>Node.js 22 or newer, and Codex or Claude Code signed in with your account</li>
+            <li>Optional: ElevenLabs for narration</li>
+          </ul>
+        </article>
+        <article>
+          <Icon name="Puzzle" size={18} />
+          <h3>Optional extras</h3>
+          <ul>
+            <li>Whisper (English): 87 MB</li>
+            <li>Python 3.12: 26 MB download</li>
+            <li>faster-whisper: about 350 MB, plus a 145 MB model</li>
+            <li>Earshot: about 350 MB</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="limits">
+      <SectionHead eyebrow="Known limitations" title="Before you install" id="limits" />
+      <ul class="limits" data-reveal>
+        {
+          limits.map((l) => (
+            <li>
+              <Icon name="AlertTriangle" size={16} />
+              <span>{l}</span>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="muted small">Third-party licences are in <code>THIRD_PARTY_NOTICES.md</code>, installed with the app (in its <code>resources</code> folder).</p>
+    </section>
+  </div>
+</Base>

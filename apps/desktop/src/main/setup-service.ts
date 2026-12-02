@@ -1,6 +1,7 @@
 /**
- * Settings → Better results. Checks which optional programs are on this
- * computer and installs one only when the person presses its Install button:
+ * Settings → Setup Center. Checks what LayerStage can use on this computer:
+ * the agents (Codex, Claude Code), ElevenLabs and the person's sound folders
+ * are only looked at; programs install only when the person presses Install:
  *
  * - FFmpeg (needed to export video): winget, Gyan.FFmpeg.Essentials.
  * - Python 3.12: winget, Python.Python.3.12, for this user only.
@@ -38,6 +39,21 @@ import {
 import { SETUP_ITEMS, type SetupInstallResult, type SetupItem, type SetupItemId, type SetupProgress } from "../shared/setup.ts";
 
 type Check = Pick<SetupItem, "installed" | "detail" | "installable"> & { blocked?: string };
+
+/** What the Setup Center reads from the rest of the app (agents, MCP servers, sound folders). */
+export interface SetupDeps {
+  /** The agents on this computer and what LayerStage found for each (Settings → Connect agents). */
+  agents?: () => Promise<{ id: string; available: boolean; detail: string; checks: { label: string; ok: boolean; fix?: string }[] }[]>;
+  /** One line per MCP server the agents can use: LayerStage's own list plus, when allowed, the servers set up in Codex and Claude Code. */
+  voiceServers?: () => Promise<string[]>;
+  sounds?: {
+    load(): Promise<{ folders: string[]; avoid: string[] }>;
+    /** Saves and applies the folders for agents started from now on. */
+    save(prefs: { folders: string[]; avoid: string[] }): Promise<void>;
+    /** Shows a folder picker. Undefined when the person cancels. */
+    pick(): Promise<string | undefined>;
+  };
+}
 
 /** A command's output, line by line, and how it ended. */
 export type StreamRunner = (cmd: string, args: string[], onLine: (line: string) => void, options?: { timeoutMs?: number; env?: NodeJS.ProcessEnv }) => Promise<{ code: number | null; tail: string }>;
@@ -117,6 +133,7 @@ export class SetupService {
     private readonly send: (progress: SetupProgress) => void,
     private readonly run: StreamRunner = streamRun,
     private readonly platform: NodeJS.Platform = process.platform,
+    private readonly deps: SetupDeps = {},
   ) {}
 
   private get file(): string {
@@ -222,6 +239,31 @@ export class SetupService {
     return { installed: false, detail: status.reason ?? "Not installed.", installable: !blocked, ...(blocked ? { blocked } : {}) };
   }
 
+  private async checkAgent(id: "codex" | "claude"): Promise<Check> {
+    const agents = this.deps.agents ? await this.deps.agents() : [];
+    const agent = agents.find((a) => a.id === id);
+    const name = id === "codex" ? "Codex" : "Claude Code";
+    if (!agent) return { installed: false, detail: "Not connected.", installable: false };
+    const failed = agent.checks.filter((c) => !c.ok);
+    if (agent.available && !failed.length) return { installed: true, detail: `Found (${agent.detail}). Sign-in is checked when you press Test in Settings → Connect agents.`, installable: false };
+    const what = failed.map((c) => (c.fix ? `${c.label}: ${c.fix}` : c.label)).join(". ");
+    return { installed: false, detail: `Not connected. ${what || `Install ${name} and sign in once in a terminal.`}`, installable: false };
+  }
+
+  private async checkVoice(): Promise<Check> {
+    const servers = this.deps.voiceServers ? await this.deps.voiceServers() : [];
+    const eleven = servers.find((s) => /eleven\s*labs|elevenlabs/i.test(s));
+    if (eleven) return { installed: true, detail: `Connected: ${eleven.replace(/\s+/g, " ").trim()}.`, installable: false };
+    return { installed: false, detail: "Not connected. Narration is optional: AI Studio can use your own recording, or make a video without a voice.", installable: false };
+  }
+
+  private async checkSounds(): Promise<Check> {
+    if (!this.deps.sounds) return { installed: false, detail: "Not available here.", installable: false };
+    const { folders } = await this.deps.sounds.load();
+    if (folders.length) return { installed: true, detail: `${folders.length === 1 ? "1 folder" : `${folders.length} folders`}: ${folders.join("; ")}.`, installable: true };
+    return { installed: false, detail: "Not set. Agents use LayerStage's bundled sounds.", installable: true };
+  }
+
   /** Checks one item. Looks only. */
   async check(id: SetupItemId): Promise<SetupItem> {
     const info = SETUP_ITEMS.find((i) => i.id === id);
@@ -233,6 +275,9 @@ export class SetupService {
         : id === "python" ? await this.checkPython()
         : id === "whisper" ? await this.checkWhisper()
         : id === "speech" ? await this.checkSpeech()
+        : id === "codex" || id === "claude" ? await this.checkAgent(id)
+        : id === "elevenlabs" ? await this.checkVoice()
+        : id === "sounds" ? await this.checkSounds()
         : await this.checkEarshot();
     } catch (error) {
       result = { installed: false, detail: `Could not check: ${(error as Error).message}`, installable: false };
@@ -259,6 +304,16 @@ export class SetupService {
   }
 
   private async installOne(id: SetupItemId, say: (line: string, percent?: number) => void): Promise<string> {
+    if (id === "codex" || id === "claude") throw new Error("Connect it in Settings → Connect agents: install it, sign in once in a terminal, then press Test.");
+    if (id === "elevenlabs") throw new Error("Connect ElevenLabs in Codex or Claude Code with your own sign-in, or add it under Settings → MCP servers.");
+    if (id === "sounds") {
+      if (!this.deps.sounds) throw new Error("Choosing a folder needs the desktop app.");
+      const folder = await this.deps.sounds.pick();
+      if (!folder) throw new Error("No folder was chosen.");
+      const prefs = await this.deps.sounds.load();
+      if (!prefs.folders.some((f) => f.toLowerCase() === folder.toLowerCase())) await this.deps.sounds.save({ ...prefs, folders: [...prefs.folders, folder] });
+      return "";
+    }
     if (id === "ffmpeg" || id === "python") {
       if (!(await this.hasWinget())) throw new Error(this.manualHint(id));
       say(id === "ffmpeg" ? "Downloading FFmpeg with winget…" : "Downloading Python 3.12 with winget…");

@@ -61,7 +61,7 @@ export async function settleAudio(prompt: string, attached: string[], project: P
   if ((intent.narration === "script" || intent.narration === "write") && (await voiceProvider()) === null) {
     const answer = await askChoice({
       title: "Narration needs ElevenLabs",
-      body: "The agent cannot reach ElevenLabs, and LayerStage does not use low-quality local voices. Connect ElevenLabs in Codex or Claude Code (or Settings → Connections → MCP servers), or choose how to go on.",
+      body: "The agent cannot reach ElevenLabs, and LayerStage does not use low-quality local voices. Connect ElevenLabs in Codex or Claude Code (or Settings → MCP servers), or choose how to go on.",
       options: [
         { id: "none", label: "Make it without narration", detail: "Music, sound effects and words inside the scenes tell the story.", recommended: true },
         ...(audio.length ? [{ id: "own", label: "Use the audio I attached as the narration", detail: "Whisper times it and the video is cut to it." }] : []),

@@ -1,0 +1,17 @@
+---
+/** GitHub: a link once the source repository is public; until then a plain label that says so. */
+import { RELEASE, SOURCE_URL } from "../data/release.ts";
+const { class: className } = Astro.props as { class?: string };
+---
+
+{
+  RELEASE.source.public ? (
+    <a class={className} href={SOURCE_URL} rel="noopener">
+      GitHub
+    </a>
+  ) : (
+    <span class:list={["nav-muted", className]} title="The source repository is not public yet">
+      GitHub <span class="sr-only">(not public yet)</span>
+    </span>
+  )
+}

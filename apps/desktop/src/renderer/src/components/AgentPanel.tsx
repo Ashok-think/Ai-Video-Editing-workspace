@@ -60,7 +60,7 @@ function ProBar({ agent, available }: { agent: AgentChoice; available: boolean }
   const setPro = useAgent((s) => s.setPro);
   const job = usePro((s) => s.state?.job);
   const studio = useEditor((s) => s.workspace === "studio");
-  const reason = agent === "demo" ? "Pro production needs Codex, Claude Code or another connected agent." : !available ? "This agent is not available on this computer (Settings → Connections)." : undefined;
+  const reason = agent === "demo" ? "Pro production needs Codex, Claude Code or another connected agent." : !available ? "This agent is not available on this computer (Settings → Connect agents)." : undefined;
   return (
     <div className="pro-bar" data-testid="pro-bar">
       <div className="seg" role="radiogroup" aria-label="Mode">
@@ -260,7 +260,7 @@ export function AgentPanel() {
             <p>Describe a change and the agent edits this project. Every change appears in the editor, as a numbered revision you can undo.</p>
             {agent === "demo" && (
               <p className="demo-note" data-testid="demo-note">
-                This is the offline demo assistant: a few fixed commands, not AI. In the desktop app, connect Claude Code, Codex or an API key (Settings → Connections) for real agent work.
+                This is the offline demo assistant: a few fixed commands, not AI. In the desktop app, connect Claude Code, Codex or an API key (Settings → Connect agents or API keys) for real agent work.
               </p>
             )}
             <div className="suggestions">

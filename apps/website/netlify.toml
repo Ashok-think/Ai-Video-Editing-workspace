@@ -1,0 +1,37 @@
+# Netlify settings for the LayerStage website (apps/website).
+# In the Netlify UI: Base directory = (empty, the repository root), Package directory = apps/website.
+# Paths below are relative to the base directory, as Netlify reads them.
+
+[build]
+  command = "pnpm --filter @layerstage/website run build"
+  publish = "apps/website/dist"
+  # Build only when the website or the lockfile changed (exit 0 = skip this deploy).
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- apps/website pnpm-lock.yaml pnpm-workspace.yaml"
+
+[build.environment]
+  # Node 24 ships a Corepack that knows pnpm 12 (packageManager in the root package.json).
+  NODE_VERSION = "24"
+  # Install only the website and its dependencies, never Electron, ffmpeg-static or Playwright.
+  PNPM_FLAGS = "--filter @layerstage/website"
+
+[[headers]]
+  for = "/_astro/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/fonts/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/media/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"

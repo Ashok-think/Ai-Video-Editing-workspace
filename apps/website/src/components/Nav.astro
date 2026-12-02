@@ -1,0 +1,43 @@
+---
+import Icon from "./Icon.astro";
+import Mark from "./Mark.astro";
+import GithubLink from "./GithubLink.astro";
+
+const { current } = Astro.props as { current?: "home" | "download" | "setup" };
+const links = [
+  { href: "/#features", label: "Features" },
+  { href: "/#how-it-works", label: "How It Works" },
+  { href: "/#showcase", label: "Showcase" },
+  { href: "/setup/", label: "Setup Guide", page: "setup" },
+];
+---
+
+<header class="nav" data-nav>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="nav-inner">
+    <a class="brand" href="/" aria-label="LayerStage home">
+      <Mark />
+      <span>LayerStage</span>
+    </a>
+    <nav aria-label="Main">
+      <ul class="nav-links" id="nav-links">
+        {
+          links.map((l) => (
+            <li>
+              <a href={l.href} aria-current={l.page && l.page === current ? "page" : undefined}>
+                {l.label}
+              </a>
+            </li>
+          ))
+        }
+        <li><GithubLink /></li>
+      </ul>
+    </nav>
+    <a class="btn btn-primary btn-small nav-download" href="/download/" aria-current={current === "download" ? "page" : undefined}>
+      <Icon name="Download" size={15} /> Download
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Open menu" data-nav-toggle>
+      <span class="nav-toggle-bars" aria-hidden="true"></span>
+    </button>
+  </div>
+</header>

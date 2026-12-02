@@ -327,10 +327,10 @@ test("the update checker reports its state and stays off when told to", async ()
   expect((await page.evaluate(() => window.layerstage!.checkForUpdates())).status).toBe("off");
 });
 
-test("Better results checks this computer and installs nothing by itself", async () => {
+test("Setup Center checks this computer and installs nothing by itself", async () => {
   await page.getByTestId("open-settings").click();
   await page.getByTestId("settings-tab-setup").click();
-  for (const id of ["ffmpeg", "python", "whisper", "speech", "earshot"]) {
+  for (const id of ["ffmpeg", "codex", "claude", "elevenlabs", "whisper", "python", "speech", "earshot", "sounds"]) {
     await expect(page.getByTestId(`setup-${id}`)).not.toHaveAttribute("data-state", "checking", { timeout: 90_000 });
     await expect(page.getByTestId(`setup-detail-${id}`)).not.toBeEmpty();
     await expect(page.getByTestId(`setup-progress-${id}`)).toHaveCount(0);

@@ -444,7 +444,7 @@ export interface WorkspaceBridge {
   installUpdate(): Promise<void>;
   setAutoUpdate(auto: boolean): Promise<UpdateState>;
   onUpdateChange(listener: (state: UpdateState) => void): () => void;
-  /** Settings → Better results: whether one optional program is on this computer. Looks only. */
+  /** Settings → Setup Center: whether one optional program is on this computer. Looks only. */
   setupCheck(id: SetupItemId): Promise<SetupItem>;
   /** Installs one optional program. Only called when the person presses its Install button. */
   setupInstall(id: SetupItemId): Promise<SetupInstallResult>;

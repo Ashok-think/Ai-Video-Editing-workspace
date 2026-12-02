@@ -3,6 +3,7 @@ dist/
 out/
 *.tsbuildinfo
 .vite/
+.astro/
 coverage/
 test-results/
 playwright-report/

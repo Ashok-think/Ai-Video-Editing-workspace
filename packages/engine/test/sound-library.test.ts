@@ -264,7 +264,7 @@ describe("Earshot", () => {
     expect(status.install_hint).toBe(EARSHOT_INSTALL_HINT);
     // A GitHub archive at a fixed commit: pip needs no git, and the version cannot change under the person.
     expect(status.install_hint).toMatch(/pip install "earshot @ https:\/\/github.com\/Leonxlnx\/earshot\/archive\/[0-9a-f]{40}\.zip"/);
-    expect(status.install_hint).toMatch(/Settings → Better results/);
+    expect(status.install_hint).toMatch(/Settings → Setup Center/);
     expect(status.install_hint).toMatch(/350 MB/);
     if (!status.available) expect(status.reason).toBeTruthy();
   }, 60_000);

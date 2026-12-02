@@ -6,7 +6,7 @@
  * every sound it renders belongs to whoever rendered it.
  *
  * LayerStage installs it only when the person presses Install in Settings →
- * Better results (agents never do). detectEarshot only looks: Python 3.10 or newer
+ * Setup Center (agents never do). detectEarshot only looks: Python 3.10 or newer
  * on PATH (not the Microsoft Store placeholder in WindowsApps, which opens the
  * Store instead of running), with the earshot package importable, or an
  * earshot command on PATH (uv and pipx keep their own Python).
@@ -27,7 +27,7 @@ export const EARSHOT_REPO = "https://github.com/Leonxlnx/earshot";
  */
 export const EARSHOT_COMMIT = "7a7f7c5c70d4a763a1eca4b3666af7c77e313f97";
 export const EARSHOT_PIP_SPEC = `earshot @ ${EARSHOT_REPO}/archive/${EARSHOT_COMMIT}.zip`;
-export const EARSHOT_INSTALL_HINT = `Earshot is optional. The person can install it in LayerStage: Settings → Better results (about 350 MB: numpy, scipy, soundfile, soxr and numba; no model download). By hand, with Python 3.10 to 3.13: pip install "${EARSHOT_PIP_SPEC}". Agents do not install it; tell the person where it is instead.`;
+export const EARSHOT_INSTALL_HINT = `Earshot is optional. The person can install it in LayerStage: Settings → Setup Center (about 350 MB: numpy, scipy, soundfile, soxr and numba; no model download). By hand, with Python 3.10 to 3.13: pip install "${EARSHOT_PIP_SPEC}". Agents do not install it; tell the person where it is instead.`;
 export const EARSHOT_LICENSE = "Rendered by Earshot: free for any use, commercial too, no credit needed (Earshot is MIT licensed; its learned sounds come from CC0 and public-domain recordings).";
 
 export interface EarshotStatus {

@@ -3550,7 +3550,7 @@ code {
   transition: width 0.3s;
 }
 
-/* Settings → Better results */
+/* Settings → Setup Center */
 .status-dot.bad {
   background: var(--danger);
 }
@@ -3586,6 +3586,25 @@ code {
   50% {
     opacity: 0.9;
   }
+}
+.setup-group {
+  margin-top: 18px;
+}
+.setup-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.setup-group-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.setup-group-note {
+  margin: 4px 0 10px;
+  font-size: 11.5px;
 }
 .setup-key {
   font-weight: 600;

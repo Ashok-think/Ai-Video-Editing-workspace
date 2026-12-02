@@ -1,0 +1,397 @@
+---
+import Base from "../layouts/Base.astro";
+import SaasHero from "@/components/ui/saas-hero";
+import Icon from "../components/Icon.astro";
+import Shot from "../components/Shot.astro";
+import SectionHead from "../components/SectionHead.astro";
+import DownloadButton from "../components/DownloadButton.astro";
+import Viewer from "../components/Viewer.astro";
+import FeatureTabs from "../components/islands/FeatureTabs.tsx";
+import BeforeAfter from "../components/islands/BeforeAfter.tsx";
+import { DEMO, RELEASE, SOURCE_URL, megabytes } from "../data/release.ts";
+import { MCP_TOOLS, MOTION, PIPELINES, RESOURCES } from "../data/facts.ts";
+import { SHOWCASE } from "../data/showcase.ts";
+
+/** Frames from real LayerStage outputs, for the strip under the hero. */
+const strip = [
+  { src: "/media/strip/elon-still-1.webp" },
+  { src: "/media/strip/design-week-poster.webp", poster: true },
+  { src: "/media/strip/earth-poster.webp" },
+  { src: "/media/strip/elon-still-3.webp" },
+  { src: "/media/strip/bakery-poster.webp", poster: true },
+  { src: "/media/strip/solar-poster.webp" },
+  { src: "/media/strip/elon-still-4.webp" },
+  { src: "/media/strip/mars-poster.webp", poster: true },
+  { src: "/media/strip/elon-still-2.webp" },
+  { src: "/media/strip/yoga-poster.webp", poster: true },
+  { src: "/media/strip/elon-still-6.webp" },
+  { src: "/media/strip/elon-still-5.webp" },
+];
+
+const tabs = [
+  {
+    id: "timeline",
+    label: "Timeline",
+    title: "Every layer on one timeline.",
+    text: "A 30-second explainer made in Edit mode. Titles, labels, images, shapes, music and effects are separate layers you can select, move and retime.",
+    points: ["Select a layer on the canvas, the timeline or the layers list.", "The inspector shows its text, font, size, colour and animation.", "Layers an agent made are marked AI, and stay editable."],
+    shot: "edit-video",
+    alt: "A video project open in LayerStage: the title EARTH BORN? is selected on the canvas, the inspector shows its font, and the timeline lists the title, label and image layers.",
+  },
+  {
+    id: "poster",
+    label: "Posters",
+    title: "Posters as layers, not pictures.",
+    text: "A poster opened from a template. Every word, shape and photo is its own layer, linked to the brand colours and fonts.",
+    points: ["Ten templates for announcements, events, covers and photo stories.", "Brand colours and fonts as tokens: change one and every layer follows.", "Export PNG, or turn the poster into a short video with Animate."],
+    shot: "edit-poster",
+    alt: "A Swiss grid poster with the headline Form follows feeling selected, the inspector showing Space Grotesk Bold at size 162, and the layers list.",
+  },
+  {
+    id: "circle",
+    label: "Circle to Change",
+    title: "Circle it. Say what should change.",
+    text: "Draw around part of the frame and write the change. LayerStage works out which layers are inside and sends only those to the agent.",
+    points: ["You see which layers will change before anything is sent.", "Preview the agent's proposal, then accept or reject it.", "Works in Edit mode and in AI Studio."],
+    shot: "circle-to-change",
+    alt: "A pink circle drawn around a poster headline, with a box that lists the Headline layer and the request to make it warmer, and buttons to redraw, save or ask the agent.",
+  },
+  {
+    id: "studio",
+    label: "AI Studio",
+    title: "A brief in, a finished piece out.",
+    text: "Write what you want people to feel, add your media or a reference, choose the agent, and AI Studio produces the video or poster.",
+    points: ["Output, aspect ratio, agent, model and style in one place.", "Collaborative workflow: approve a direction before it is made.", "Media, audio and a reference video can be dropped straight onto the brief."],
+    shot: "studio-brief",
+    alt: "The AI Creative Studio with a brief for a 30-second vertical solar-panel explainer, and the production setup: video, 9:16, Codex, Auto Create.",
+  },
+  {
+    id: "result",
+    label: "AI Studio result",
+    title: "The finished film, on your timeline.",
+    text: "What AI Studio hands back: the rendered film as one clip and its score as a separate audio layer, ready to trim, retime, level or export.",
+    points: ["Each production says which agent made it, in the project and in the export.", "The film strip shows every scene, so you can find a moment fast.", "Circle a frame to ask for a change; Ctrl+Z undoes it."],
+    shot: "studio-elon",
+    alt: "An AI Studio production about Elon Musk open in LayerStage: the frame From code to companies with PayPal, SpaceX and Tesla cards, a film clip and a music layer on the timeline, each marked AI.",
+  },
+  {
+    id: "setup",
+    label: "Setup Center",
+    title: "Know what is ready, install what is not.",
+    text: "The Setup Center checks FFmpeg, the agents, ElevenLabs and the optional extras on this computer, and installs a program only when you press Install.",
+    points: ["Green when it is here, red when it is missing or not connected.", "Each install shows its size and its source before you press it.", "This is the first run on a computer with nothing installed."],
+    shot: "setup-center-first-run",
+    alt: "The Setup Center on a new computer: FFmpeg is missing and needed to export, with an Install button; Codex is not connected, with a Connect button.",
+  },
+];
+
+const tools = [
+  { icon: "Timer", title: "Keyframes and motion", text: `Keyframe any property, or apply one of ${MOTION.presets} motion presets. A motion kit adds ${MOTION.components} ready components and ${MOTION.transitions} transitions.` },
+  { icon: "CircleDashed", title: "Circle Frame", text: "Put a photo or clip inside a circle, with its own border and position, as one editable layer." },
+  { icon: "Captions", title: "Auto captions", text: "Whisper hears the voice on your timeline and makes captions on its words. English out of the box; about 100 languages with the optional faster-whisper." },
+  { icon: "AudioLines", title: "Beat-based editing", text: "LayerStage listens for the beat of your music and plans the cuts on it, as ordinary clips you can move." },
+  { icon: "SwatchBook", title: "Brand kits", text: "Keep colours and fonts as named brand tokens. Change one and every layer that uses it follows." },
+  { icon: "Clapperboard", title: "Video and poster", text: "9:16, 16:9, 1:1 and 4:5, for reels, YouTube, feeds and print-style posters." },
+  { icon: "Music", title: "Sound and music", text: "Original music beds generated on your computer, CC0 impact, riser, pop and click effects, your own sound library, and optional Earshot sound design." },
+  { icon: "Gauge", title: "Quality checks", text: "AI Studio checks for empty or frozen frames, dull colour, unreadable text, loudness and peaks, effects off their moment, and captions that are too fast." },
+  { icon: "Download", title: "Export", text: "MP4 (H.264), WebM (VP9) and PNG, with a report per file. Exports say in their metadata when AI helped." },
+];
+
+const steps = [
+  { n: "01", title: "Describe", text: "Write what you want people to feel, add your footage, audio or a reference, and pick a style or let the agent choose." },
+  { n: "02", title: "Create", text: "Your agent plans directions, writes and renders the scenes, lays the voice first and cuts the picture to it. The timeline is locked only while it works." },
+  { n: "03", title: "Refine", text: "Circle what should change and say how. Adjust the voice, music and effect levels on the timeline." },
+  { n: "04", title: "Export", text: "Export MP4, WebM or PNG. Every file records its frame count, timings, encoder and whether AI helped." },
+];
+
+const evidence = [
+  { path: ".kiro/steering/git-workflow.md", text: "A steering document: how agents commit, test and use the limited CI minutes in this repository." },
+  { path: "docs/studio/SESSION_NOTES_2026_12_01_KIRO.md", text: "Notes from the Kiro sessions of 1 December 2026: what was built, why, and how it was checked." },
+  { path: "docs/studio/CONTINUE_NEXT_2026_12_01.md", text: "The checkpoint each Kiro session reads and updates: decisions, test results and what comes next." },
+  { path: "docs/hackathon/WEBSITE_AND_RELEASE_REPORT.md", text: "The report for this website, the Setup Center and the release." },
+];
+
+---
+
+<Base title="LayerStage: from imagination to creation" description="A Windows creative workspace for videos and posters. Edit every layer yourself, or let Codex or Claude Code produce it in AI Studio. Free to download." current="home">
+  <SaasHero
+    badge={`LayerStage ${RELEASE.version}: the new Setup Center`}
+    badgeLink={{ label: "What's new", href: "/download/#notes" }}
+    screenshot={{ name: "edit-video", alt: "LayerStage editing a 30-second video: the canvas shows the title EARTH BORN? next to a photo of Earth, the inspector shows the title's font settings, and the timeline lists the title, label and image layers." }}
+  />
+  <section class="strip-section" aria-label="Made in LayerStage">
+  <div class="marquee" data-marquee>
+    <p class="sr-only">Frames from videos and posters made in LayerStage.</p>
+    <div class="marquee-track" aria-hidden="true">
+      {
+        [0, 1].map(() => (
+          <div class="marquee-set">
+            {strip.map((s) => (
+              <img class:list={["strip-item", s.poster ? "strip-poster" : "strip-video"]} src={s.src} alt="" loading="lazy" decoding="async" width={s.poster ? 120 : 267} height="150" />
+            ))}
+          </div>
+        ))
+      }
+    </div>
+  </div>
+  </section>
+
+  <section class="section" id="features">
+    <div class="wrap">
+      <SectionHead eyebrow="Two ways to create" title="Make it yourself, or direct it.">One app, two ways of working, in the same kind of project.</SectionHead>
+      <div class="ways">
+        <article class="way" data-reveal>
+          <div class="way-head">
+            <p class="way-name"><Icon name="Layers" size={16} /> Professional Editor</p>
+            <h3>Every layer. Every detail. Under your control.</h3>
+          </div>
+          <Shot name="edit-poster" sizes="(max-width: 760px) 100vw, 560px" alt="A poster open in the Layer Editor: the headline is selected on the canvas, the inspector shows its font, size and colour, and the layers list shows each text, shape and photo layer." />
+          <ul class="ticks">
+            <li>Text, shape, image, video and audio as separate layers on a canvas and a timeline.</li>
+            <li>Inspector, keyframes, motion presets, looks and colour adjustments.</li>
+            <li>Undo and redo for every change, including the ones an agent makes.</li>
+            <li>Optional chat: Codex, Claude Code, Gemini CLI, Copilot CLI or an API model edits the layers for you.</li>
+            <li>Needs no AI account at all.</li>
+          </ul>
+        </article>
+        <article class="way" data-reveal>
+          <div class="way-head">
+            <p class="way-name"><Icon name="Sparkles" size={16} /> AI Studio</p>
+            <h3>Describe your vision. Let AI handle the production.</h3>
+          </div>
+          <Shot name="studio-elon" sizes="(max-width: 760px) 100vw, 560px" alt="An AI Studio production about Elon Musk open in LayerStage: the frame From code to companies with PayPal, SpaceX and Tesla cards on the canvas, and its film clip and music layer on the timeline, each marked AI." />
+          <ul class="ticks">
+            <li>Write a brief and add your media, audio or a reference video.</li>
+            <li>Codex or Claude Code plans, writes and renders the scenes, times them to the voice and checks the result.</li>
+            <li>You get a finished video or poster. Visuals arrive as rendered scenes; titles, narration, music and effects stay on the timeline.</li>
+            <li>Revise by circling part of a frame and saying what should change.</li>
+            <li>Needs Codex or Claude Code, with your own account.</li>
+          </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-tint">
+    <div class="wrap">
+      <SectionHead eyebrow="Creative tools" title="A real editor underneath.">Everything an agent does, it does with the same tools you use: layers, keyframes and a timeline you can open and change.</SectionHead>
+      <div data-reveal>
+        <FeatureTabs client:visible tabs={tabs} />
+      </div>
+      <div class="tool-grid" data-reveal-stagger>
+        {
+          tools.map((t) => (
+            <article class="tool">
+              <span class="tool-icon"><Icon name={t.icon} size={18} /></span>
+              <h3>{t.title}</h3>
+              <p>{t.text}</p>
+            </article>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap">
+      <SectionHead eyebrow="Built-in creative resources" title="It comes with the materials, not just a prompt box.">Fonts, styles, templates and playbooks ship inside the app with their licences, so you and the agent start from real design decisions.</SectionHead>
+      <dl class="stats" data-reveal-stagger>
+        {
+          RESOURCES.map((r) => (
+            <div class="stat">
+              <dt>{r.label}</dt>
+              <dd>
+                <span class="stat-value" data-count={r.value}>{r.value}</span>
+                <span class="stat-detail">{r.detail}</span>
+              </dd>
+            </div>
+          ))
+        }
+      </dl>
+      <div class="pipelines" data-reveal>
+        <h3>The five production pipelines</h3>
+        <ol>{PIPELINES.map((p) => <li><strong>{p.name}.</strong> {p.text}</li>)}</ol>
+        <p class="muted">LayerStage asks before it guesses: with a script it uses your words, with no script it drafts directions for you to choose, and with “no audio” it makes none.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-tint" id="showcase">
+    <div class="wrap">
+      <SectionHead eyebrow="Showcase" title="Made in LayerStage.">Real projects, exported by LayerStage. Each one says how it was made, from the project's own history, and credits every outside image.</SectionHead>
+      <div class="works">
+        {
+          SHOWCASE.map((item) => (
+            <article class:list={["work", `work-${item.kind}`, { "work-featured": item.featured }]} data-reveal>
+              {item.kind === "video" ? (
+                <button class="work-media" type="button" data-view-video={`/media/showcase/${item.id}.mp4`} data-poster={`/media/showcase/${item.id}-poster.webp`} data-caption={`${item.title} · ${item.mode}. ${item.credits}`} aria-label={`Play ${item.title}, with sound`}>
+                  <img class="work-thumb" src={`/media/showcase/${item.id}-poster.webp`} alt="" width="1280" height="720" loading="lazy" decoding="async" />
+                  <video data-preview muted loop playsinline preload="none" width="960" height="540" aria-hidden="true">
+                    <source src={`/media/showcase/${item.id}-loop.webm`} type="video/webm" />
+                    <source src={`/media/showcase/${item.id}-loop.mp4`} type="video/mp4" />
+                  </video>
+                  <span class="work-play" aria-hidden="true"><Icon name="Play" size={20} /></span>
+                </button>
+              ) : (
+                <button class="work-media" type="button" data-view-image={`/media/showcase/${item.id}.webp`} data-alt={`${item.title}: a poster made in LayerStage`} data-caption={`${item.title} · ${item.mode}. ${item.credits}`} aria-label={`View ${item.title}`}>
+                  <img src={`/media/showcase/${item.id}-poster.webp`} alt="" width="640" height="800" loading="lazy" decoding="async" />
+                </button>
+              )}
+              <div class="work-info">
+                {item.featured && <p class="eyebrow">Featured production</p>}
+                <p class="work-tags">
+                  <span class:list={["tag", { "tag-ai": item.mode === "AI Studio" }]}>{item.mode}</span>
+                  <span class="tag">{item.kind === "video" ? `Video · ${item.seconds} s · ${item.aspect}` : `Poster · ${item.aspect}`}</span>
+                </p>
+                <h3>{item.title}</h3>
+                <p>{item.made}</p>
+                {item.note && <p class="muted small">{item.note}</p>}
+                <p class="muted small">{item.credits}</p>
+              </div>
+            </article>
+          ))
+        }
+      </div>
+      <div class="compare" data-reveal>
+        <div class="compare-copy">
+          <p class="eyebrow">Before and after</p>
+          <h3>One revision, the same moment.</h3>
+          <p>The solar explainer's second scene as AI Studio first rendered it, and after the person asked for camera cut-ins into the diagrams. Both frames come from the project's own files, three seconds into the scene. Drag the slider to compare.</p>
+        </div>
+        <BeforeAfter client:visible before="/media/showcase/solar-before.webp" after="/media/showcase/solar-after.webp" beforeLabel="First render" afterLabel="After the revision" alt="A solar cell diagram" />
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="how-it-works">
+    <div class="wrap">
+      <SectionHead eyebrow="How it works" title={"Describe\u00a0→ Create\u00a0→ Refine\u00a0→ Export"} />
+      <div class="workflow" data-workflow>
+        <div class="workflow-track" aria-hidden="true"><span data-workflow-line></span></div>
+        <ol class="steps">
+          {
+            steps.map((s) => (
+              <li data-step>
+                <span class="step-n">{s.n}</span>
+                <h3>{s.title}</h3>
+                <p>{s.text}</p>
+              </li>
+            ))
+          }
+        </ol>
+      </div>
+      <div class="manual" data-reveal>
+        <h3>Editing by hand</h3>
+        <p>Start a new video or poster, or open a template. Import your media, place it on the canvas and timeline, set fonts and colours in the inspector, animate with keyframes or presets, add music and captions, and export. No account and no internet connection are needed for that.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-tint" id="technology">
+    <div class="wrap">
+      <SectionHead eyebrow="Technical innovation" title="Agents work inside the project, not on a picture of it.">LayerStage gives agents {MCP_TOOLS} tools through its own MCP server. They read the project, change layers, render scenes and review the result with the same engine the editor uses.</SectionHead>
+      <div class="arch" data-arch role="img" aria-label="Architecture: Codex or Claude Code talks to the LayerStage app over ACP and calls the LayerStage MCP server. The MCP server and the editor change the project only through validated patches, saved as numbered revisions in project.json. The editor paints the display list in a browser canvas; the exporter paints the same display list with Skia and encodes it with FFmpeg.">
+        <div class="arch-col">
+          <div class="arch-box arch-agent"><strong>Your agent</strong><span>Codex or Claude Code, with your sign-in</span></div>
+          <div class="arch-arrow">ACP: chat, tool calls, permissions</div>
+          <div class="arch-box"><strong>LayerStage app</strong><span>Electron, React, TypeScript</span></div>
+        </div>
+        <div class="arch-col">
+          <div class="arch-box"><strong>LayerStage MCP server</strong><span>{MCP_TOOLS} tools: layers, timeline, captions, sound, scenes, quality review</span></div>
+          <div class="arch-arrow">validated patches against a base revision</div>
+          <div class="arch-box arch-core"><strong>Project engine</strong><span>project.json, numbered revisions, history, undo</span></div>
+        </div>
+        <div class="arch-col">
+          <div class="arch-box"><strong>One painter</strong><span>The same display list drawn in the editor (browser canvas) and in the exporter (Skia)</span></div>
+          <div class="arch-arrow">frames</div>
+          <div class="arch-box"><strong>FFmpeg</strong><span>MP4 and WebM, with a licence report</span></div>
+        </div>
+      </div>
+      <div class="tech-notes" data-reveal-stagger>
+        <article>
+          <h3>Every change is a revision</h3>
+          <p>A change from you, an agent or another app is a patch against the revision it was made for. LayerStage validates it, saves it as the next numbered revision and shows it at once. Ctrl+Z undoes an agent's change like your own.</p>
+        </article>
+        <article>
+          <h3>What you see is what exports</h3>
+          <p>The editor and the exporter evaluate the same composition into the same display list and paint it with the same code. Scenes written in HTML, CSS, SVG, Canvas or WebGL are rendered frame by frame by a sandboxed Chromium inside LayerStage, with no network.</p>
+        </article>
+        <article>
+          <h3>Local by design</h3>
+          <p>Projects, renders and exports stay in folders on your computer. API keys are encrypted by Windows and never reach the editor window. Agents run as your own programs with your own accounts.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="built-with-kiro">
+    <div class="wrap">
+      <SectionHead eyebrow="Built with Kiro" title="Developed with Kiro, checked like a product.">Kiro was the development agent: it read the code, made the changes, ran the type checks, unit tests and end-to-end tests, and built the installer. LayerStage itself does not need Kiro; the AI inside the app is your own Codex or Claude Code.</SectionHead>
+      <div class="kiro">
+        <div data-reveal>
+          <h3>Kiro features used</h3>
+          <ul class="ticks">
+            <li><strong>Steering:</strong> a workflow steering file in <code>.kiro/steering</code>.</li>
+            <li><strong>Agent sessions:</strong> the Setup Center, the audio-first pipelines, the style library and this website were built in Kiro IDE sessions, with the tests run from the session.</li>
+            <li><strong>Checkpoint documents:</strong> each session reads and updates a checkpoint, so work continues across sessions.</li>
+          </ul>
+        </div>
+        <div data-reveal>
+          <h3>Evidence in the repository</h3>
+          <ul class="evidence">
+            {
+              evidence.map((e) => (
+                <li>
+                  {RELEASE.source.public ? <a href={`${SOURCE_URL}/blob/main/${e.path}`} rel="noopener"><code>{e.path}</code></a> : <code>{e.path}</code>}
+                  <span>{e.text}</span>
+                </li>
+              ))
+            }
+          </ul>
+          {!RELEASE.source.public && <p class="muted small">The repository is not public yet; these paths become links when it is.</p>}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-tint" id="pricing">
+    <div class="wrap">
+      <SectionHead eyebrow="Pricing" title="Free to download. Your creativity, your choice of AI." />
+      <div class="pricing">
+        <article class="price-card" data-reveal>
+          <p class="price">Free</p>
+          <h3>LayerStage {RELEASE.version}</h3>
+          <ul class="ticks">
+            <li>The editor, timeline, templates, fonts, styles, sounds and music beds.</li>
+            <li>Video export with FFmpeg, which is free software.</li>
+            <li>Optional Whisper, faster-whisper and Earshot, which are free and run on your computer.</li>
+          </ul>
+          <DownloadButton label="Download" />
+        </article>
+        <article class="price-notes" data-reveal>
+          <h3>What may cost money</h3>
+          <ul>
+            <li><Icon name="BadgeCheck" size={16} /><span>AI Studio needs Codex or Claude Code. Each uses your account with OpenAI or Anthropic, with their limits and prices.</span></li>
+            <li><Icon name="BadgeCheck" size={16} /><span>Narration uses your ElevenLabs account and its credits. You can use your own recording, or make a video without a voice.</span></li>
+            <li><Icon name="BadgeCheck" size={16} /><span>The Edit mode chat can also use an API key from a provider you choose, billed by that provider, or a local model.</span></li>
+            <li><Icon name="BadgeCheck" size={16} /><span>LayerStage adds no charge of its own, and it offers no free AI generation of its own.</span></li>
+          </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section closing">
+    <div class="wrap closing-inner" data-reveal>
+      <Icon name="Wand2" size={28} />
+      <h2>Start with an idea. Leave with a finished piece.</h2>
+      <div class="hero-actions">
+        <DownloadButton big />
+        <a class="btn btn-ghost btn-large" href="/setup/">Read the Setup Guide <Icon name="ArrowRight" size={17} /></a>
+      </div>
+      <p class="muted small">Windows 10 and 11, 64-bit · Projects stay on your computer</p>
+    </div>
+  </section>
+
+  <Viewer />
+</Base>

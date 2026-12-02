@@ -1,0 +1,14 @@
+---
+/** The one dialog that shows a full video, a poster or the demo (filled in by scripts/site.ts when it opens). */
+import Icon from "./Icon.astro";
+---
+
+<dialog class="viewer" data-viewer aria-label="Media viewer">
+  <div class="viewer-body">
+    <button class="viewer-close" type="button" data-viewer-close aria-label="Close">
+      <Icon name="X" size={20} />
+    </button>
+    <div class="viewer-stage" data-viewer-stage></div>
+    <p class="viewer-caption" data-viewer-caption></p>
+  </div>
+</dialog>

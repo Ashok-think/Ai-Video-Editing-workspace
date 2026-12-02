@@ -1,0 +1,11 @@
+---
+/** The download button. Until the release is public it leads to the download centre, which says so. */
+import Icon from "./Icon.astro";
+import { ASSET_URL, published } from "../data/release.ts";
+const { big = false, label = "Download for Windows" } = Astro.props as { big?: boolean; label?: string };
+---
+
+<a class:list={["btn btn-primary", { "btn-large": big }]} href={published ? ASSET_URL : "/download/"} rel={published ? "noopener" : undefined}>
+  <Icon name="Download" size={big ? 18 : 16} />
+  {label}
+</a>

@@ -88,7 +88,7 @@ export class AgentService {
     let detail = "";
     try {
       const launch = await resolveLaunch("codex");
-      if (!launch) return { status: "disconnected", message: "Codex is disconnected. Set it up in Settings → Connections and refresh." };
+      if (!launch) return { status: "disconnected", message: "Codex is disconnected. Set it up in Settings → Connect agents and refresh." };
       session = new AgentSession({
         launch, cwd: os.homedir(), instructions: "",
         onEvent: (event) => { if (event.type === "error") detail = event.message; },
@@ -175,7 +175,7 @@ export class AgentService {
     }
     if (!isCliAgent(agent)) throw new Error("Unknown agent");
     const launch = await resolveLaunch(agent);
-    if (!launch) throw new Error(`${AGENTS[agent].name} is not set up on this computer. Open Settings → Connections for the steps.`);
+    if (!launch) throw new Error(`${AGENTS[agent].name} is not set up on this computer. Open Settings → Connect agents for the steps.`);
     return new AgentSession({
       launch,
       modelSelection: agent === "codex",
@@ -320,7 +320,7 @@ async function forAgentProgram(server: ExtraMcpServer): Promise<ExtraMcpServer> 
 
 /** Turns common start-up failures into what to do about them. */
 function explain(message: string): string {
-  if (/not recognized as an internal or external command|ENOENT|not found/i.test(message)) return `${message}\nThe program could not be started. Install it (Settings → Connections lists the steps), then press Test again.`;
+  if (/not recognized as an internal or external command|ENOENT|not found/i.test(message)) return `${message}\nThe program could not be started. Install it (Settings → Connect agents lists the steps), then press Test again.`;
   if (/auth|login|log in|sign in|unauthorized|401|credential/i.test(message)) return `${message}\nSign in first: open a terminal, run the agent once (for example \`claude\`), finish signing in, then press Test again.`;
   if (/ENOTFOUND|ECONNRESET|ETIMEDOUT|network|registry\.npmjs/i.test(message)) return `${message}\nThe first start downloads the adapter with npx. Check your internet connection or proxy, then press Test again.`;
   return message;

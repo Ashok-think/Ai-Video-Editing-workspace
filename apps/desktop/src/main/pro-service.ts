@@ -107,7 +107,7 @@ export class ProService {
     const missing = { ...caps.missing };
     const where = eleven?.includes("(Codex)") ? ", connected in Codex" : eleven?.includes("(Claude Code)") ? ", connected in Claude Code" : "";
     if (eleven) details["voice-provider"] = `ElevenLabs (MCP server "${eleven.split(" ")[0]}"${where})`;
-    else missing["voice-provider"] = "ElevenLabs is not connected (in Codex, Claude Code or Settings → Connections → MCP servers). Narration needs it or the person's own recording; LayerStage does not use low-quality local voices.";
+    else missing["voice-provider"] = "ElevenLabs is not connected (in Codex, Claude Code or Settings → MCP servers). Narration needs it or the person's own recording; LayerStage does not use low-quality local voices.";
     if (caps.have.includes("speech-to-text")) details["caption-provider"] = `Whisper: ${caps.details["speech-to-text"] ?? "local speech-to-text"}`;
     else missing["caption-provider"] = "No local Whisper engine found: captions need speech_setup (whisper.cpp, with the person's download approval) or the person's own transcription.";
     const folders = await this.soundFolders().catch(() => [] as string[]);

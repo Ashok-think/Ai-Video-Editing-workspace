@@ -185,7 +185,7 @@ export async function detectCapabilities(store: ProjectStore, programs: string =
       missing.ffmpeg = (error as Error).message.split("\n")[0]!;
     }
     // Optional extras for better results. Each shows as found or not found, with what it improves and how to
-    // get it. LayerStage works without them; the person installs them in Settings → Better results, never an agent.
+    // get it. LayerStage works without them; the person installs them in Settings → Setup Center, never an agent.
     const isFile = (file: string) => (file ? stat(file).then((s) => s.isFile(), () => false) : Promise.resolve(false));
     const model = (process.env.LAYERSTAGE_WHISPER_MODEL ?? "").trim();
     const cli = (process.env.LAYERSTAGE_WHISPER_CLI ?? "").trim();
@@ -226,7 +226,7 @@ export async function detectCapabilities(store: ProjectStore, programs: string =
     if (programs !== "never") {
       have.add("programs");
       details.programs = programs === "ask" ? "The person approves each program in the chat" : "Programs may run without asking";
-    } else missing.programs = "The person has not allowed agents to run programs (Settings → Connections → Let agents run programs). Use LayerStage's tools: production_write_file, production_render_scene, production_import.";
+    } else missing.programs = "The person has not allowed agents to run programs (Settings → MCP servers → Let agents run programs). Use LayerStage's tools: production_write_file, production_render_scene, production_import.";
     const node = await findProgram("node");
     if (node) {
       have.add("node");

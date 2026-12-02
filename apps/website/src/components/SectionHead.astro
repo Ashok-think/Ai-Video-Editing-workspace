@@ -1,0 +1,16 @@
+---
+interface Props {
+  eyebrow: string;
+  title: string;
+  id?: string;
+  level?: 1 | 2;
+}
+const { eyebrow, title, id, level = 2 } = Astro.props;
+const Heading = level === 1 ? "h1" : "h2";
+---
+
+<div class="section-head" id={id} data-reveal>
+  <p class="eyebrow">{eyebrow}</p>
+  <Heading>{title}</Heading>
+  {Astro.slots.has("default") && <div class="lede"><slot /></div>}
+</div>

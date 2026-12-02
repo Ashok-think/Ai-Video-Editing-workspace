@@ -1,0 +1,14 @@
+---
+/** A command with a Copy button (wired up in scripts/site.ts; the command is readable without JavaScript). */
+import Icon from "./Icon.astro";
+const { code, label } = Astro.props as { code: string; label?: string };
+---
+
+<div class="code">
+  {label && <div class="code-label">{label}</div>}
+  <pre><code>{code}</code></pre>
+  <button class="code-copy" type="button" data-copy={code} aria-label={`Copy ${label ?? "command"}`} hidden>
+    <Icon name="Copy" size={14} />
+    <span>Copy</span>
+  </button>
+</div>

@@ -1,0 +1,26 @@
+/*
+ * Tailwind (preflight and utilities), the LayerStage design tokens, and the site's own
+ * component styles. site.css and motion.css sit in the components layer, so Tailwind
+ * utility classes (spacing, colour) always win over them, and they win over preflight.
+ */
+@import "tailwindcss";
+@import "./site.css" layer(components);
+@import "./motion.css" layer(components);
+
+@theme {
+  --color-ink: #0b0c0f;
+  --color-ink-2: #0f1014;
+  --color-panel: #14151a;
+  --color-line: #23252c;
+  --color-line-2: #30323a;
+  --color-fg: #eceef2;
+  --color-fg-2: #babdc7;
+  --color-muted: #8d919c;
+  --color-violet: #8b7bff;
+  --color-violet-2: #b3a8ff;
+  --color-ok: #3fbf8a;
+  --color-warn: #e7b74e;
+  --font-display: "DM Serif Display", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+}

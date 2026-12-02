@@ -1,0 +1,32 @@
+---
+/**
+ * A real LayerStage screenshot (public/media/app), in a window frame, at three
+ * widths. Width and height are set so the page never shifts while it loads.
+ */
+interface Props {
+  name: string;
+  alt: string;
+  priority?: boolean;
+  caption?: string;
+  sizes?: string;
+  class?: string;
+}
+const { name, alt, priority = false, caption, sizes = "(max-width: 900px) 100vw, 1150px", class: className } = Astro.props;
+---
+
+<figure class:list={["shot", className]}>
+  <div class="shot-frame">
+    <img
+      src={`/media/app/${name}-1600.webp`}
+      srcset={`/media/app/${name}-960.webp 960w, /media/app/${name}-1600.webp 1600w, /media/app/${name}-2400.webp 2400w`}
+      sizes={sizes}
+      width="1600"
+      height="1000"
+      alt={alt}
+      loading={priority ? "eager" : "lazy"}
+      decoding={priority ? "sync" : "async"}
+      fetchpriority={priority ? "high" : "auto"}
+    />
+  </div>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>

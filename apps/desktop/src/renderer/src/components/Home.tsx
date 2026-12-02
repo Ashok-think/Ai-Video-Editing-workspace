@@ -187,8 +187,8 @@ export function Home() {
                   <button className="side-card" data-testid="home-setup" onClick={() => openSettings("setup")}>
                     <Wrench size={18} />
                     <span>
-                      <strong>Better results</strong>
-                      <span className="muted small">FFmpeg, Whisper and sound tools: check and install</span>
+                      <strong>Setup Center</strong>
+                      <span className="muted small">FFmpeg, agents, captions and sounds</span>
                     </span>
                   </button>
                 )}

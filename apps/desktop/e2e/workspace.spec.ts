@@ -121,21 +121,27 @@ test.describe("settings", () => {
     await expect(page.getByTestId("mcp-form").getByTestId("test-result")).toContainText("Use https://");
   });
 
-  test("Better results lists each optional program with its size, and About links to it", async ({ page }) => {
+  test("Setup Center lists each optional program with its size, and About links to it", async ({ page }) => {
     await page.goto("/?project=example");
     await page.getByTestId("open-settings").click();
     await page.getByTestId("settings-tab-about").click();
     await page.getByTestId("about-setup").click();
     await expect(page.getByTestId("setup-page")).toBeVisible();
-    for (const id of ["ffmpeg", "python", "whisper", "speech", "earshot"]) {
+    for (const group of ["essential", "agents", "extras"]) await expect(page.getByTestId(`setup-group-${group}`)).toBeVisible();
+    for (const id of ["ffmpeg", "codex", "claude", "elevenlabs", "whisper", "python", "speech", "earshot", "sounds"]) {
       await expect(page.getByTestId(`setup-${id}`)).toHaveAttribute("data-state", "missing");
       await expect(page.getByTestId(`setup-detail-${id}`)).toContainText("The desktop app checks this computer.");
-      // The browser preview cannot install anything: no Install button, a download page instead.
+      // The browser preview cannot install anything.
       await expect(page.getByTestId(`setup-install-${id}`)).toHaveCount(0);
     }
-    await expect(page.getByTestId("setup-ffmpeg")).toContainText("needed to export");
+    await expect(page.getByTestId("setup-status-ffmpeg")).toHaveText("Missing · needed to export");
+    await expect(page.getByTestId("setup-status-codex")).toHaveText("Not connected");
+    await expect(page.getByTestId("setup-status-sounds")).toHaveText("Not set");
     await expect(page.getByTestId("setup-ffmpeg")).toContainText("110 MB");
-    await expect(page.getByTestId("setup-summary")).toHaveText("0 of 5 ready on this computer");
+    await expect(page.getByTestId("setup-summary")).toHaveText("Install FFmpeg to export video");
+    // Connect opens the page that owns the connection.
+    await page.getByTestId("setup-connect-elevenlabs").click();
+    await expect(page.getByTestId("settings-tab-mcp")).toHaveAttribute("aria-selected", "true");
   });
 
   test("About shows updates, and a downloaded update offers a restart", async ({ page }) => {

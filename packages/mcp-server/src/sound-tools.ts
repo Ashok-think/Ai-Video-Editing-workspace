@@ -283,14 +283,14 @@ export function registerSoundTools(server: McpServer, ctx: SoundToolContext): vo
     "earshot_status",
     {
       title: "Earshot sound generator status",
-      description: "Whether the optional Earshot sound-effect generator (Python, MIT licence; rendered sounds are free for any use) is installed and runnable here. Only looks; never installs. If it is missing, tell the person they can install it in LayerStage under Settings → Better results (about 350 MB), and let them decide.",
+      description: "Whether the optional Earshot sound-effect generator (Python, MIT licence; rendered sounds are free for any use) is installed and runnable here. Only looks; never installs. If it is missing, tell the person they can install it in LayerStage under Settings → Setup Center (about 350 MB), and let them decide.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
     () =>
       guard(async () => {
         const status = await detectEarshot();
-        return json({ ok: true, ...status, repo: EARSHOT_REPO, rendered_sounds: EARSHOT_LICENSE, note: "Agents never install Earshot. The person can install it in LayerStage under Settings → Better results (Python 3.10 to 3.13 plus about 350 MB of packages)." });
+        return json({ ok: true, ...status, repo: EARSHOT_REPO, rendered_sounds: EARSHOT_LICENSE, note: "Agents never install Earshot. The person can install it in LayerStage under Settings → Setup Center (Python 3.10 to 3.13 plus about 350 MB of packages)." });
       }),
   );
 }

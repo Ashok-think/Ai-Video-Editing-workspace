@@ -111,7 +111,7 @@ export function resolveFfmpeg(explicit?: string): Promise<FfmpegInfo> {
         errors.push(`${source}: ${(error as Error).message}`);
       }
     }
-    throw new FfmpegNotFoundError(`FFmpeg not found. Install it in LayerStage under Settings → Better results, or set LAYERSTAGE_FFMPEG to an ffmpeg binary. Tried: ${errors.join("; ")}`);
+    throw new FfmpegNotFoundError(`FFmpeg not found. Install it in LayerStage under Settings → Setup Center, or set LAYERSTAGE_FFMPEG to an ffmpeg binary. Tried: ${errors.join("; ")}`);
   })();
   cached.catch(() => {
     cached = undefined;

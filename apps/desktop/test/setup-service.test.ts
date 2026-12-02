@@ -11,7 +11,7 @@ afterEach(() => {
   else process.env.LAYERSTAGE_FFMPEG = savedFfmpeg;
 });
 
-describe("Better results: installer output", () => {
+describe("Setup Center: installer output", () => {
   it("turns winget's progress bars into a percent and a readable line", () => {
     expect(progressPercent("  ██████████▒▒▒▒▒▒  54.0 MB / 109 MB")).toBe(50);
     expect(progressPercent("1024 KB / 2.00 MB")).toBe(50);
@@ -29,15 +29,28 @@ describe("Better results: installer output", () => {
   });
 
   it("knows each item and nothing else", () => {
-    expect(SETUP_ITEMS.map((i) => i.id)).toEqual(["ffmpeg", "python", "whisper", "speech", "earshot"]);
+    expect(SETUP_ITEMS.map((i) => `${i.group}:${i.id}:${i.action}`)).toEqual([
+      "essential:ffmpeg:install",
+      "agents:codex:connect",
+      "agents:claude:connect",
+      "agents:elevenlabs:connect",
+      "extras:whisper:install",
+      "extras:python:install",
+      "extras:speech:install",
+      "extras:earshot:install",
+      "extras:sounds:choose",
+    ]);
     expect(SETUP_ITEMS.filter((i) => i.required).map((i) => i.id)).toEqual(["ffmpeg"]);
+    // Every install item says how much it downloads; every connection says whose account it uses.
+    for (const i of SETUP_ITEMS) if (i.action === "install") expect(i.size).toBeTruthy();
+    for (const i of SETUP_ITEMS) if (i.action === "connect") expect(i.account && i.connect_tab).toBeTruthy();
     expect(isSetupId("speech")).toBe(true);
     expect(isSetupId("rm -rf")).toBe(false);
     expect(isSetupId(undefined)).toBe(false);
   });
 });
 
-describe("Better results: SetupService", () => {
+describe("Setup Center: SetupService", () => {
   it("remembers the FFmpeg installed from the page for the next start", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "ls-setup-"));
     try {
@@ -60,6 +73,49 @@ describe("Better results: SetupService", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it("reports agents, ElevenLabs and sound folders from what the app found, and installs none of them", async () => {
+    const calls: string[] = [];
+    const run: StreamRunner = async (cmd, args) => {
+      calls.push(`${cmd} ${args.join(" ")}`);
+      return { code: 0, tail: "" };
+    };
+    let folders: string[] = [];
+    const service = new SetupService(os.tmpdir(), () => undefined, run, "win32", {
+      agents: async () => [
+        { id: "codex", available: true, detail: "codex-acp", checks: [{ label: "Codex program (codex)", ok: true }, { label: "Node.js (npx) to start the ACP adapter", ok: true }] },
+        { id: "claude", available: false, detail: "Install Claude Code", checks: [{ label: "Claude Code program (claude)", ok: false, fix: "Install Claude Code and run `claude` once to sign in" }] },
+      ],
+      voiceServers: async () => ["voice-studio npx some-server", "elevenlabs https://api.elevenlabs.io/v1/mcp (Codex)"],
+      sounds: {
+        load: async () => ({ folders, avoid: ["whoosh"] }),
+        save: async (prefs) => void (folders = prefs.folders),
+        pick: async () => "D:\\Sounds",
+      },
+    });
+    const codex = await service.check("codex");
+    expect(codex).toMatchObject({ installed: true, installable: false, action: "connect", connect_tab: "connections" });
+    const claude = await service.check("claude");
+    expect(claude.installed).toBe(false);
+    expect(claude.detail).toMatch(/Not connected\. Claude Code program \(claude\): Install Claude Code/);
+    expect(await service.check("elevenlabs")).toMatchObject({ installed: true, detail: "Connected: elevenlabs https://api.elevenlabs.io/v1/mcp (Codex)." });
+    expect((await service.check("sounds")).installed).toBe(false);
+    // Connections are made on their own Settings pages: the service refuses and runs nothing.
+    const refused = await service.install("claude");
+    expect(!refused.ok && refused.error).toMatch(/Settings → Connect agents/);
+    // A sound folder is added once, however often it is chosen.
+    expect((await service.install("sounds")).ok).toBe(true);
+    expect((await service.install("sounds")).ok).toBe(true);
+    expect(folders).toEqual(["D:\\Sounds"]);
+    expect(calls).toEqual([]);
+  });
+
+  it("says when ElevenLabs is not connected that narration is optional", async () => {
+    const service = new SetupService(os.tmpdir(), () => undefined, async () => ({ code: 0, tail: "" }), "win32", { voiceServers: async () => [] });
+    const voice = await service.check("elevenlabs");
+    expect(voice.installed).toBe(false);
+    expect(voice.detail).toMatch(/your own recording/);
   });
 
   it("without winget it runs nothing and points to the download page", async () => {

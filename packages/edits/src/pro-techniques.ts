@@ -21,7 +21,7 @@ export const CAPABILITIES = [
   "music",
   "voiceover",
   "word-timing", // a voice-over with word timestamps (from a TTS service or a transcription)
-  "programs", // the person lets the agent run programs (Settings → Connections)
+  "programs", // the person lets the agent run programs (Settings → MCP servers)
   "python",
   "node",
   "person-matte", // a cut-out of the person (needs Python + a segmentation model)

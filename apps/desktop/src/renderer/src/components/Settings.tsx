@@ -20,7 +20,7 @@ import { UpdateSection } from "./UpdateNotice.tsx";
 const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
   { id: "guide", label: "How it works", icon: <BookOpen size={15} /> },
   { id: "connections", label: "Connect agents", icon: <Bot size={15} /> },
-  { id: "setup", label: "Better results", icon: <Wrench size={15} /> },
+  { id: "setup", label: "Setup Center", icon: <Wrench size={15} /> },
   { id: "api", label: "API keys", icon: <KeyRound size={15} /> },
   { id: "mcp", label: "MCP servers", icon: <Cable size={15} /> },
   { id: "skills", label: "Skills", icon: <Sparkles size={15} /> },
@@ -836,7 +836,7 @@ function About() {
       </p>
       <p className="muted">Your projects, renders and exports stay on this computer. Agents run as your own programs with your own accounts, or through the API keys you add.</p>
       <p className="muted">
-        Video export needs FFmpeg on this computer. <button className="link" type="button" data-testid="about-setup" onClick={() => useSettings.getState().openSettings("setup")}>Better results</button> checks for it and for the optional speech and sound tools, and installs them when you press Install.
+        Video export needs FFmpeg on this computer. <button className="link" type="button" data-testid="about-setup" onClick={() => useSettings.getState().openSettings("setup")}>Setup Center</button> checks for it and for the optional speech and sound tools, and installs them when you press Install.
       </p>
       <UpdateSection />
     </div>

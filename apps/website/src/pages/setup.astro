@@ -1,0 +1,250 @@
+---
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import Shot from "../components/Shot.astro";
+import CodeBlock from "../components/CodeBlock.astro";
+import Success from "../components/Success.astro";
+import { RELEASE, megabytes } from "../data/release.ts";
+
+const EXTRAS = "$env:LOCALAPPDATA\\LayerStage\\extras";
+const EARSHOT_SPEC = "earshot @ https://github.com/Leonxlnx/earshot/archive/7a7f7c5c70d4a763a1eca4b3666af7c77e313f97.zip";
+const toc = [
+  { id: "overview", label: "What you need" },
+  { id: "download", label: "1. Download" },
+  { id: "install", label: "2. Install and open" },
+  { id: "ffmpeg", label: "3. FFmpeg" },
+  { id: "try", label: "Try the example project" },
+  { id: "agents", label: "Connect an AI agent" },
+  { id: "elevenlabs", label: "Connect ElevenLabs" },
+  { id: "extras", label: "Optional extras" },
+  { id: "troubleshooting", label: "Troubleshooting" },
+];
+---
+
+<Base title="Setup Guide: LayerStage" description="Set up LayerStage step by step: install, FFmpeg, connect Codex or Claude Code, ElevenLabs narration, Whisper captions, Earshot, and troubleshooting." current="setup">
+  <div class="wrap page guide">
+    <header class="page-head hero-in" style="--d: 0">
+      <p class="eyebrow">Setup Guide</p>
+      <h1>Set up LayerStage</h1>
+      <p class="lede">Three required steps, then the AI connections and extras you want. Every step says how to tell that it worked. Nothing here needs you to write code.</p>
+    </header>
+    <div class="guide-layout">
+      <nav class="toc" aria-label="On this page" data-toc>
+        <p>On this page</p>
+        <ol>{toc.map((t) => <li><a href={`#${t.id}`}>{t.label}</a></li>)}</ol>
+      </nav>
+      <div class="guide-body">
+        <section class="guide-section" id="overview" aria-labelledby="overview-title">
+          <h2 id="overview-title">What you need</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Part</th><th scope="col">Needed for</th><th scope="col">Size</th><th scope="col">Cost</th></tr></thead>
+              <tbody>
+                <tr><td>LayerStage</td><td>Everything</td><td>{megabytes(RELEASE.bytes)} download</td><td>Free</td></tr>
+                <tr><td>FFmpeg</td><td>Exporting video, reading imported video and audio</td><td>110 MB download</td><td>Free</td></tr>
+                <tr><td>Codex or Claude Code</td><td>AI Studio, and the chat panel</td><td>Small, plus Node.js</td><td>Your OpenAI or Anthropic plan</td></tr>
+                <tr><td>ElevenLabs</td><td>Narration (optional)</td><td>Nothing to install</td><td>Your ElevenLabs credits</td></tr>
+                <tr><td>Whisper, faster-whisper, Earshot</td><td>Captions, word timing, sound design (optional)</td><td>87 MB to 500 MB each</td><td>Free</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Inside LayerStage, <strong>Setup Center</strong> (on Home, and in Settings) checks all of these on your computer. Green means it is there; red means it is missing or not connected.</p>
+          <Shot name="setup-center-first-run" sizes="(max-width: 1020px) 100vw, 820px" alt="The Setup Center on a new computer: FFmpeg is missing and needed to export, with an Install button, and Codex is not connected, with a Connect button." caption="The Setup Center the first time LayerStage opens on a computer without these tools." />
+        </section>
+
+        <section class="guide-section" id="download" aria-labelledby="download-title">
+          <h2 id="download-title">1. Download LayerStage <span class="tag">Required</span></h2>
+          <p>Go to the <a href="/download/">Download page</a> and download <code>{RELEASE.file}</code> from GitHub Releases ({megabytes(RELEASE.bytes)}). LayerStage {RELEASE.version} runs on {RELEASE.os}.</p>
+        </section>
+
+        <section class="guide-section" id="install" aria-labelledby="install-title">
+          <h2 id="install-title">2. Install and open LayerStage <span class="tag">Required</span></h2>
+          <ol class="numbered">
+            <li>Double-click the installer. Choose <strong>Only for me</strong> to install without administrator rights.</li>
+            <li>If Windows shows <em>Windows protected your PC</em>, it is because the installer is not code-signed yet. Check the file first (the Download page shows how), then choose <strong>More info</strong> → <strong>Run anyway</strong>.</li>
+            <li>Open LayerStage from the Start menu.</li>
+          </ol>
+          <Success>the Home screen opens with <strong>AI Creative Studio</strong>, <strong>Layer Editor</strong> and the <strong>Launch kit</strong> example.</Success>
+        </section>
+
+        <section class="guide-section" id="ffmpeg" aria-labelledby="ffmpeg-title">
+          <h2 id="ffmpeg-title">3. Install FFmpeg <span class="tag">Required for video</span></h2>
+          <p>LayerStage does not include FFmpeg. It needs it to export MP4 and WebM, and to read the sound and length of the video and audio you import. FFmpeg is free.</p>
+          <h3>The easy way</h3>
+          <ol class="numbered">
+            <li>On Home, open <strong>Setup Center</strong>.</li>
+            <li>Next to <strong>FFmpeg</strong>, press <strong>Install</strong>. LayerStage runs winget, Windows' own package manager, for the essentials build by gyan.dev (110 MB) and shows the progress.</li>
+          </ol>
+          <h3>Or in PowerShell</h3>
+          <CodeBlock label="PowerShell" code="winget install --exact --id Gyan.FFmpeg.Essentials" />
+          <h3>Or by hand</h3>
+          <p>Download the <strong>release essentials</strong> zip from <a href="https://www.gyan.dev/ffmpeg/builds/">gyan.dev/ffmpeg/builds</a> (one of the Windows builds linked from <a href="https://ffmpeg.org/download.html">ffmpeg.org</a>). Extract it so that <code>ffmpeg.exe</code> is at <code>C:\ffmpeg\bin\ffmpeg.exe</code>.</p>
+          <p>Then press <strong>Check again</strong> in the Setup Center. You do not need to restart LayerStage.</p>
+          <Success>the FFmpeg row is green and says <strong>Installed</strong>, with its version.</Success>
+        </section>
+
+        <section class="guide-section" id="try" aria-labelledby="try-title">
+          <h2 id="try-title">Try the example project</h2>
+          <p>You can try LayerStage now, without any AI account.</p>
+          <ol class="numbered">
+            <li>On Home, open <strong>Launch kit</strong>. It is a real LayerStage project with a video and a poster.</li>
+            <li>Click a text on the canvas and change it in the Inspector, or drag a clip on the timeline. Press Ctrl+Z to undo.</li>
+            <li>Changes save by themselves; the title bar shows the revision number.</li>
+            <li>Press <strong>Export</strong> and choose MP4. The file's folder opens when it is done.</li>
+          </ol>
+        </section>
+
+        <section class="guide-section" id="agents" aria-labelledby="agents-title">
+          <h2 id="agents-title">Connect an AI agent <span class="tag">For AI Studio</span></h2>
+          <p>AI Studio needs <strong>one</strong> of Codex or Claude Code. Each runs with your own account, under its maker's limits and prices. LayerStage finds the agent's program on your computer and starts it through a small adapter, which needs <strong>Node.js 22 or newer</strong>.</p>
+          <h3>First: Node.js</h3>
+          <CodeBlock label="PowerShell" code="winget install --exact --id OpenJS.NodeJS.LTS" />
+          <p>Or download the LTS version from <a href="https://nodejs.org/">nodejs.org</a>. Check it in a new terminal with <code>node --version</code>.</p>
+          <div class="agent-columns">
+            <div>
+              <h3>Codex</h3>
+              <p>Needs a ChatGPT plan that includes Codex, or an OpenAI API key.</p>
+              <CodeBlock label="Install" code="npm install -g @openai/codex" />
+              <CodeBlock label="Sign in" code="codex" />
+              <p>Choose <strong>Sign in with ChatGPT</strong> and finish in the browser. OpenAI's instructions: <a href="https://github.com/openai/codex">github.com/openai/codex</a>.</p>
+            </div>
+            <div>
+              <h3>Claude Code</h3>
+              <p>Needs a Claude plan that includes Claude Code, or an Anthropic API account.</p>
+              <CodeBlock label="Install (PowerShell)" code="irm https://claude.ai/install.ps1 | iex" />
+              <CodeBlock label="Sign in" code="claude" />
+              <p>Finish the sign-in it asks for. Anthropic's instructions: <a href="https://code.claude.com/docs/en/setup">code.claude.com/docs/en/setup</a>.</p>
+            </div>
+          </div>
+          <h3>Then, in LayerStage</h3>
+          <ol class="numbered">
+            <li>Restart LayerStage, so it sees the new programs.</li>
+            <li>Open Settings → <strong>Connect agents</strong> and press <strong>Test</strong> next to the agent.</li>
+          </ol>
+          <Success>the test says <strong>Ready</strong>, and the agent's row in the Setup Center is green (<strong>Configured</strong>).</Success>
+          <div class="callout">
+            <Icon name="CircleAlert" size={18} />
+            <p>AI Studio productions are supported with Codex and Claude Code; this release has been run end to end with Codex, and Claude Code uses the same connection and tools. The chat panel in Edit mode also works with Gemini CLI, GitHub Copilot CLI, or an OpenAI-compatible API key (Settings → API keys), including local models. Those may appear in AI Studio's agent list, but they are not tested for productions.</p>
+          </div>
+        </section>
+
+        <section class="guide-section" id="elevenlabs" aria-labelledby="elevenlabs-title">
+          <h2 id="elevenlabs-title">Connect ElevenLabs <span class="tag">Optional, for narration</span></h2>
+          <p>AI Studio narrates with ElevenLabs. You sign in with your ElevenLabs account through its official MCP server; no key is copied into LayerStage, and voices use your ElevenLabs credits. You can skip this: give AI Studio your own recording, or ask for a video without a voice.</p>
+          <div class="agent-columns">
+            <div>
+              <h3>In Codex</h3>
+              <CodeBlock label="PowerShell" code="codex mcp add elevenlabs --url https://api.elevenlabs.io/v1/mcp" />
+              <p>Then start <code>codex</code>, type <code>/mcp</code> and complete the ElevenLabs sign-in it asks for.</p>
+            </div>
+            <div>
+              <h3>In Claude Code</h3>
+              <CodeBlock label="PowerShell" code="claude mcp add --transport http elevenlabs https://api.elevenlabs.io/v1/mcp" />
+              <p>Then start <code>claude</code>, type <code>/mcp</code> and sign in to ElevenLabs.</p>
+            </div>
+          </div>
+          <h3>Then, in LayerStage</h3>
+          <p>Open Settings → <strong>MCP servers</strong> and tick <strong>Let Claude Code and Codex in LayerStage use the MCP servers you added to them</strong>.</p>
+          <Success>the <strong>ElevenLabs voice</strong> row in the Setup Center is green and says where it is connected.</Success>
+        </section>
+
+        <section class="guide-section" id="extras" aria-labelledby="extras-title">
+          <h2 id="extras-title">Optional extras</h2>
+          <p>Each of these makes one part better. Install them in the Setup Center with one press, or with the commands below. LayerStage works without any of them.</p>
+          <div class="extras" data-reveal-stagger>
+            <article>
+              <h3>Whisper (English)</h3>
+              <p>Hears the words in a voice-over, so captions and cuts land on them: whisper.cpp with the tiny.en model, checked against fixed SHA-256 hashes. 87 MB.</p>
+              <p>Install: Setup Center → <strong>Whisper (English)</strong> → Install.</p>
+              <Success>the row is green and Auto captions (Captions panel) works for English.</Success>
+            </article>
+            <article>
+              <h3>Python 3.12</h3>
+              <p>Runs faster-whisper and Earshot. Any Python 3.10 to 3.13 works. A 26 MB download, installed for your user only.</p>
+              <CodeBlock label="PowerShell" code="winget install --exact --id Python.Python.3.12 --scope user" />
+              <Success>the Python row is green, with its version.</Success>
+            </article>
+            <article>
+              <h3>Better speech-to-text (faster-whisper)</h3>
+              <p>More exact word timing, and captions in about 100 languages. About 350 MB, plus a 145 MB model the first time it runs. It goes into LayerStage's own Python folder, so it does not change your other Python projects.</p>
+              <CodeBlock label="PowerShell, after Python" code={`py -V:3.12 -m venv "${EXTRAS}"\n& "${EXTRAS}\\Scripts\\python.exe" -m pip install faster-whisper soundfile`} />
+              <Success>the row is green, and Auto captions offers other languages.</Success>
+            </article>
+            <article>
+              <h3>Earshot sound design</h3>
+              <p>Makes clean sound effects from a description, on your computer, MIT licensed. About 350 MB; no model download. LayerStage installs a fixed version from GitHub.</p>
+              <CodeBlock label="PowerShell, after Python" code={`& "${EXTRAS}\\Scripts\\python.exe" -m pip install "${EARSHOT_SPEC}"`} />
+              <Success>the Earshot row is green, with its version.</Success>
+            </article>
+            <article>
+              <h3>Your sound library</h3>
+              <p>A folder of your own sound effects and music that agents look in first. Without one, LayerStage uses its bundled CC0 impact, riser, pop and click sounds, and makes original music beds.</p>
+              <p>Add it: Setup Center → <strong>Your sound library</strong> → <strong>Choose folder</strong>.</p>
+              <Success>the row is green and lists the folder.</Success>
+            </article>
+          </div>
+        </section>
+
+        <section class="guide-section" id="troubleshooting" aria-labelledby="troubleshooting-title">
+          <h2 id="troubleshooting-title">Troubleshooting</h2>
+          <div class="faq">
+            <details>
+              <summary>FFmpeg is not detected</summary>
+              <div>Open Settings → Setup Center and press <strong>Check again</strong>. LayerStage looks on PATH, in winget's install folders, in Scoop and Chocolatey, and in <code>C:\ffmpeg\bin</code>. If FFmpeg is somewhere else, move the folder there, or set the environment variable <code>LAYERSTAGE_FFMPEG</code> to the full path of <code>ffmpeg.exe</code> and restart LayerStage.</div>
+            </details>
+            <details>
+              <summary>Export is unavailable or fails</summary>
+              <div>Video export needs FFmpeg with H.264 (MP4) or VP9 (WebM); the essentials build has both. PNG export of a single frame works without FFmpeg. The message after a failed export names what is missing, and its <strong>Open Setup Center</strong> button takes you to the fix.</div>
+            </details>
+            <details>
+              <summary>The agent does not connect</summary>
+              <div>Check three things: the agent's own command works in a new terminal (<code>codex --version</code> or <code>claude --version</code>), you have signed in once by running it, and Node.js 22 or newer is installed (<code>node --version</code>). Then restart LayerStage and press <strong>Test</strong> in Settings → Connect agents. The result says which step failed.</div>
+            </details>
+            <details>
+              <summary>Narration is unavailable</summary>
+              <div>AI Studio narrates with ElevenLabs and never falls back to a low-quality voice. If ElevenLabs is not connected, it asks whether to make the video without narration or with your own recording. Connect ElevenLabs as above, and tick the MCP servers setting that lets the agents use it.</div>
+            </details>
+            <details>
+              <summary>Speech tools are missing</summary>
+              <div>Auto captions need Whisper (English) or faster-whisper (many languages). Install them in the Setup Center. If faster-whisper shows that Windows stopped it from loading, Smart App Control may have blocked one of its files; install it again from the Setup Center, or use Whisper (English).</div>
+            </details>
+            <details>
+              <summary>The installer does not run, or SmartScreen warns</summary>
+              <div>The installer is not code-signed yet. Check its SHA-256 against the Download page; if it matches, choose <strong>More info</strong> → <strong>Run anyway</strong>. Do not turn off SmartScreen or your antivirus. If installing over an older version fails, close every LayerStage window first (check Task Manager for LayerStage), then run the installer again.</div>
+            </details>
+            <details>
+              <summary>How much disk space do I need?</summary>
+              <div>LayerStage takes about {megabytes(RELEASE.installedBytes)}. FFmpeg is a 110 MB download. The optional extras add about 87 MB (Whisper), a 26 MB Python download, 350 MB plus a 145 MB model (faster-whisper) and 350 MB (Earshot). Leave room for your projects: the two 30-second videos in the showcase take 66 MB and 82 MB with their renders.</div>
+            </details>
+            <details>
+              <summary>Do I need the internet?</summary>
+              <div>Editing, exporting, Whisper, faster-whisper and Earshot work offline once installed. Installing anything, the agents, ElevenLabs and the free photo search need a connection.</div>
+            </details>
+            <details>
+              <summary>How do I update?</summary>
+              <div>Automatic updates are not available yet. Download the new installer from the Download page and run it; it replaces the app and keeps your projects in Documents\LayerStage.</div>
+            </details>
+          </div>
+          <div class="callout">
+            <Icon name="ShieldAlert" size={18} />
+            <p>LayerStage never asks you to turn off Windows security, SmartScreen or your antivirus.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <script>
+    // Highlights the section you are reading in the table of contents.
+    const links = new Map([...document.querySelectorAll<HTMLAnchorElement>("[data-toc] a")].map((a) => [a.hash.slice(1), a]));
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) if (e.isIntersecting) links.forEach((a, id) => a.toggleAttribute("aria-current", id === e.target.id));
+      },
+      { rootMargin: "-30% 0px -60% 0px" },
+    );
+    links.forEach((_, id) => {
+      const el = document.getElementById(id);
+      if (el) io.observe(el);
+    });
+  </script>
+</Base>

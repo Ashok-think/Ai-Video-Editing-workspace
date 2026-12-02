@@ -315,7 +315,7 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
   const needsReference = spec.id === "edit_from_reference" && !reference;
   const isPro = maker !== "director";
   const makerInfo = isPro ? coding.find((a) => a.id === maker) : undefined;
-  const proReason = isPro && !makerInfo?.available ? `${makerInfo?.name ?? "This agent"} is not set up on this computer: ${makerInfo?.detail ?? "open Settings → Connections"}.` : undefined;
+  const proReason = isPro && !makerInfo?.available ? `${makerInfo?.name ?? "This agent"} is not set up on this computer: ${makerInfo?.detail ?? "open Settings → Connect agents"}.` : undefined;
   const canStart = (isPro ? Boolean((input.prompt ?? "").trim() || (input.topic ?? "").trim()) && !proReason : !problems.length && !needsReference) && !running && backend.kind === "desktop";
   const size = ASPECT_SIZES[input.aspect ?? spec.aspect];
 
