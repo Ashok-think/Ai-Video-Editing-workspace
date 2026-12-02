@@ -1,5 +1,28 @@
 # START HERE — LayerStage continuation checkpoint
 
+## Update, 2026-12-02 evening (Kiro; round 8, after two real Codex runs of the Elon brief)
+- **Installed:** 4.5.8. **Commits:** `18ef496`, `1a1f206`, `9aa9ad0`.
+- **Real runs:** Codex with ElevenLabs (found in `~/.codex/config.toml`) and Whisper; the timeline got voice, music and effects layers.
+  - Run 1: muted colours and swell sounds (colourfulness 41).
+  - Run 2: vibrant (colourfulness 103) and short hits only. It took 37 minutes: 30 renders and 30 rewrites for 10 scenes, and 4 imports.
+  - Videos are in `C:/Users/ashok/Videos/LayerStage tests/`.
+- **Speed:** one Quality Director pass (`MAX_QUALITY_PASSES = 1`), at most two renders per scene, and a 15-minute budget in the pipeline prompt.
+- **Sound:**
+  - `production_import` levels SFX to `SFX_TARGET_DB = -27` from their measured loudness.
+  - `soundsLikeWhoosh` judges by name, attack (150 ms or more) and length.
+  - The retired bundled sounds (`RETIRED_SOUNDS`: whoosh, whoosh-fast, swoosh-down, glitch) are kept in the catalog but never offered.
+  - `SFX_PLACEMENT_GUIDE` and `sfxGuide()` are in the pipeline SFX step.
+  - Prefs folders are `Assets for editing/soundeffects` (SFX, indexed with attack times) plus the whole `Assets for editing` (BG music, backgrounds, fonts).
+- **Look:** `LOOK_RULE` (clean, vibrant, real) and `CAMERA_RULE` are in every style and the scene step. The Quality Director `muted_colour` check fixes a median colourfulness under 45 (off for black-and-white briefs). Black-and-white styles are opt-in.
+- **Styles:** a new `kinetic-launch` style from `ee83ff59`. Home's "Start in a style" cards replace the caption-style templates and open AI Studio with the style preset (`sessionStorage layerstage.studio.style`).
+- **Captions:**
+  - AI adds none unless asked.
+  - Captions panel → Auto captions: `captionWords` IPC → faster-whisper base.en (or base for other languages) or whisper.cpp tiny.en → `buildCaptions` with words. Earlier captions are replaced.
+  - "Apply to all captions" copies the selected caption's transform and style.
+- **Duplicates:** `importMediaFile` reuses an asset with the same sha256, kind and name (`name`, `name-N`).
+- **Edit mode:** instruction 14 in `packages/mcp-server/src/tools.ts` is now a director's brief.
+- **Launch video brief** for the person: `C:/Users/ashok/Videos/LayerStage tests/LayerStage-launch-brief.txt`.
+
 ## Update, 2026-12-02 afternoon (Kiro; rounds 5–6: training styles, audio first, pipelines)
 - **Commits:**
   - `1c479b2`: 12 studio styles from `C:/LayerStage/training`, the `studio_styles` tool, the "Circle to change" brush, Pro output always finished.
