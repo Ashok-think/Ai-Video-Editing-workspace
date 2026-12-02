@@ -9,7 +9,7 @@ import { Film, Image as ImageIcon, Music, Play, Plus, Sparkles, Square, Upload, 
 import { TICKS_PER_SECOND, findComposition, isVisualNode, ticksPerFrame, type Adjust, type AudioRole, type Node, type Project } from "@layerstage/core";
 import { DEFAULT_SECONDS, LOOKS, addAudio, applyLook, applyStyleToText, detectBeats, lookAdjust, planAutoCut, setMotion, type Look } from "@layerstage/edits";
 import { adjustFilter } from "@layerstage/render";
-import { SFX_LIBRARY, soundAssetId, type LibrarySound } from "@layerstage/sfx";
+import { OFFERED_SFX, SFX_LIBRARY, soundAssetId, type LibrarySound } from "@layerstage/sfx";
 import { WEB_IMPORT_ACCEPT } from "../backend.ts";
 import { SoundWave } from "./SoundWave.tsx";
 import { librarySoundUrl } from "../font-library.ts";
@@ -288,7 +288,7 @@ export function SoundsLibrary() {
       setNotice({ kind: "error", text: (e as Error).message });
     }
   };
-  const library = SFX_LIBRARY.filter((sound) => purpose === "all" || purpose === sound.category || (purpose === "whoosh" && /whoosh|swoosh/.test(sound.id)));
+  const library = OFFERED_SFX.filter((sound) => purpose === "all" || purpose === sound.category || (purpose === "whoosh" && /whoosh|swoosh/.test(sound.id)));
   const roles = new Map(project.compositions.flatMap((item) => item.nodes.flatMap((node) => node.type === "audio" ? [[node.asset_id, node.role] as const] : [])));
   const local = Object.entries(project.assets).flatMap(([id, asset]) => {
     if (asset.kind !== "audio" || SFX_LIBRARY.some((sound) => soundAssetId(sound) === id)) return [];

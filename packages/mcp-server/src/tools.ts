@@ -85,7 +85,7 @@ import {
   type StyleId,
 } from "@layerstage/edits";
 import { ProJobs, cacheSceneRender, analyzeReferenceFile, audioReview, detectCapabilities, referenceUrlStatus, PRODUCTION_README, PRODUCTION_SPEC_SUMMARY, importProduction, productionWorkspace, renderSceneProcess, sceneRendererCommand, CreativeStore, fixOps, queueDirectorJob, queueRebuild, reviewComposition, runDirectorJob, type DirectorFile, LocalRenderer, ProjectStore, decodeAudioMono, exportPng, exportVideo, extractFramePng, fontsDir, importLibraryFont, importLibrarySound, importMediaFile, resolveInside } from "@layerstage/engine";
-import { SFX_LIBRARY } from "@layerstage/sfx";
+import { OFFERED_SFX, SFX_LIBRARY } from "@layerstage/sfx";
 import { FONT_CATEGORIES, FONT_LIBRARY, findLibraryFont, libraryAssetId } from "@layerstage/fonts";
 import { loadImage } from "@napi-rs/canvas";
 import { checkLocalFile, downloadMedia, importFolders, type DownloadOptions } from "./media-import.ts";
@@ -128,7 +128,7 @@ How to edit safely:
 11. Colour: filter_apply puts a film look (cinematic, moody, warm-film, noir, ...) on chosen picture and video layers, or on the whole composition; adjust_set sets brightness, contrast, saturation, temperature and more by hand. Sound effects: sfx_add places a bundled whoosh, impact, riser, pop, click or glitch at a time. For a music video or a "cinematic" edit, call cinematic_edit: it cuts the project's clips on the beat of a song and adds a grade, letterbox bars, fades and sound effects, all editable.
 12. When the person gives a reference (an image or video asset they imported, often mentioned with @), call media_frames to look at it, then rebuild what you see as editable layers: matching layout, colours, fonts from the library, text and motion. Do not just place the reference itself.
 13. Call render_preview to look at the result before exporting. Fix overflowing text or wrong colours before calling export_composition.
-14. Native Editor Mode: for a simple new video built from LayerStage layers, design a shot list and call video_build: scenes with backgrounds or footage, layers in percent boxes with roles, In/Out/Loop motion, transitions and sound cues. Then call preview_sheet to check the whole video at once and fix every problem it lists.
+14. Native Editor Mode (Edit, editable layers): work like a director, not a template filler. (a) Read what the person wants and ask one short question only when the purpose, length or text is really unknown. (b) Call studio_styles with the request and follow the best style's palette, fonts, devices and rhythm. (c) Write a shot list where every shot has a purpose, a different layout or scale, and its own camera move (push, pan, zoom, 3D tilt, parallax), with the key words as big kinetic text. (d) Build it with video_build (scenes with real photos from media_search or the person's media, layers in percent boxes with roles, In/Out/Loop motion, transitions); everything stays editable. (e) Sound: the person's voice or music first; effects only on visible moments, following the sound effect guide (sound_plan with the person's library, earshot_make, no whooshes); music under the voice. (f) Captions only when asked. (g) Look at the result: preview_sheet shows the frames as pictures; fix every problem it lists and anything that looks weak, then say what you made. The look is clean, vibrant and real: full colour, sharp, no grain or blur. For posters in Edit mode use poster_build with finish "layers" and inspect the canvas with poster_inspect.
 15. Pro Mode: when the person asks for a Pro production (the message names a Pro production job), produce it as a production package: production_workspace (gives the job's target size, length, frame rate, composition, creative strategy, available techniques and capabilities), production_write_file for HTML/CSS/JS/SVG/Canvas/WebGL scene sources, production_add_media for the person's footage and audio, production_render_scene to render and look at each creative scene, production_import (checked against the target) and preview_sheet / audio_review to check the result. While a Pro job runs, video_build, storyboard_create, director_create, director_replan, cinematic_edit and composition_animate refuse: never pass a native build off as a Pro production.
 
 Code never runs inside the project file: scenes are kept as package sources and rendered by LayerStage's sandboxed renderer.
@@ -720,8 +720,8 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
     "sfx_add",
     {
       title: "Add a sound effect",
-      description: `Place a bundled sound effect (free to use) on a video composition: ${SFX_LIBRARY.map((x) => `${x.id} (${x.label}, ${x.seconds}s)`).join(", ")}. A whoosh sounds best starting about 0.2 s before a cut.`,
-      inputSchema: z.object({ composition_id: Id, sound: z.enum(SFX_LIBRARY.map((x) => x.id) as [string, ...string[]]), start_seconds: z.number().min(0).max(3600), volume: z.number().min(0).max(2).optional() }),
+      description: `Place a bundled sound effect (free to use) on a video composition: ${OFFERED_SFX.map((x) => `${x.id} (${x.label}, ${x.seconds}s)`).join(", ")}. A whoosh sounds best starting about 0.2 s before a cut.`,
+      inputSchema: z.object({ composition_id: Id, sound: z.enum(OFFERED_SFX.map((x) => x.id) as [string, ...string[]]), start_seconds: z.number().min(0).max(3600), volume: z.number().min(0).max(2).optional() }),
     },
     ({ composition_id, sound, start_seconds, volume }) =>
       guard(async () => {
@@ -834,7 +834,7 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
   const inPreset = z.enum(["none", ...IN_PRESETS.map((p) => p.id)] as [string, ...string[]]);
   const outPreset = z.enum(["none", ...OUT_PRESETS.map((p) => p.id)] as [string, ...string[]]);
   const loopPreset = z.enum(["none", ...LOOP_PRESETS.map((p) => p.id)] as [string, ...string[]]);
-  const sound = z.enum(SFX_LIBRARY.map((x) => x.id) as [string, ...string[]]);
+  const sound = z.enum(OFFERED_SFX.map((x) => x.id) as [string, ...string[]]);
   const DirectedLayerSchema = z.object({
     type: z.enum(["text", "shape", "image", "video"]),
     text: z.string().max(600).optional(),

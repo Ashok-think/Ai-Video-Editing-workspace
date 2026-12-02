@@ -387,7 +387,7 @@ export function planVideo(brief: CreativeBrief, analyses: MediaAnalysis[], ref: 
       if (slot.beat === "context" && brief.audience) kicker = screenLine(`For ${brief.audience}`, 5);
     }
     const sfx: StoryboardShot["sfx"] = [];
-    if (transition === "whip" || transition === "zoom") sfx.push({ sound: transition === "whip" ? "whoosh-fast" : "whoosh", at: 0, volume: 0.4, why: `the ${transition} cut lands on a strong beat` });
+    if (transition === "whip" || transition === "zoom") sfx.push({ sound: transition === "whip" ? "pop" : "impact", at: 0, volume: 0.4, why: `the ${transition} cut lands on a strong beat` });
     if (transition === "flash") sfx.push({ sound: "impact", at: 0, volume: 0.5, why: "the payoff reveal" });
     if (slot.beat === "cta" && prevBeat !== "cta" && spec.mood !== "cinematic" && ctaLine) sfx.push({ sound: "pop", at: 0.45, volume: 0.5, why: "the call to action appears" });
     const shot = pick?.shot;

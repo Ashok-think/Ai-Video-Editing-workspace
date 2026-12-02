@@ -242,6 +242,7 @@ function registerIpc() {
   });
   handle(IPC.proState, async () => (service.dir ? pro.state(service.dir) : null));
   handle(IPC.proDraftFrame, (id: string, seconds: number, resolution: 540 | 720) => service.proDraftFrame(id, seconds, resolution));
+  handle(IPC.captionWords, (compositionId: string, nodeId?: string, language?: string) => service.captionWords(String(compositionId), typeof nodeId === "string" ? nodeId : undefined, typeof language === "string" ? language.slice(0, 12) : undefined));
   handle(IPC.proResume, async () => service.dir ? pro.resume(service.dir) : { ok: false, error: "Open a project first." });
   handle(IPC.proApprove, async (direction: unknown, decision?: unknown) => service.dir ? pro.approve(service.dir, direction, decision) : { ok: false, error: "Open a project first." });
   handle(IPC.proCancel, async () => {

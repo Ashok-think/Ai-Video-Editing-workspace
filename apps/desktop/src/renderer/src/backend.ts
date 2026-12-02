@@ -129,6 +129,7 @@ export interface Backend {
   proResume: WorkspaceBridge["proResume"];
   proApprove: WorkspaceBridge["proApprove"];
   proDraftFrame: WorkspaceBridge["proDraftFrame"];
+  captionWords: WorkspaceBridge["captionWords"];
   onProChanged(listener: (dir: string) => void): () => void;
   exportCancel(): Promise<void>;
 }
@@ -188,6 +189,7 @@ export function desktopBackend(): Backend | undefined {
     proResume: () => bridge.proResume(),
     proApprove: (direction, decision) => bridge.proApprove(direction, decision),
     proDraftFrame: (id, seconds, resolution) => bridge.proDraftFrame(id, seconds, resolution),
+    captionWords: (compositionId, nodeId, language) => bridge.captionWords(compositionId, nodeId, language),
     onProChanged: (listener) => bridge.onProChanged(listener),
     exportCancel: () => bridge.exportCancel(),
     removeRecent: (dir) => bridge.removeRecent(dir),
@@ -472,6 +474,7 @@ export function webBackend(): Backend {
     async proResume() { return { ok: false, error: CREATE_WITH_AI_DESKTOP_ONLY }; },
     async proApprove() { return { ok: false, error: CREATE_WITH_AI_DESKTOP_ONLY }; },
     async proDraftFrame() { return { ok: false, error: CREATE_WITH_AI_DESKTOP_ONLY }; },
+    async captionWords() { return { ok: false as const, error: "Auto captions run Whisper on your computer: use the desktop app." }; },
     onProChanged() {
       return () => undefined;
     },

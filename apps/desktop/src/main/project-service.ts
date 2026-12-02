@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { utilityProcess, type UtilityProcess } from "electron";
 import { ReviewMark, creditsFor, parseProject, type Asset, type PatchResult, type Project } from "@layerstage/core";
 import { FORMAT_IDS, newProject, posterTemplate, slugify } from "@layerstage/edits";
-import { LOCK_FILE, PROJECT_FILE, LocalRenderer, ProjectStore, ReviewStore, applyReviewPatch, fontsDir, importLibraryFont, importLibrarySound, previewReviewPatch, sfxDir, importMediaFile, rerenderScene, resolveInside, sceneInfo, scenePreviewInput, serializeProject } from "@layerstage/engine";
+import { detectExtras, resourceStatus, transcribeLocal, transcribeWithWhisper, LOCK_FILE, PROJECT_FILE, LocalRenderer, ProjectStore, ReviewStore, applyReviewPatch, fontsDir, importLibraryFont, importLibrarySound, previewReviewPatch, sfxDir, importMediaFile, rerenderScene, resolveInside, sceneInfo, scenePreviewInput, serializeProject } from "@layerstage/engine";
 import { ScenePreview } from "./scene-preview.ts";
 import type { ReviewDecision, SceneFrameResult } from "../shared/api.ts";
 import { ProJobs, buildPosterTemplate, draftSceneSources } from "@layerstage/engine";
@@ -174,6 +174,50 @@ export class ProjectService {
     const sourceLookup = performance.now() - started;
     const result = await this.preview.frame({ root: scene.root, entry: scene.entry, params: scene.params, fps, frame, width, height }, resolution);
     return result.ok ? { ...result, timing: { ...result.timing, sourceLookup, serviceTotal: performance.now() - started } } : result;
+  }
+
+  /**
+   * Auto captions: transcribes the voice of a composition with Whisper on this computer and returns its words on
+   * the composition's timeline. faster-whisper (any Whisper language) when installed, else the managed whisper.cpp
+   * English model. `nodeId` picks the layer; default the voice layer, else the first audio or video layer with sound.
+   */
+  async captionWords(compositionId: string, nodeId?: string, language?: string): Promise<{ ok: true; words: { text: string; start: number; end: number }[]; engine: string; layer: string } | { ok: false; error: string }> {
+    try {
+      const store = this.requireStore();
+      const comp = store.project.compositions.find((c) => c.composition_id === compositionId);
+      if (!comp || comp.kind !== "video") return { ok: false, error: "Captions belong in a video composition." };
+      const withSound = comp.nodes.filter((n) => (n.type === "audio" && n.role !== "sfx" && n.role !== "music") || (n.type === "video" && (n.volume ?? 1) > 0));
+      const node = (nodeId ? comp.nodes.find((n) => n.node_id === nodeId) : undefined) ?? withSound.find((n) => n.type === "audio" && n.role === "voice") ?? withSound[0];
+      if (!node || (node.type !== "audio" && node.type !== "video")) return { ok: false, error: "There is no voice in this video yet. Add a voice-over or a clip with speech first." };
+      const file = await store.assetPath(node.asset_id);
+      const lang = language && language !== "auto" ? language : undefined;
+      let timeline: Awaited<ReturnType<typeof transcribeWithWhisper>>;
+      let engine: string;
+      if ((await detectExtras()).speech_to_text) {
+        // English (and auto) use the installed base.en model; another language uses the multilingual base model.
+        const english = !lang || /^en(?:-|$)/i.test(lang);
+        timeline = await transcribeLocal(file, { ...(lang ? { language: lang } : {}), ...(english ? {} : { model: "base" }) });
+        engine = english ? "faster-whisper (base.en)" : "faster-whisper (base, multilingual)";
+      } else {
+        const managed = await resourceStatus();
+        if (!managed.available) return { ok: false, error: "Whisper is not installed on this computer. Open Settings → Connections → Speech to install it." };
+        if (lang && !/^en(?:-|$)/i.test(lang)) return { ok: false, error: "The installed Whisper model understands English only. Install the multilingual speech extras for other languages." };
+        timeline = await transcribeWithWhisper(file, { model: managed.model!, cli: managed.whisperCli!, language: "en" });
+        engine = "whisper.cpp (tiny.en)";
+      }
+      // Words are in the file's time: move them onto the timeline where the layer plays.
+      const T = 705_600_000;
+      const from = node.source_start / T;
+      const start = (node.timing?.start ?? 0) / T;
+      const end = start + (node.timing?.duration ?? comp.duration) / T;
+      const words = timeline.words
+        .map((w) => ({ text: w.text.trim(), start: start + w.start - from, end: start + Math.max(w.start, w.end) - from }))
+        .filter((w) => w.text && w.start >= start - 0.05 && w.start < end);
+      if (!words.length) return { ok: false, error: "Whisper heard no words in that layer." };
+      return { ok: true, words, engine, layer: node.name };
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    }
   }
 
   /** Rerenders one creative scene in the sandboxed renderer and swaps its clip (one revision by desktop-editor). */

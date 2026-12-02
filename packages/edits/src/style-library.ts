@@ -46,6 +46,9 @@ const NO_COPY = "Make original work in this style: never reuse the training clip
  * The person's standing look for every style: clean, vibrant and real. It wins over muted, vintage, paper or grain
  * wording in a style or an older brief; only an explicit "black and white", "monochrome" or "vintage look" asks otherwise.
  */
+/** How the camera moves in every video style: variety, purpose and depth, like a director, not one move repeated. */
+export const CAMERA_RULE = "Camera: give every shot its own move and angle: push-in, pull-out, pan, tilt, a 3D tilt or orbit with real perspective, a zoom-through from one scene into the next, a whip-pan, a match cut on a shape. Build depth with 3 to 5 layers moving at different speeds (parallax). Change scale between shots (wide, medium, close-up detail). Ease every move (fast out, slow in) and land it on a word or a beat.";
+
 export const LOOK_RULE = "Look: clean, vibrant and real. Full-strength saturated colour (LayerStage's check wants a median colourfulness of 45 or more), real photos for real people, places and objects (media_search: Wikimedia, NASA and SpaceX photos are openly licensed) or crisp, bright illustration, sharp edges and strong contrast. No blur or frosted glass over the picture, no paper or film grain, no faded, beige or muted base, no vignette that greys the frame. If the brief or a reference asks for a muted, vintage or paper look, keep its layout and motion ideas but render them clean and vibrant, unless the person explicitly asks for black and white, monochrome or a vintage look.";
 
 export const STUDIO_STYLES: readonly StudioStyle[] = [
@@ -214,6 +217,39 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
     do_not_copy: [NO_COPY],
   },
   {
+    id: "kinetic-launch",
+    kind: "video",
+    category: "motion-graphics",
+    name: "Kinetic launch (clean white, colour UI, word by word)",
+    summary: "A bright product launch told word by word: big black words on a clean white grid, one word swapped for a coloured icon, the product in a real screen, colour timeline bars and named cursors that work together, a red gradient wipe and a logo end card.",
+    use_when: ["launch", "product launch", "launch video", "announcement", "introducing", "new feature", "app", "ai", "agent", "tool", "software", "editor", "saas", "startup", "product", "promo", "kinetic", "kinetic typography", "motion graphics", "motion graphic"],
+    look: {
+      palette: [{ name: "white", hex: "#ffffff" }, { name: "ink", hex: "#111111" }, { name: "launch red", hex: "#e8322b" }, { name: "pink", hex: "#e88af0" }, { name: "blue", hex: "#3f86e8" }, { name: "green", hex: "#2fb36b" }, { name: "mint", hex: "#26c281" }],
+      background: "Clean white with a very light grey grid (60 to 80 px squares); one full-frame red to pink gradient beat; a real desk or nature photo behind a screen for product shots. Sharp everywhere.",
+      type: "Large black grotesk words, one to three on screen, built word by word on the voice; one word becomes an icon or emoji inside the line (a light bulb for the 'i' in 'think'); short lines of 2 to 5 words; the key word in red or in a coloured pill.",
+      fonts: ["poppins-bold", "montserrat-extrabold", "league-spartan-extrabold"],
+    },
+    devices: [
+      "Word-by-word kinetic lines: each word pops in on its spoken syllable with a 4-frame overshoot; the line slides up as the next one arrives.",
+      "An icon replaces a letter or a word inside the line (a light bulb, a play button, a cursor), drawn in colour.",
+      "A prompt typed into a white chat bar with a colour send button; the result appears on a real screen (a monitor on a desk or a laptop on a hill).",
+      "Colour timeline bars (pink, blue, green tracks) that grow, split and slide like an edit happening by itself; a playhead line runs across them.",
+      "Named cursors with coloured tags (You, Claude, Codex) fly in from the edges and move clips together: collaboration you can see.",
+      "App icons in a row on a glossy dock over a landscape, one of them bounces.",
+      "A full-frame red to pink gradient wipe with one bold word ('invideo' style brand beat).",
+      "End card: the logo over a soft grid of product thumbnails, with one line of call to action ('Comment X for the link').",
+    ],
+    motion: [
+      "Camera: a slow push-in on every word build; a fast 3D tilt as the screen swings into view; a pull-out from the timeline to reveal the whole editor; a whip-pan between ideas.",
+      "Every 1.5 to 2.5 s something new happens: a word, a cursor, a bar, a cut. Nothing holds still.",
+      "Easing: fast out, slow in (expo or back), overshoot on pops; cursors move on curved paths, never straight lines.",
+    ],
+    rhythm: { cuts_per_minute: 26, median_shot_seconds: 2, camera: "pull-out 61%, static 26%, pan 5% (measured), with push-ins on word builds", hook: "a bold 2 to 3 word claim built word by word in the first second" },
+    sound: ["a soft key click per word as it pops", "UI clicks as cursors grab clips", "a short pop when a pill or icon appears", "one deep hit on the gradient brand beat", "the music drops out for half a second before the end card"],
+    learned_from: ["ee83ff59e1bba447b4a1d46c112e8b73_720w.mp4"],
+    do_not_copy: [NO_COPY],
+  },
+  {
     id: "ai-tool-demo",
     kind: "video",
     category: "product-promo",
@@ -236,7 +272,7 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
     motion: ["Zoom into the active part of the window, then pull out.", "Captions appear word by word in time with the voice."],
     rhythm: { cuts_per_minute: 26, median_shot_seconds: 2, camera: "pull-out 61% in one clip, static elsewhere", hook: "four cuts in the first 3 s in the fastest clip" },
     sound: ["keyboard and mouse clicks on actions", "a pixel crunch on the pixel transitions", "a light riser into the result"],
-    learned_from: ["8b1d75d2aa22fe1fc026a6c654ffd90e_720w.mp4", "a1bb6de3fdf04475151067a39dddd4e0_720w.mp4", "ee83ff59e1bba447b4a1d46c112e8b73_720w.mp4"],
+    learned_from: ["8b1d75d2aa22fe1fc026a6c654ffd90e_720w.mp4", "a1bb6de3fdf04475151067a39dddd4e0_720w.mp4"],
     do_not_copy: [NO_COPY],
   },
   {
@@ -388,7 +424,7 @@ export function stylePlaybook(id: string): string {
     `Type: ${s.look.type} Library fonts that fit: ${s.look.fonts.join(", ")}.`,
     "## Devices to build",
     ...s.devices.map((d) => `- ${d}`),
-    ...(s.motion ? ["## Motion and transitions", ...s.motion.map((m) => `- ${m}`)] : []),
+    ...(s.motion ? ["## Motion and transitions", ...s.motion.map((m) => `- ${m}`), `- ${CAMERA_RULE}`] : []),
     ...(s.rhythm ? ["## Rhythm (measured from the training clips)", `- ${s.rhythm.cuts_per_minute} cuts a minute, median shot ${s.rhythm.median_shot_seconds} s; camera: ${s.rhythm.camera}; hook: ${s.rhythm.hook}.`, "- Fit the cuts to the voice and the music beats first; use these numbers as the target pace."] : []),
     ...(s.sound ? ["## Sound cues (suggested; the training clips had no sound)", ...s.sound.map((c) => `- ${c}`), "- Pick the effects from the person's sound library or Earshot, and place each so its measured hit lands on its visual event."] : []),
     ...(s.layout ? ["## Poster Studio", `Start from the "${s.layout.start_from}" layout and add ${s.layout.add}.`] : []),

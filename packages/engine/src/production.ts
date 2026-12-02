@@ -38,6 +38,10 @@ import { motionAnimations, strategyWarnings, styleById } from "@layerstage/edits
 import { resolveProjectFont } from "./build-directed.ts";
 import { importMediaFile } from "./import.ts";
 import { sampleFrames } from "./analyze.ts";
+import { measureSound } from "./sound-library.ts";
+
+/** Loudness of a sound effect's active part after levelling, dBFS: about 10 dB under a narration at -16 to -18 dBFS. */
+export const SFX_TARGET_DB = -27;
 import { resolveInside } from "./paths.ts";
 import type { ProjectStore } from "./store.ts";
 import { copySceneTextEvidence } from "./scene-text-evidence.ts";
@@ -411,6 +415,26 @@ export async function importProduction(store: ProjectStore, packageDir: string, 
       notes.push(`Text ${t.id}: unknown animation "${t.enter ?? t.exit}", left without animation.`);
     }
   }
+  // Sound effects are levelled from their measured loudness: files differ by 20 dB or more, so a volume the agent
+  // guessed is too loud for one file and inaudible for another. The agent's volumes keep their relative strength.
+  const sfxLevel = new Map<string, number>();
+  const sfx = m.audio.filter((a) => a.role === "sfx");
+  if (sfx.length) {
+    const asked = sfx.map((a) => a.volume ?? 1).sort((x, y) => x - y);
+    const mid = asked[Math.floor(asked.length / 2)] || 1;
+    for (const a of sfx) {
+      try {
+        const file = await store.assetPath(assetOf.get(a.source)!);
+        const loud = (await measureSound(file)).loudness_db;
+        if (!Number.isFinite(loud)) continue;
+        const rel = Math.min(2, Math.max(0.5, (a.volume ?? mid) / mid));
+        sfxLevel.set(a.id, Math.round(Math.min(1.5, Math.max(0.02, 10 ** ((SFX_TARGET_DB - loud) / 20) * rel)) * 1000) / 1000);
+      } catch {
+        // Not measurable: the agent's volume stands.
+      }
+    }
+    if (sfxLevel.size) notes.push(`Sound effects levelled to about ${SFX_TARGET_DB} dBFS (roughly 10 dB under the voice), keeping their relative strength.`);
+  }
   for (const a of m.audio) {
     const assetId = assetOf.get(a.source)!;
     const asset = project.assets[assetId]!;
@@ -422,7 +446,7 @@ export async function importProduction(store: ProjectStore, packageDir: string, 
     const fo = Math.min(T(a.fade_out ?? 0), Math.floor(len / 2 / tpf) * tpf);
     const id = fresh(`${compId}-${a.id}`);
     nodeOf[a.id] = id;
-    nodes.push({ node_id: id, name: `${a.role[0]!.toUpperCase()}${a.role.slice(1)}: ${a.id}`, type: "audio", asset_id: assetId, source_start: sourceStart, volume: a.volume ?? (a.role === "music" ? 0.8 : 1), role: a.role === "narration" ? "voice" : a.role === "ambient" ? "music" : a.role, fade_in: fi, fade_out: fo, timing: { start, duration: len }, provenance: provenance("production_import") });
+    nodes.push({ node_id: id, name: `${a.role[0]!.toUpperCase()}${a.role.slice(1)}: ${a.id}`, type: "audio", asset_id: assetId, source_start: sourceStart, volume: sfxLevel.get(a.id) ?? a.volume ?? (a.role === "music" ? 0.8 : 1), role: a.role === "narration" ? "voice" : a.role === "ambient" ? "music" : a.role, fade_in: fi, fade_out: fo, timing: { start, duration: len }, provenance: provenance("production_import") });
   }
   // Draw order: scenes at the back, text on top; audio has no order.
   const composition = { composition_id: compId, name: m.title.slice(0, 120), kind: "video" as const, fps, duration, stage: { width: W, height: H, background: "#000000" }, nodes };

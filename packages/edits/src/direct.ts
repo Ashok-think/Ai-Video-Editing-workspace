@@ -105,7 +105,7 @@ export interface DirectedVideoResult {
 }
 
 /** Sounds the builder may add by itself. */
-export const AUTO_SOUNDS = ["whoosh", "whoosh-fast", "impact", "pop", "riser"] as const;
+export const AUTO_SOUNDS = ["impact", "pop", "click", "riser"] as const;
 
 const IN_IDS = new Set(IN_PRESETS.map((p) => p.id));
 const OUT_IDS = new Set(OUT_PRESETS.map((p) => p.id));
@@ -450,7 +450,8 @@ export function buildDirectedVideo(project: Project, input: DirectedVideoInput, 
         const half = frame(0.25);
         overlays.push({ node_id: fresh(`${compId}-dip-${si + 1}`), name: `Dip to black into scene ${si + 1}`, type: "rect", transform: { x: 0, y: 0, width: W, height: H, rotation: 0, opacity: 1 }, timing: { start: Math.max(0, boundary - half), duration: half * 2 }, fill: "#000000", radius: 0, animations: [{ property: "opacity", keys: [{ at: 0, value: 0, easing: "ease-in" }, { at: half, value: 1, easing: "ease-out" }, { at: half * 2, value: 0, easing: "linear" }] }], provenance });
       } else if ((into === "whip" || into === "zoom" || into === "slide-up") && autoSfx) {
-        sfxCues.push({ sound: into === "whip" ? "whoosh-fast" : "whoosh", at: Math.max(0, sec - 0.2), volume: 0.45 });
+        // A short accent on the cut itself (the person never wants whooshes).
+        sfxCues.push({ sound: into === "whip" ? "pop" : "impact", at: sec, volume: into === "whip" ? 0.35 : 0.3 });
       }
     }
     for (const cue of scene.sfx ?? []) sfxCues.push({ sound: cue.sound, at: sceneStart / secondsToTicks(1) + (cue.at ?? 0), volume: cue.volume ?? 0.6 });

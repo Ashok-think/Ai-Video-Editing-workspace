@@ -84,6 +84,7 @@ const bridge: WorkspaceBridge = {
   proResume: () => ipcRenderer.invoke(IPC.proResume),
   proApprove: (direction, decision) => ipcRenderer.invoke(IPC.proApprove, direction, decision),
   proDraftFrame: (id, seconds, resolution) => ipcRenderer.invoke(IPC.proDraftFrame, id, seconds, resolution),
+  captionWords: (compositionId, nodeId, language) => ipcRenderer.invoke(IPC.captionWords, compositionId, nodeId, language),
   onProChanged: (listener: (dir: string) => void) => subscribe(IPC.proChanged, listener),
   exportCancel: () => ipcRenderer.invoke(IPC.exportCancel),
 };

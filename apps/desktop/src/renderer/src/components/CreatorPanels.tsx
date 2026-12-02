@@ -114,12 +114,94 @@ export function CaptionsPanel() {
         <label className="check-row">
           <input type="checkbox" checked={fromPlayhead} onChange={(e) => setFromPlayhead(e.target.checked)} /> Start at the playhead ({ticksToSeconds(tick).toFixed(1)} s)
         </label>
-        <button className="btn primary" data-testid="captions-add" disabled={!text.trim()} onClick={() => void add()}>
-          Add captions
+        <button className="btn" data-testid="captions-add" disabled={!text.trim()} onClick={() => void add()}>
+          Add captions from this text
         </button>
-        <p className="panel-foot">Each caption is its own text clip with timing estimated from the words. Ask the agent for captions with a different style or pace.</p>
+        <AutoCaptions style={style} words={Number(words)} position={position} />
+        <p className="panel-foot">Each caption is its own text clip. Auto captions take their timing from the voice; typed text gets estimated timing.</p>
       </div>
     </div>
+  );
+}
+
+/** Languages Whisper transcribes well; "auto" lets it detect the language. */
+export const CAPTION_LANGUAGES: { code: string; name: string }[] = [
+  { code: "auto", name: "Detect automatically" }, { code: "en", name: "English" }, { code: "hi", name: "Hindi" }, { code: "te", name: "Telugu" },
+  { code: "ta", name: "Tamil" }, { code: "kn", name: "Kannada" }, { code: "ml", name: "Malayalam" }, { code: "mr", name: "Marathi" },
+  { code: "bn", name: "Bengali" }, { code: "gu", name: "Gujarati" }, { code: "pa", name: "Punjabi" }, { code: "ur", name: "Urdu" },
+  { code: "es", name: "Spanish" }, { code: "fr", name: "French" }, { code: "de", name: "German" }, { code: "it", name: "Italian" },
+  { code: "pt", name: "Portuguese" }, { code: "ru", name: "Russian" }, { code: "ar", name: "Arabic" }, { code: "tr", name: "Turkish" },
+  { code: "ja", name: "Japanese" }, { code: "ko", name: "Korean" }, { code: "zh", name: "Chinese" }, { code: "id", name: "Indonesian" },
+];
+
+/** Caption clips: named "Caption <n>" by buildCaptions (and the production importer). */
+export const isCaptionNode = (n: { type: string; name: string; node_id: string }) => n.type === "text" && (/^caption\b/i.test(n.name) || /-cap(tion)?-\d+$/.test(n.node_id));
+
+/**
+ * Auto captions: Whisper listens to the voice and the captions follow its words. Then "Apply to all captions"
+ * copies the selected caption's place, size and look to every caption, so one can be placed by hand for all.
+ */
+function AutoCaptions({ style, words, position }: { style: StyleId; words: number; position: "top" | "middle" | "bottom" }) {
+  const project = useEditor((s) => s.project);
+  const comp = useComposition();
+  const backend = useEditor((s) => s.backend);
+  const edit = useEditor((s) => s.edit);
+  const select = useEditor((s) => s.select);
+  const setNotice = useEditor((s) => s.setNotice);
+  const selectedNodeId = useEditor((s) => s.selectedNodeId);
+  const [language, setLanguage] = useState("auto");
+  const [layer, setLayer] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!project || !comp || comp.kind !== "video" || !backend) return null;
+  const voices = comp.nodes.filter((n) => (n.type === "audio" && n.role !== "sfx" && n.role !== "music") || (n.type === "video" && (n.volume ?? 1) > 0));
+  const captions = comp.nodes.filter(isCaptionNode);
+  const selected = comp.nodes.find((n) => n.node_id === selectedNodeId && isCaptionNode(n));
+  const generate = async () => {
+    setBusy(true);
+    try {
+      const r = await backend.captionWords(comp.composition_id, layer || undefined, language);
+      if (!r.ok) return setNotice({ kind: "error", text: r.error });
+      const fresh = useEditor.getState().project!;
+      const current = findComposition(fresh, comp.composition_id)!;
+      // Replace earlier captions so the video never has two sets.
+      const old = current.nodes.filter(isCaptionNode).map((n) => ({ op: "remove_node" as const, node_id: n.node_id }));
+      const { ops, ids } = buildCaptions(fresh, current, { words: r.words, style, position, words_per_caption: words, start_seconds: 0 });
+      if (await edit(`Auto captions (${ids.length})`, [...old, ...ops])) {
+        select(ids[0]);
+        setNotice({ kind: "info", text: `${ids.length} captions from “${r.layer}” (${r.engine}). Move one where you want it, then press Apply to all captions.` });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  const applyAll = () => {
+    if (!selected || selected.type !== "text") return;
+    const ops = captions.filter((n) => n.node_id !== selected.node_id && n.type === "text").map((n) => ({ op: "update_node" as const, node_id: n.node_id, set: { transform: { ...selected.transform }, style: { ...selected.style } } }));
+    if (ops.length) void edit(`Apply to all captions (${ops.length})`, ops);
+  };
+  return (
+    <section className="auto-captions" data-testid="auto-captions">
+      <span className="field-label">Auto captions from the voice</span>
+      {voices.length > 1 && (
+        <select aria-label="Voice layer" value={layer} onChange={(e) => setLayer(e.target.value)} data-testid="captions-layer">
+          <option value="">The voice layer</option>
+          {voices.map((n) => <option key={n.node_id} value={n.node_id}>{n.name}</option>)}
+        </select>
+      )}
+      <select aria-label="Language" value={language} onChange={(e) => setLanguage(e.target.value)} data-testid="captions-language">
+        {CAPTION_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
+      </select>
+      <button className="btn primary" data-testid="captions-auto" disabled={busy || !voices.length} onClick={() => void generate()}>
+        {busy ? "Listening…" : captions.length ? "Regenerate captions" : "Generate captions"}
+      </button>
+      {!voices.length && <p className="panel-note">Add a voice-over or a clip with speech first.</p>}
+      {captions.length > 1 && (
+        <button className="btn" data-testid="captions-apply-all" disabled={!selected} onClick={applyAll} title={selected ? `Copy the place, size and look of “${selected.name}” to every caption` : "Select one caption first"}>
+          Apply to all captions
+        </button>
+      )}
+      {captions.length > 1 && !selected && <p className="panel-note">Select one caption on the canvas or timeline, place and style it, then apply it to all.</p>}
+    </section>
   );
 }
 

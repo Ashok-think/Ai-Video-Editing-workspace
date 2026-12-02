@@ -15,6 +15,13 @@ export interface LibrarySound {
 }
 
 export const SFX_LIBRARY: LibrarySound[] = catalog as LibrarySound[];
+/**
+ * Bundled sounds the person does not want offered (whooshes and the synthetic glitch). They stay in the catalog so
+ * older projects that use them still open and export, but the editor's Sounds panel and the agents never offer them.
+ */
+export const RETIRED_SOUNDS: readonly string[] = ["whoosh", "whoosh-fast", "swoosh-down", "glitch"];
+/** The bundled sounds that are offered. */
+export const OFFERED_SFX: LibrarySound[] = SFX_LIBRARY.filter((s) => !RETIRED_SOUNDS.includes(s.id));
 
 export const SFX_LICENSE = "CC0 1.0: made for LayerStage, free to use for anything";
 

@@ -609,5 +609,9 @@ async function declaredSilences(store: ProjectStore, compositionId: string) {
 async function sfxCues(store: ProjectStore, compositionId: string): Promise<Set<string> | undefined> {
   const p = await productionOf(store, compositionId);
   if (!p) return undefined;
-  return new Set((p.manifest.audio ?? []).filter((a) => a.role === "sfx" && a.cue).map((a) => p.nodes[a.id]).filter((x): x is string => Boolean(x)));
+  // By the node the import made, and by name ("Sfx: <id>"), so a re-import or a patched layer keeps its cue.
+  const cued = (p.manifest.audio ?? []).filter((a) => a.role === "sfx" && a.cue);
+  const comp = store.project.compositions.find((c) => c.composition_id === compositionId);
+  const byName = new Map((comp?.nodes ?? []).map((n) => [n.name.toLowerCase(), n.node_id]));
+  return new Set(cued.flatMap((a) => [p.nodes[a.id], byName.get(`sfx: ${a.id}`.toLowerCase())]).filter((x): x is string => Boolean(x)));
 }

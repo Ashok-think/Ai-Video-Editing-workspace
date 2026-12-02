@@ -391,17 +391,11 @@ test.describe("creator tools", () => {
     expect(h.type === "text" && Boolean(h.style.outline)).toBe(true);
   });
 
-  test("a home-screen template opens a finished, editable video", async ({ page }) => {
+  test("a home-screen style opens AI Studio with that style chosen", async ({ page }) => {
     await page.goto("/");
-    await page.getByTestId("home-template-neon").click();
-    await expect(page.getByTestId("timeline")).toBeVisible();
-    await expect(page.getByTestId("video-tabs")).toBeVisible();
-    const p = await project(page);
-    expect(p.compositions).toHaveLength(1);
-    const title = p.compositions[0]!.nodes.find((n) => n.name === "Title")!;
-    expect(title.type === "text" && "literal" in title.text && title.text.literal).toBe("Top 3 games this month");
-    expect(title.type === "text" && title.style.shadow).toBeTruthy();
-    await expect(page.getByTestId(`clip-${title.node_id}`)).toBeVisible();
+    await expect(page.getByTestId("home-style-kinetic-launch")).toBeVisible();
+    await page.getByTestId("home-style-kinetic-launch").click();
+    await expect(page.getByTestId("studio-style")).toHaveValue("kinetic-launch");
   });
 
   test("templates in the editor make a new video from your copy", async ({ page }) => {

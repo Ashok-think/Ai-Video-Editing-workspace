@@ -124,7 +124,8 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
   const [referenceUrl, setReferenceUrl] = useState("");
   const [name, setName] = useState("");
   const [workflow, setWorkflow] = useState<"auto" | "collaborative">("auto");
-  const [studioStyleId, setStudioStyleId] = useState("");
+  // A style picked on Home ("Start in a style") arrives preselected.
+  const [studioStyleId, setStudioStyleId] = useState(() => { const s = sessionStorage.getItem("layerstage.studio.style") ?? ""; sessionStorage.removeItem("layerstage.studio.style"); return s; });
   const [variants, setVariants] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

@@ -399,6 +399,8 @@ export interface WorkspaceBridge {
   proResume(): Promise<{ ok: true } | { ok: false; error: string }>;
   proApprove(direction: string, decision?: StudioDecision): Promise<{ ok: true } | { ok: false; error: string }>;
   proDraftFrame(scene: string, seconds: number, resolution: 540 | 720): Promise<SceneFrameResult>;
+  /** Auto captions: the voice's words on the composition's timeline, transcribed with Whisper on this computer. */
+  captionWords(compositionId: string, nodeId?: string, language?: string): Promise<{ ok: true; words: { text: string; start: number; end: number }[]; engine: string; layer: string } | { ok: false; error: string }>;
   /** A Pro job of the open project changed (tool call, finish). */
   onProChanged(listener: (dir: string) => void): () => void;
   /** Stops the running export. */
@@ -590,6 +592,7 @@ export const IPC = {
   proResume: "layerstage:pro-resume",
   proApprove: "layerstage:pro-approve",
   proDraftFrame: "layerstage:pro-draft-frame",
+  captionWords: "layerstage:caption-words",
   proChanged: "layerstage:pro-changed",
   exportCancel: "layerstage:export-cancel",
 } as const;

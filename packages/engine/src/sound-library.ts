@@ -19,7 +19,7 @@ import { createReadStream, existsSync } from "node:fs";
 import { mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { TICKS_PER_SECOND, nowIso } from "@layerstage/core";
-import { SFX_LIBRARY, SFX_LICENSE, soundAssetId } from "@layerstage/sfx";
+import { OFFERED_SFX, SFX_LIBRARY, SFX_LICENSE, soundAssetId } from "@layerstage/sfx";
 // Source path until @layerstage/edits exports sound-design.ts from its index.
 import type { SoundAsset, SoundCategory, SoundSource } from "@layerstage/edits";
 import { sfxDir } from "./fonts.ts";
@@ -334,11 +334,14 @@ export function bundledSoundLibrary(options: { dir?: string; ffmpegPath?: string
   const dir = options.dir ?? sfxDir();
   if (!dir) return Promise.reject(new Error("The sound library was not found. Set LAYERSTAGE_SFX_DIR to the folder with catalog.json."));
   bundledCache ??= new Map();
-  let cached = bundledCache.get(dir);
+  // In the desktop app (which always sets LAYERSTAGE_AVOID_SOUNDS) retired sounds such as the whooshes are left out.
+  const offered = process.env.LAYERSTAGE_AVOID_SOUNDS !== undefined;
+  const key = `${dir}|${offered}`;
+  let cached = bundledCache.get(key);
   if (!cached) {
     cached = (async () => {
       const out: SoundAsset[] = [];
-      for (const s of SFX_LIBRARY) {
+      for (const s of offered ? OFFERED_SFX : SFX_LIBRARY) {
         const file = path.join(dir, s.file);
         const m = await measureSound(file, options.ffmpegPath ? { ffmpegPath: options.ffmpegPath } : {});
         const category = classifySound(s.id, m);
@@ -347,7 +350,7 @@ export function bundledSoundLibrary(options: { dir?: string; ffmpegPath?: string
       return out;
     })();
     cached.catch(() => bundledCache?.delete(dir));
-    bundledCache.set(dir, cached);
+    bundledCache.set(key, cached);
   }
   return cached;
 }

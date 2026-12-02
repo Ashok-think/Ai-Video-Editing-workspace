@@ -24,7 +24,7 @@ describe("what the agent is told about audio", () => {
     expect(text).toContain('Voice: ElevenLabs (MCP server "elevenlabs", connected in Codex)');
     expect(text).toContain("Pipeline: Script to voice to picture");
     expect(text).toMatch(/Never use local text-to-speech voices/);
-    expect(text).toMatch(/The person's sound library: C:\/Sounds/);
+    expect(text).toMatch(/The person's sound effects library: C:\/Sounds/);
     expect(text).toMatch(/Never use whoosh, swoosh, sweep, riser or slowly swelling sounds/);
     expect(text).toMatch(/Where sound effects go:/);
     expect(text).toMatch(/clean, vibrant and real/);

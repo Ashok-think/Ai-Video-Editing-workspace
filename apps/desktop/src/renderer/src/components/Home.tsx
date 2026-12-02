@@ -6,8 +6,7 @@ import { preferredRatio } from "../studio-target.ts";
 import { useEffect, useMemo, useState } from "react";
 import { BookOpen, Bot, Clapperboard, Copy, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, ListX, MoreHorizontal, PanelLeft, Pencil, Plus, Search, Settings, Sparkles, Trash2 } from "lucide-react";
 import type { NewProjectFormat, NewProjectRequest, RecentProject } from "../../../shared/api.ts";
-import { STYLES } from "@layerstage/edits";
-import { TEMPLATE_COPY, createFromTemplate } from "../actions.ts";
+import { STUDIO_STYLES } from "@layerstage/edits";
 import { useSettings } from "../settings.ts";
 import { useEditor } from "../store.ts";
 import { AppMark, MenuButton, Modal } from "./common.tsx";
@@ -233,14 +232,17 @@ export function Home() {
           </section>
           <section className="home-templates">
             <div className="home-projects-head">
-              <h2>Start from a template</h2>
+              <h2>Start in a style</h2>
+              <span className="muted small">Styles LayerStage learned from your training videos. AI Studio makes a finished video in the style you pick.</span>
             </div>
             <div className="template-row" data-testid="home-templates">
-              {STYLES.map((s) => (
-                <button key={s.id} className={`template-card tpl-${s.id}`} data-testid={`home-template-${s.id}`} disabled={Boolean(busy)} onClick={() => void (setBusy(s.id), createFromTemplate(s.id).finally(() => setBusy(undefined)))}>
-                  <span className="template-art"><span>{TEMPLATE_COPY[s.id].title}</span></span>
+              {STUDIO_STYLES.filter((s) => s.kind === "video").map((s) => (
+                <button key={s.id} className="template-card style-card" data-testid={`home-style-${s.id}`} disabled={Boolean(busy)} onClick={() => { sessionStorage.setItem("layerstage.studio.style", s.id); setStudioOpen(true); }}>
+                  <span className="template-art style-art" style={{ background: `linear-gradient(135deg, ${s.look.palette.slice(0, 3).map((c) => c.hex).join(", ")})` }}>
+                    <span className="style-swatches">{s.look.palette.slice(0, 5).map((c) => <i key={c.hex} style={{ background: c.hex }} title={c.name} />)}</span>
+                  </span>
                   <strong>{s.name}</strong>
-                  <span className="muted small">{s.description}</span>
+                  <span className="muted small">{s.summary}</span>
                 </button>
               ))}
             </div>

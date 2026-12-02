@@ -34,6 +34,7 @@ function fakeBackend() {
     proResume: async () => ({ ok: true }),
     proApprove: async () => ({ ok: false, error: "Unavailable" }),
     proDraftFrame: async () => ({ ok: false, error: "Unavailable" }),
+    captionWords: async () => ({ ok: false as const, error: "Unavailable" }),
     agentModels: async () => ({ status: "unsupported", message: "Provider default" }),
     agentPrompt: async () => ({ ok: false, error: "n/a" }),
     agentCancel: async () => undefined,

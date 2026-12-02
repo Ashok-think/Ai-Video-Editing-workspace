@@ -202,13 +202,15 @@ test.describe("library pages apply to the selection", () => {
   test("Sound effects are added at the playhead as their own clip", async ({ page }) => {
     await page.getByTestId("rail-audio").click();
     await page.getByTestId("lib-sfx").click();
-    await expect(page.getByTestId("sound-whoosh")).toBeVisible();
+    await expect(page.getByTestId("sound-impact")).toBeVisible();
+    // Whooshes and the synthetic glitch are retired: never offered.
+    await expect(page.getByTestId("sound-whoosh")).toHaveCount(0);
     const before = (await reel(page)).nodes.length;
-    await page.getByTestId("sound-add-whoosh").click();
+    await page.getByTestId("sound-add-impact").click();
     await expect.poll(async () => (await reel(page)).nodes.length).toBe(before + 1);
     const added = (await reel(page)).nodes.at(-1)!;
-    expect([added.type, added.asset_id, added.role]).toEqual(["audio", "sound-whoosh", "sfx"]);
-    expect((await project(page)).assets["sound-whoosh"]?.kind).toBe("audio");
+    expect([added.type, added.asset_id, added.role]).toEqual(["audio", "sound-impact", "sfx"]);
+    expect((await project(page)).assets["sound-impact"]?.kind).toBe("audio");
     await expect(page.getByTestId(`clip-${added.node_id}`)).toBeVisible();
   });
 
