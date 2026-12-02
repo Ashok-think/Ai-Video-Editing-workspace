@@ -1,5 +1,18 @@
 # START HERE — LayerStage continuation checkpoint
 
+## Update, 2026-12-03 early morning (Kiro; website, release 4.5.10, Netlify)
+- **Live:** website https://layerstage.netlify.app (Netlify site `layerstage`, id `ae8cca3b-1999-42ca-9365-ab50e0260855`). It is connected to this repository: push to `main` → Netlify build (package dir `apps/website`, `netlify.toml`) → production.
+- **Release:** 4.5.10 is published at https://github.com/Ashok-think/layerstage-releases/releases/tag/v4.5.10. The repository was created in this session, public, README only.
+  - Assets: installer (140,680,616 bytes, SHA-256 `35ff4b36…ad71`), blockmap, `latest.yml`, `SHA256SUMS.txt`.
+  - The packaged 4.5.10 checked the feed and reported `latest`. The installed 4.5.8 on this PC was not installed over.
+- **Website:** `apps/website`, built with Astro, a few React islands, Tailwind, GSAP and Lucide.
+  - The hero is `src/components/ui/saas-hero.tsx` (adapted from 21st.dev).
+  - Release facts are in `src/data/release.ts`; set `status`, `bytes`, `sha256` and `version` for each release.
+  - Lighthouse: home 97 mobile and 100 desktop; download and setup 100.
+- **Setup Center:** in three groups (Essential, AI connections, Optional extras). It was renamed from Better results everywhere.
+- **Report:** `docs/hackathon/WEBSITE_AND_RELEASE_REPORT.md` (owner approvals, Kiroween gaps: private repo, no licence, no demo video, judge AI access). The judge guide is `docs/hackathon/JUDGE_TESTING_GUIDE.md`.
+- **Next release:** bump the version, build with `C:\LayerStage\research\build-4.5.10.cmd` (copy it and change the version), run `C:\LayerStage\research\release-publish.ps1` (change the tag and paths), then update `release.ts` and push.
+
 ## Update, 2026-12-02 night (Kiro; Settings → Better results, 4.5.9)
 - **What:** a Settings tab, "Better results" (`renderer/src/components/SetupPage.tsx`), also linked from Home, About and any notice that names it. Each row is green when found and red when missing, with an Install button only the person presses.
 - **Rows** (`apps/desktop/src/shared/setup.ts`):
