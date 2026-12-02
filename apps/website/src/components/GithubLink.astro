@@ -1,17 +1,12 @@
 ---
-/** GitHub: a link once the source repository is public; until then a plain label that says so. */
-import { RELEASE, SOURCE_URL } from "../data/release.ts";
+/**
+ * GitHub: the source repository once it is public. Until then, the public
+ * releases repository (installers and update files), which is what visitors can open.
+ */
+import { RELEASE, RELEASES_URL, SOURCE_URL } from "../data/release.ts";
 const { class: className } = Astro.props as { class?: string };
+const href = RELEASE.source.public ? SOURCE_URL : RELEASES_URL;
+const title = RELEASE.source.public ? "LayerStage source code on GitHub" : "LayerStage releases on GitHub (the source repository is not public yet)";
 ---
 
-{
-  RELEASE.source.public ? (
-    <a class={className} href={SOURCE_URL} rel="noopener">
-      GitHub
-    </a>
-  ) : (
-    <span class:list={["nav-muted", className]} title="The source repository is not public yet">
-      GitHub <span class="sr-only">(not public yet)</span>
-    </span>
-  )
-}
+<a class={className} href={href} rel="noopener" title={title}>GitHub</a>

@@ -4,6 +4,7 @@ out/
 *.tsbuildinfo
 .vite/
 .astro/
+.netlify/
 coverage/
 test-results/
 playwright-report/

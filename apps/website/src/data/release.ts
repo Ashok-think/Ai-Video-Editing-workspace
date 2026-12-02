@@ -6,7 +6,9 @@
  * - bytes and sha256: measured from the exact file uploaded. A file rebuilt by
  *   the release workflow has a different checksum; measure that one.
  *
- * Measured for the 4.5.10 installer built on 2026-12-02 (release-4.5.10).
+ * Measured for the 4.5.10 installer built on 2026-12-02 (release-4.5.10), published on
+ * 3 December 2026 at github.com/Ashok-think/layerstage-releases/releases/tag/v4.5.10.
+ * The downloaded asset was checked against this SHA-256.
  */
 export interface Release {
   product: string;
@@ -32,7 +34,7 @@ export const RELEASE: Release = {
   product: "LayerStage",
   version: "4.5.10",
   date: "2 December 2026",
-  status: "unpublished",
+  status: "published",
   file: "LayerStage-4.5.10-windows-x64-setup.exe",
   bytes: 140_680_616,
   sha256: "35ff4b36d3b0657815f971abfef8a78ade3cdf08c789c1a8e28ca148c069ad71",
@@ -42,7 +44,8 @@ export const RELEASE: Release = {
   releases: { owner: "Ashok-think", repo: "layerstage-releases" },
   source: { owner: "Ashok-think", repo: "Ai-Video-Editing-workspace", public: false },
   signed: false,
-  autoUpdates: false,
+  /** Installed copies check the releases repository, download in the background and install on restart. */
+  autoUpdates: true,
   portable: false,
 };
 
