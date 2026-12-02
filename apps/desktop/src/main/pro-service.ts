@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { ProjectStore, ProJobs, detectCapabilities, draftSceneSources, resolveInside, sceneBindings } from "@layerstage/engine";
 import { ASPECT_SIZES, PRO_ASPECTS, PRO_CATEGORIES, PRO_OUTPUTS, StudioDecision, StudioDirections, TICKS_PER_SECOND, aspectOf, findComposition, proTarget, summarizeTrace, type ProJob, type ProTarget, type ProTraceEntry } from "@layerstage/core";
-import { PRO_STRATEGIES, strategyBrief, techniqueStatus, type Capability } from "@layerstage/edits";
+import { PRO_STRATEGIES, applyAudioChoice, audioIntent, choosePipeline, pipelinePlaybook, strategyBrief, studioStyle, techniqueStatus, type AudioIntent, type Capability } from "@layerstage/edits";
 import type { AgentEvent, AgentId, ModelSelection, TurnModel } from "@layerstage/agents";
 // Source path until @layerstage/engine exports quality-director.ts from its index.
 import { qualityReview, type QualityRequest, type QualityReview } from "../../../../packages/engine/src/quality-director.ts";
@@ -55,7 +55,7 @@ function qualityTurnText(job: ProJob, review: QualityReview): string | undefined
     `LayerStage Quality Director, pass ${review.pass} of ${review.max_passes} for Pro production job ${job.job_id}: ${fixes.length} fix request${fixes.length === 1 ? "" : "s"} on "${review.composition_id}", measured from the rendered frames and the mixed sound.`,
     ...fixes.slice(0, 12).map((r, i) => `${i + 1}. ${r.at.toFixed(2)}${r.until !== undefined ? `-${r.until.toFixed(2)}` : ""} s [${r.skill}] ${r.issue}${evidence(r) ? ` Evidence: ${evidence(r)}.` : ""} Change: ${r.request} (${r.tool_hint})`),
     fixes.length > 12 ? `${fixes.length - 12} more are in ${review.file ?? "creative/quality"}.` : null,
-    "Fix only these requests. Do not add, replace or remove voice, music or sound effects unless a request names them or the person asked; do not export (the person exports after reviewing). This is a bounded pass: when these are done, stop and report.",
+    "Fix only these requests. Do not add, replace or remove voice, music or sound effects unless a request names them or the person asked, and never delete a sound effect, the voice or the music to clear a request: fix its cause (a missing cue is added, a late hit is moved). Do not export (the person exports after reviewing). This is a bounded pass: when these are done, stop and report.",
     `Make these changes in "${t.composition_id}" (studio_skills has the playbook of each skill named): patch the layers, or improve the package and import it again with studio_reel_build or production_import. The target is unchanged: ${t.width}×${t.height}, ${t.fps} fps, ${t.duration_seconds} s. Then end your turn; LayerStage measures the result again.`,
   ]
     .filter((l): l is string => l !== null)
@@ -89,6 +89,8 @@ export class ProService {
     private readonly validateModel: (agent: AgentId, input: unknown) => Promise<ModelSelection>,
     /** Names (and URLs or commands) of the MCP servers the person enabled, to find their voice provider. */
     private readonly extraServers: () => Promise<string[]> = async () => [],
+    /** The person's own sound folders, used before Earshot and the bundled sounds. */
+    private readonly soundFolders: () => Promise<string[]> = async () => [],
   ) {}
 
   /**
@@ -102,10 +104,13 @@ export class ProService {
     const eleven = servers.find((s) => /eleven\s*labs|elevenlabs/i.test(s));
     const details = { ...caps.details };
     const missing = { ...caps.missing };
-    if (eleven) details["voice-provider"] = `ElevenLabs (MCP server "${eleven.split(" ")[0]}")`;
-    else missing["voice-provider"] = "ElevenLabs is not connected (Settings → Connections → MCP servers). Without it, narration would use a local voice of lower quality, so the agent asks first.";
+    const where = eleven?.includes("(Codex)") ? ", connected in Codex" : eleven?.includes("(Claude Code)") ? ", connected in Claude Code" : "";
+    if (eleven) details["voice-provider"] = `ElevenLabs (MCP server "${eleven.split(" ")[0]}"${where})`;
+    else missing["voice-provider"] = "ElevenLabs is not connected (in Codex, Claude Code or Settings → Connections → MCP servers). Narration needs it or the person's own recording; LayerStage does not use low-quality local voices.";
     if (caps.have.includes("speech-to-text")) details["caption-provider"] = `Whisper: ${caps.details["speech-to-text"] ?? "local speech-to-text"}`;
     else missing["caption-provider"] = "No local Whisper engine found: captions need speech_setup (whisper.cpp, with the person's download approval) or the person's own transcription.";
+    const folders = await this.soundFolders().catch(() => [] as string[]);
+    if (folders.length) details["sound-library"] = folders.join("; ");
     return { ...caps, details, missing };
   }
   usesAgent(agent: AgentId) {
@@ -147,10 +152,18 @@ export class ProService {
     const caps = await this.capabilities(store);
     const jobs = new ProJobs(dir);
     if ((await jobs.latest())?.status === "paused") return { ok: false, error: "Approve or cancel this project's saved storyboard before starting another production." };
+    // What the person wants to hear, decided now and kept with the job: their script word for word, a script the
+    // agent writes for approval, their own recording, or no narration.
+    const ownAudio = (Array.isArray(request.own_audio) ? request.own_audio : []).filter((id) => typeof id === "string" && project.assets[id]?.kind === "audio").slice(0, 10);
+    const intent = audioIntent(prompt, { ownAudio, ownAudioIsNarration: ownAudio.length > 0 });
+    const audio = { narration: intent.narration, music: intent.music, sfx: intent.sfx, ...(intent.narration === "own" ? { own_audio: ownAudio } : {}) };
+    const style = typeof request.style === "string" && studioStyle(request.style) ? request.style : undefined;
+    // No script in the brief: the agent first writes one per direction and the person picks it in a pop-up.
+    const planning = request.collaborative === true || intent.narration === "write";
     const job = await jobs.create({
       agent: request.agent,
       ...(request.agent === "codex" ? { model: { requested: selection } } : {}),
-      ...(request.collaborative === true ? { collaboration: { stage: "planning" } } : {}),
+      ...(planning ? { collaboration: { stage: "planning" } } : {}),
       ...(count > 1 ? { variant: { group: randomUUID(), index: 1, count } } : {}),
       target,
       brief: {
@@ -161,8 +174,10 @@ export class ProService {
         ...(request.goal ? { goal: String(request.goal).slice(0, 300) } : {}),
         ...(Array.isArray(request.reference_urls) && request.reference_urls.length ? { reference_urls: request.reference_urls.filter((u) => typeof u === "string" && u.trim()).map((u) => u.trim().slice(0, 1000)).slice(0, 10) } : {}),
         ...(references.length ? { reference_assets: references } : {}),
+        ...(style ? { style } : {}),
+        audio,
       },
-      assets,
+      assets: [...new Set([...assets, ...ownAudio])].slice(0, 400),
     });
     const result = await this.runJob(dir, job, proTurnText(job, project, caps));
     return result.ok ? { ok: true, job } : result;
@@ -173,6 +188,8 @@ export class ProService {
     const selection = job.model?.requested ?? {};
     const running: Running = { job_id: job.job_id, agent, dir, selection, ...(job.collaboration?.stage === "planning" ? { storyboard: "" } : {}) };
     this.running.set(dir, running);
+    // The job exists and runs now: the activity panel and the editing lock show it at once, not after the agent's first reply.
+    this.notify(dir);
     let sent: SendResult;
     try {
       sent = await this.sendTurn(dir, agent, text, job.model?.active ?? selection);
@@ -421,7 +438,7 @@ export class ProService {
     const draftScenes = job.status === "running" || job.status === "paused" ? (await draftSceneSources(dir, job.job_id, job.target.duration_seconds)).map(({ id, name, duration }) => ({ id, name, duration })) : undefined;
     const savedReference = all.find((item) => item.brief.reference_assets?.length || item.brief.reference_urls?.length)?.brief;
     const references = savedReference ? { reference_assets: savedReference.reference_assets, reference_urls: savedReference.reference_urls } : undefined;
-    return { ...(sources ? { sources } : {}), ...(references ? { references } : {}), variants, draftScenes, job: model ? { ...job, model } : job, trace: trace.slice(-200), summary: summarizeTrace(trace), strategy: PRO_STRATEGIES[job.target.category].name, capabilities: caps ?? { have: [], details: {}, missing: {} }, techniques, running: this.running.has(dir) };
+    return { ...(sources ? { sources } : {}), ...(references ? { references } : {}), variants, draftScenes, job: model ? { ...job, model } : job, trace: trace.slice(-200), summary: summarizeTrace(trace), strategy: PRO_STRATEGIES[job.target.category].name, capabilities: caps ?? { have: [], details: {}, missing: {} }, techniques, running: this.running.has(dir), ...(this.running.has(dir) && this.quality.get(job.job_id) ? { review: { pass: this.quality.get(job.job_id)!, max: MAX_QUALITY_PASSES } } : {}) };
   }
 }
 
@@ -446,6 +463,39 @@ async function resolveTarget(store: ProjectStore, request: ProStartRequest, seco
   return proTarget({ ...base, composition_id: id, new_composition: true });
 }
 
+/** The job's audio: what was decided when it started, then the person's pop-up choice (their script, the chosen direction's script, or none). */
+export function jobAudio(job: ProJob): AudioIntent {
+  const a = job.brief.audio;
+  const own = a?.own_audio ?? [];
+  let intent = audioIntent(job.brief.prompt, { ownAudio: own, ownAudioIsNarration: own.length > 0 });
+  if (a) intent = { ...intent, narration: a.narration, music: a.music, sfx: a.sfx, ...(a.narration === "script" ? {} : { script: undefined }) };
+  const options = job.collaboration?.options;
+  const decision = job.collaboration?.decision;
+  const chosen = options?.directions.find((item) => item.id === (decision?.direction === "auto" ? options.recommended : decision?.direction));
+  return job.collaboration?.stage === "approved" ? applyAudioChoice(intent, job.collaboration.direction, chosen?.script) : intent;
+}
+
+/** What the agent must know about sound: decided with the person already, so it never asks again. */
+function audioLines(job: ProJob, intent: AudioIntent, caps: { details: Record<string, string> }): string[] {
+  const voice = caps.details["voice-provider"];
+  const captions = caps.details["caption-provider"] ?? "Whisper through speech_transcribe";
+  const library = caps.details["sound-library"];
+  const lines = [
+    `Audio (already decided with the person; do not ask about it again): narration ${intent.narration === "own" ? "from the person's own recording" : intent.narration === "none" ? "none" : "yes"}; music ${intent.music ? "yes" : "none (the person asked)"}; sound effects ${intent.sfx ? "yes" : "none (the person asked)"}.`,
+  ];
+  if (intent.narration === "own") lines.push(`The person's own recording is the narration: ${(job.brief.audio?.own_audio ?? []).join(", ")}. Transcribe it with speech_transcribe (${captions}) and build the whole video on its words, phrases and pauses: cuts, scene changes, captions and effects follow the recording. Never generate another voice, and never cut, speed up or reorder the recording.`);
+  if (intent.narration === "script" && intent.script) lines.push(`Narration script, word for word (do not rewrite, shorten or add to it):\n"""\n${intent.script}\n"""`);
+  if (intent.narration === "script" || intent.narration === "write") {
+    lines.push(voice
+      ? `Voice: ${voice}. Generate the narration with its tools in a natural voice that fits the brief, save the file and bring it in with media_import. Word timing and captions: ${captions}.`
+      : "Voice: ElevenLabs is not available to this agent. Stop before generating anything and tell the person; do not use another voice.");
+  }
+  if (intent.narration === "none") lines.push("No narration: the music, the sound effects and the words inside the scenes carry the story.");
+  lines.push("Never use local text-to-speech voices (Windows voices, Kokoro): their quality is too low. If a provider fails, stop and say what failed instead of switching.");
+  if (intent.sfx) lines.push(`Use the person's media and sounds directly, without asking permission.${library ? ` The person's sound library: ${library}. Pass that folder to sound_plan as library_dir (it reads the saved index.json; run sound_library_index only when the folder has none); it comes first.` : ""} Then sounds made with earshot_make (when earshot_status says it is installed), then the bundled ones. Never use whoosh, swoosh or sweep sounds, and never synthesise effects with waveform code. Every effect keeps its cue; never delete effects to clear a review request.`);
+  return lines;
+}
+
 /** The message the agent receives: the whole contract, in its own words. */
 export function proTurnText(job: ProJob, project: ProjectStore["project"], caps: { have: string[]; details: Record<string, string>; missing: Record<string, string> }): string {
   const t = job.target;
@@ -459,6 +509,9 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
     return `- ${id}: ${a.kind}${a.duration ? `, ${(a.duration / TICKS_PER_SECOND).toFixed(1)} s` : ""}${a.width ? `, ${a.width}×${a.height}` : ""}`;
   });
   const b = job.brief;
+  const intent = jobAudio(job);
+  const pipeline = choosePipeline(intent, { reference: Boolean(b.reference_assets?.length || b.reference_urls?.length) });
+  const words = Math.round(t.duration_seconds * 2.4);
   return [
     `LayerStage Pro production job ${job.job_id}`,
     "",
@@ -476,6 +529,7 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
     b.mood ? `- mood: ${b.mood}` : null,
     b.audience ? `- audience: ${b.audience}` : null,
     b.goal ? `- goal / call to action: ${b.goal}` : null,
+    b.style ? `- style the person chose: "${b.style}". Read it with studio_styles (id "${b.style}") and follow its playbook.` : null,
     b.reference_assets?.length ? `- reference media: ${b.reference_assets.join(", ")}. Use reference_profile for video. Inspect still references as images and describe their framing, hierarchy and colour without inventing timings. Use reference_interpret to record visual observations with timestamps and confidence. Describe which choices you adapted. Reference footage, artwork and sound are analysis inputs only.` : null,
     b.reference_urls?.length ? `- reference links: ${b.reference_urls.join(", ")}. Call reference_analyze with each url; if it reports the link cannot be opened, tell the person that it was not analysed and offer a local upload. Never claim you analysed it.` : null,
     "",
@@ -487,25 +541,31 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
     "",
     job.variant ? `This is variant ${job.variant.index} of ${job.variant.count}. Give it an independent storyboard, composition system, shot rhythm and creative angle. Keep earlier compositions intact. A palette swap is insufficient.` : null,
     job.collaboration?.stage === "approved" ? `The person approved the saved storyboard below.${job.collaboration.direction ? ` Direction: ${job.collaboration.direction}\n` : "\n"}${job.collaboration.storyboard ?? ""}` : null,
-    chosen ? `Chosen visual direction: ${chosen.title}. ${chosen.concept} Pacing: ${chosen.pacing}. Treat the preview scene as a reference for this job, then write final scene sources separately.` : null,
+    chosen ? `Chosen visual direction: ${chosen.title}. ${chosen.concept} Pacing: ${chosen.pacing}.${chosen.style ? ` Style: ${chosen.style} (studio_styles).` : ""} Treat the preview scene as a reference for this job, then write final scene sources separately.` : null,
     decision?.answer && options?.question ? `The person answered “${options.question.prompt}” with “${decision.answer}”.` : null,
     ...(job.collaboration?.stage === "planning" ? [
       "Storyboard checkpoint: call production_workspace for the contract and inspect the reference using reference_profile (or reference_analyze for links) where available. Separate measured findings from visual interpretation. Anchor creative observations to timestamps.",
       "Write two original, visibly different 1–2 second HTML previews to scenes/direction-a/index.html and scenes/direction-b/index.html with window.layerstage.seek(t). Use the actual target framing and give each preview a different subject, spatial arrangement and motion idea. This checkpoint permits those preview files and directions.json only.",
-      'Write directions.json as UTF-8 JSON shaped like {"directions":[{"id":"a","title":"Short title","concept":"What we see and why","pacing":"How the picture changes","preview_scene":"direction-a"},{"id":"b","title":"Second title","concept":"A different visible concept","pacing":"A different rhythm","preview_scene":"direction-b"}],"recommended":"a","question":{"prompt":"One consequential choice","options":["Option one","Option two"]}}. Omit question when the brief already resolves it.',
+      'Write directions.json as UTF-8 JSON shaped like {"directions":[{"id":"a","title":"Short title","concept":"What we see and why","pacing":"How the picture changes","preview_scene":"direction-a","script":"The narration for this direction","style":"a studio_styles id"},{"id":"b","title":"Second title","concept":"A different visible concept","pacing":"A different rhythm","preview_scene":"direction-b","script":"A different narration","style":"another studio_styles id"}],"recommended":"a","question":{"prompt":"One consequential choice","options":["Option one","Option two"]}}. Omit question when the brief already resolves it.',
+      intent.narration === "write"
+        ? `The brief has no script, so each direction carries its own "script": the full narration, about ${words} words for ${t.duration_seconds} s (about 2.4 words a second), with a hook in the first sentence, true facts only, and a clear ending. The two scripts differ in angle, not only in wording. Recommend the one you think is stronger. The person picks one in a pop-up, or writes their own.`
+        : intent.narration === "script"
+          ? "The brief contains the narration script: give both directions that same script in their \"script\" field, word for word; they differ only in picture and pace."
+          : "There is no narration in this video: leave \"script\" out.",
+      "Give each direction a \"style\" from studio_styles that fits it (call studio_styles with the request).",
       "Save directions.json before returning your timed picture beats, narration and sound cues, sources, and question if needed. LayerStage previews the draft sources directly. Skip encoding and importing production video at this checkpoint. Wait for approval before writing the final timeline.",
     ] : [
     "Steps:",
+    `${pipelinePlaybook(pipeline, intent)}\nFollow this pipeline in this order: audio first, then the cut, then the picture, then the effects. The notes below say how to use each tool.`,
     "Use studio_reel_build for narrated reels whose visuals fit its templates. Use custom source-backed scenes for a named visual style, detailed visual demonstrations, or a strong reference with distinctive framing or motion. In either case, open on a visible subject and design a distinct visual progression for each idea.",
     "Style: call studio_styles with the request. When a trained style fits and the person gave no other style or reference, follow its playbook (palette, type, devices, motion, rhythm, sound cues) and name it in your summary. Make original scenes: never reuse the training media.",
     "Inspect offered media before describing its contents. Use studio_asset_plan to bind each beat id to a purpose (claim/proof/context/reveal), subject role, actual source asset and focal box. Matching image bindings feed reel segments when images are omitted; explicit images take precedence. Footage bindings guide native video placement with their source intervals. Preserve protected choices. References and equal-content aliases stay analysis-only. Do not force every subject into UI cards or listicles.",
-    caps.details["voice-provider"]
-      ? `Providers: voice-over with ${caps.details["voice-provider"]}; captions and word timing with ${caps.details["caption-provider"] ?? "Whisper through speech_transcribe (check speech_setup status)"}. Use these. If one fails, stop and tell the person what failed and ask before using another provider; never switch silently to a lower-quality voice or to estimated captions. Say in your summary which providers you used.`
-      : `Providers: ElevenLabs is not connected, so ask the person before generating narration whether to connect it (Settings, Connections, MCP servers) or to use a local voice of lower quality. Captions and word timing: ${caps.details["caption-provider"] ?? "Whisper through speech_transcribe (check speech_setup status)"}. Never switch providers silently; say which you used.`,
+    ...audioLines(job, intent, caps),
+    "Say in your summary which voice, caption and sound sources you used.",
     "AI Creative Studio output is generated and finished: put titles, labels and on-screen words inside the scenes you generate (rendered with the picture), not as manifest texts. The only native text layers are speech-timed captions, because they keep exact word timing; add none if the person does not want captions. Do not add or change voice, music or sound effects after the cut is complete unless the person asks. Do not export: the person exports after reviewing.",
     "Look and motion: no pale or washed-out frames. Choose a deliberate palette (a deep or saturated base, one strong accent, high contrast for words), fill the frame with the subject or a real photo, and keep every shot moving with purpose (camera push or pan, parallax layers, diagrams that draw and animate, kinetic type inside the scene). No shot holds a still frame longer than about 2 seconds. Check rendered frames for contrast and motion before importing.",
-    "For speech, prefer measured provider alignment when supplied. Windows desktop voices provide local narration with native onset events. speech_setup status discovers the optional Python-free English transcription package; install only with the person's download approval. Never require a new API subscription for local speech. Review captions and names after transcription.",
-    "For template reels, read studio_skills and studio_templates, then check the spec with studio_reel_plan. For fixed-length narration allow time for breathing and a finish. If the measured audio is too long, shorten the script or adjust delivery, measure again, and rebuild against the same target. If the local voice provider fails, reuse matching narration from the current workspace when available or use another connected provider. Use speech_transcribe or measured provider alignment for the resulting audio. Anchor difficult names to a nearby spoken word.",
+    "For speech timing, use the voice provider's alignment when it returns one, else speech_transcribe (Whisper); speech_setup status shows the local Whisper engine. Review captions and names after transcription.",
+    "For template reels, read studio_skills and studio_templates, then check the spec with studio_reel_plan. For fixed-length narration allow time for breathing and a finish. If the measured audio is too long, shorten the script or adjust delivery, measure again, and rebuild against the same target. If the voice provider fails, reuse matching narration from the current workspace when available, else stop and tell the person. Use speech_transcribe or measured provider alignment for the resulting audio. Anchor difficult names to a nearby spoken word.",
     "For custom scenes, follow steps 1 to 8. For a successfully imported template reel, continue with steps 7 and 8.",
     "1. production_workspace: read the target, strategy, techniques (with what is available) and the README.",
     "Real pictures read as professional: when no media was offered and a beat needs a real place, object or person, find openly licensed photos with media_search (concrete nouns from the narration), look at the previews, media_fetch the one that fits, and show its credit. Never present a found photo as generated. If a choice changes the video's meaning (whose story, which product, which claim) and the brief does not settle it, ask the person one short question instead of guessing.",

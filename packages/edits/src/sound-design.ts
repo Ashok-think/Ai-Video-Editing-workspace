@@ -107,6 +107,17 @@ export interface SoundPlanOptions {
   gain?: { min_db?: number; max_db?: number; min_strength?: number; max_strength?: number };
   /** When set, sounds with a measured loudness_db are first brought to this level, so loud and quiet files sit alike. */
   normalizeTo_db?: number;
+  /** Categories never to use (the person's "never use", for example whoosh). Their events fall back to AVOID_FALLBACK. */
+  avoidCategories?: readonly SoundCategory[];
+}
+
+/** What stands in when an event's own category is avoided: short, clean accents. */
+export const AVOID_FALLBACK: readonly SoundCategory[] = ["glitch", "hit", "pop", "click"];
+
+/** The person's "never use" sound categories from LAYERSTAGE_AVOID_SOUNDS ("whoosh,glitch"); unknown names are ignored. */
+export function avoidedSoundCategories(value: string | undefined): SoundCategory[] {
+  const known = new Set<string>(Object.values(EVENT_CATEGORIES).flat());
+  return (value ?? "").split(/[,;\s]+/).map((v) => v.trim().toLowerCase()).filter((v): v is SoundCategory => known.has(v));
 }
 
 const round4 = (v: number) => Math.round(v * 10000) / 10000;
@@ -178,7 +189,8 @@ export function planSoundDesign(events: SoundEvent[], library: SoundAsset[], opt
   const thinned = thinEvents(valid, minGap, maxPerSecond);
   skipped.push(...thinned.skipped);
 
-  const usable = library.filter((s) => s.usable && Number.isFinite(s.impact) && s.seconds > 0 && priority.includes(s.source));
+  const avoid = new Set(opts.avoidCategories ?? []);
+  const usable = library.filter((s) => s.usable && Number.isFinite(s.impact) && s.seconds > 0 && priority.includes(s.source) && !avoid.has(s.category));
   // Pools per category and source, in a fixed order so the rotation is the same on every run.
   const pools = new Map<string, SoundAsset[]>();
   for (const s of [...usable].sort((a, b) => a.id.localeCompare(b.id))) {
@@ -190,7 +202,11 @@ export function planSoundDesign(events: SoundEvent[], library: SoundAsset[], opt
   let last: string | undefined;
 
   for (const e of thinned.kept) {
-    const wanted = opts.categories?.[e.kind] ?? EVENT_CATEGORIES[e.kind] ?? [];
+    const asked = opts.categories?.[e.kind] ?? EVENT_CATEGORIES[e.kind] ?? [];
+    // An avoided category (the person's "never use") is dropped; when that leaves the event short, softer
+    // accents stand in, so a cut still gets a sound without a whoosh.
+    const kept = asked.filter((c) => !avoid.has(c));
+    const wanted = kept.length < asked.length ? [...new Set([...kept, ...AVOID_FALLBACK.filter((c) => !avoid.has(c))])] : asked;
     let chosen: { sound: SoundAsset; key: string; repeated: boolean } | undefined;
     for (const category of wanted) {
       const keys = priority.map((src) => `${category}|${src}`).filter((k) => pools.has(k));

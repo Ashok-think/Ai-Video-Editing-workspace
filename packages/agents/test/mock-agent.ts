@@ -81,7 +81,7 @@ acp
       await new Promise((resolve) => setTimeout(resolve, 700));
       return reply(setting ? `Provider received ${setting.model} with ${setting.effort}.` : "Provider default");
     }
-    const reviewId = /^Frame comment (c-[\w-]+)/.exec(ask)?.[1];
+    const reviewId = /^(?:Frame|Poster) comment (c-[\w-]+)/.exec(ask)?.[1];
     if (reviewId) {
       const result = await mcp.callTool({ name: "review_comments", arguments: { comment_id: reviewId } });
       const response = result.content[0];

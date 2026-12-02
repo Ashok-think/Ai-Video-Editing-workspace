@@ -7,7 +7,8 @@ import { preferredRatio, requestedRatio, targetSeconds } from "../studio-target.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Clapperboard, Film, Mic, MonitorPlay, Package, Repeat, Sparkles, Type, User, Tv, FilePlus2, Music, X, ArrowUpRight } from "lucide-react";
-import { FORMAT_SPECS, completeBrief, type BriefInput, type FormatSpec } from "@layerstage/edits";
+import { FORMAT_SPECS, STUDIO_STYLES, completeBrief, type BriefInput, type FormatSpec } from "@layerstage/edits";
+import { settleAudio } from "../audio-check.ts";
 import { ASPECT_SIZES, type CreativeFormat, type ProCategory } from "@layerstage/core";
 import { studioPosterPrompt } from "../studio-poster.ts";
 import type { AgentId } from "@layerstage/agents/types";
@@ -123,6 +124,7 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
   const [referenceUrl, setReferenceUrl] = useState("");
   const [name, setName] = useState("");
   const [workflow, setWorkflow] = useState<"auto" | "collaborative">("auto");
+  const [studioStyleId, setStudioStyleId] = useState("");
   const [variants, setVariants] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -169,13 +171,22 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
         const category = opened.reference_assets.length || referenceUrl.trim() ? "edit_from_reference" : "creative_brief";
         chat.setMode("pro");
         chat.setPro({ aspect, duration_seconds: seconds, category });
-        void chat.sendPro(brief, {
+        // The Studio shows the preview, not the Activity panel; close it first so a panel the person opens stays open.
+        usePro.getState().hide();
+        // Settle the audio now (an attached recording; narration without ElevenLabs), so the agent never stops to ask.
+        const audio = await settleAudio(brief, opened.assets, opened.project);
+        if (!audio) {
+          useEditor.getState().setNotice({ kind: "info", text: "The video was not started. Your files are in this project; start again from the chat when you are ready." });
+          return;
+        }
+        void chat.sendPro(audio.prompt, {
           aspect, category, duration_seconds: seconds, model, output: "general",
           collaborative: workflow === "collaborative", variants,
           composition_id: opened.composition_id, assets: opened.assets, reference_assets: opened.reference_assets,
+          ...(audio.own_audio.length ? { own_audio: audio.own_audio } : {}),
+          ...(studioStyleId ? { style: studioStyleId } : {}),
           ...(referenceUrl.trim() ? { reference_urls: [referenceUrl.trim()] } : {}),
         });
-        usePro.getState().hide();
         void usePro.getState().refresh();
       }
       if (opened.errors.length) useEditor.getState().setNotice({ kind: "error", text: opened.errors.join(" · ") });
@@ -246,6 +257,13 @@ function StudioForm({ focused, promptInput, homeBusy }: { focused: boolean; prom
         <label className="field"><span className="field-label">Workflow</span>
           <select data-testid="studio-workflow" value={workflow} onChange={(event) => setWorkflow(event.target.value as typeof workflow)}>
             <option value="auto">Auto Create</option><option value="collaborative">Collaborative Create</option>
+          </select>
+        </label>
+        <label className="field" title="Styles LayerStage learned from your training videos. Auto: the agent picks the one that fits the brief.">
+          <span className="field-label">Style</span>
+          <select data-testid="studio-style" value={studioStyleId} onChange={(event) => setStudioStyleId(event.target.value)}>
+            <option value="">Auto (agent picks)</option>
+            {STUDIO_STYLES.filter((s) => s.kind === "video").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
       </>}
@@ -341,7 +359,17 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
       chat.setMode("pro");
       chat.setPro({ aspect, duration_seconds: seconds, category: spec.id as ProCategory });
       const prompt = [(input.topic ?? "").trim() && `Topic: ${input.topic!.trim()}`, (input.prompt ?? "").trim()].filter(Boolean).join("\n") || spec.name;
-      const sent = await chat.sendPro(prompt, {
+      // Music picked in the form's music slot is already known to be music, so it is not asked about.
+      const picked = music ? r.assets.filter((id) => useEditor.getState().project?.assets[id]?.kind !== "audio") : r.assets;
+      const audio = await settleAudio(prompt, picked, useEditor.getState().project);
+      if (!audio) {
+        setError("The video was not started. Your files are in the new project.");
+        return;
+      }
+      // The activity panel opens as the job starts, so the person sees it working from the first step.
+      useEditor.getState().setLayout({ showAgent: true });
+      usePro.getState().show();
+      const sent = await chat.sendPro(audio.prompt, {
         aspect,
         duration_seconds: seconds,
         category: spec.id as ProCategory,
@@ -349,6 +377,7 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
         composition_id: r.composition_id,
         assets: r.assets,
         reference_assets: r.reference_assets,
+        ...(audio.own_audio.length ? { own_audio: audio.own_audio } : {}),
         ...(input.topic ? { topic: input.topic } : {}),
         ...(input.mood ? { mood: input.mood } : {}),
         ...(input.audience ? { audience: input.audience } : {}),
@@ -356,8 +385,6 @@ function BriefForm({ spec, onClose }: { spec: FormatSpec; onClose(): void }) {
         ...(referenceUrl.trim() ? { reference_urls: [referenceUrl.trim()] } : {}),
       });
       if (r.errors.length) setError(`Some files were not imported: ${r.errors.join("; ")}`);
-      useEditor.getState().setLayout({ showAgent: true });
-      usePro.getState().show();
       if (!sent.ok) setError(sent.error);
       else onClose();
     } catch (e) {

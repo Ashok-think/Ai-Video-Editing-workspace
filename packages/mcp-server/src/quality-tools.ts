@@ -14,6 +14,7 @@ import type { ProjectStore } from "@layerstage/engine";
 // Source paths until @layerstage/edits and @layerstage/engine export these modules from their index.
 import { QUALITY_LIMITS, STUDIO_SKILL_IDS, skillPlaybook, skillsSummary } from "../../edits/src/studio-skills.ts";
 import { STUDIO_STYLES, matchStyles, stylePlaybook, stylesSummary } from "../../edits/src/style-library.ts";
+import { PIPELINES, audioIntent, choosePipeline, pipelinePlaybook, type PipelineId } from "../../edits/src/pipelines.ts";
 import { qualityReview } from "../../engine/src/quality-director.ts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -51,6 +52,32 @@ export function registerQualityTools(server: McpServer, ctx: QualityToolContext)
       annotations: { readOnlyHint: true },
     },
     ({ id }) => guard(async () => text(id ? skillPlaybook(id) : skillsSummary())),
+  );
+
+  server.registerTool(
+    "studio_pipeline",
+    {
+      title: "Studio production pipeline",
+      description:
+        "The order a finished AI Studio video is made in, audio first, with the tools for each step and how each step is checked. " +
+        "With request (and has_reference / own_audio): decides what the person wants to hear (a script in the brief is used word for word; no script: write one for approval; the person's own recording: Whisper times it and the picture is cut to it; 'no audio' means none) and returns that pipeline. " +
+        `With id: one pipeline (${Object.keys(PIPELINES).join(", ")}). "reference-edit" is the Demo C recipe: measure the reference's rhythm, lay the audio first, cut on words and beats, land every effect on its event, then compare with the reference.`,
+      inputSchema: z.object({
+        request: z.string().max(20000).optional().describe("The person's brief"),
+        has_reference: z.boolean().optional().describe("A reference video was given"),
+        own_audio: z.array(z.string().max(80)).max(10).optional().describe("Asset ids of the person's own recordings"),
+        id: z.enum(Object.keys(PIPELINES) as [PipelineId, ...PipelineId[]]).optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ request, has_reference, own_audio, id }) =>
+      guard(async () => {
+        if (id) return text(pipelinePlaybook(PIPELINES[id]));
+        if (!request) return text(Object.values(PIPELINES).map((p) => `- ${p.id}: ${p.name}. ${p.summary}`).join("\n"));
+        const intent = audioIntent(request, { ownAudio: own_audio ?? [] });
+        const p = choosePipeline(intent, { reference: Boolean(has_reference) });
+        return text([`Audio: narration ${intent.narration}, music ${intent.music ? "yes" : "no"}, sound effects ${intent.sfx ? "yes" : "no"} (${intent.reasons.join("; ")}).`, intent.script ? `Script from the brief (use word for word):\n${intent.script}` : null, pipelinePlaybook(p, intent)].filter(Boolean).join("\n\n"));
+      }),
   );
 
   server.registerTool(

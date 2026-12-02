@@ -10,7 +10,8 @@ import { Splitter } from "./components/common.tsx";
 import { FullscreenHint } from "./components/FullscreenHint.tsx";
 import { Home } from "./components/Home.tsx";
 import { DirectorPanel } from "./components/DirectorPanel.tsx";
-import { ProPanel, usePro } from "./components/ProPanel.tsx";
+import { ProPanel, ScriptChoicePopup, usePro } from "./components/ProPanel.tsx";
+import { ChoicePopup } from "./components/ChoicePopup.tsx";
 import { Inspector } from "./components/Inspector.tsx";
 import { LeftPanel, Rail } from "./components/LeftPanel.tsx";
 import { SettingsDialog } from "./components/Settings.tsx";
@@ -222,6 +223,7 @@ function AgentLockBar() {
   const lock = useEditor((s) => s.agentLock);
   const backend = useEditor((s) => s.backend);
   const running = usePro((s) => Boolean(s.state?.running));
+  const review = usePro((s) => s.state?.review);
   if (!lock) return null;
   const stop = async () => {
     await useAgent.getState().cancel();
@@ -231,7 +233,7 @@ function AgentLockBar() {
   return (
     <div className="agent-lock" role="status" data-testid="agent-lock">
       <Loader2 size={13} className="spin" />
-      <span><strong>{lock.label}</strong> · editing is paused until it finishes</span>
+      <span><strong>{running && review ? `Agent working · reviewing, pass ${review.pass} of ${review.max}` : lock.label}</strong> · the timeline unlocks when it finishes</span>
       <button className="btn small" data-testid="agent-lock-stop" onClick={() => void stop()}>Stop</button>
     </div>
   );
@@ -395,6 +397,7 @@ export function App() {
         <Home />
         <SettingsDialog />
         <FullscreenHint />
+        <ChoicePopup />
       </>
     );
   }
@@ -455,6 +458,8 @@ export function App() {
         {showInspector && <Inspector />}
         {activity > 0 && <Splitter axis="x" onDrag={(delta) => setActivityWidth((width) => clamp(width - delta, 260, 520))} />}
         <ProPanel />
+        <ScriptChoicePopup />
+        <ChoicePopup />
         {layout.showAgent && <Splitter axis="x" testId={studio ? "studio-chat-splitter" : undefined} onDrag={(d) => setLayout({ agent: clamp(layout.agent - d, 280, 560) })} />}
         {layout.showAgent && <AgentPanel />}
       </div>

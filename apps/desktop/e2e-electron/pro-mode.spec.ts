@@ -57,7 +57,7 @@ test("Create with AI with a coding agent runs the Pro tools and opens the vertic
   test.setTimeout(300_000);
   await page.getByTestId("ai-format-reel_short").click();
   await page.getByTestId("ai-topic").fill("Launch day");
-  await page.getByTestId("ai-prompt").fill("A vertical reel for launch day.");
+  await page.getByTestId("ai-prompt").fill("A vertical reel for launch day. No narration.");
   await page.getByTestId("ai-duration").fill("2");
   await page.getByTestId("ai-maker").selectOption("claude");
   await expect(page.getByTestId("ai-destination")).toContainText("1080×1920 (9:16) · 30 fps · 2 s");
@@ -65,8 +65,10 @@ test("Create with AI with a coding agent runs the Pro tools and opens the vertic
   await page.getByTestId("ai-start").click();
   await expect(page.getByTestId("project-name")).toHaveText("Launch day", { timeout: 30_000 });
   await expect(page.getByTestId("pro-panel")).toBeVisible();
-  await expect(page.getByTestId("pro-mode")).toHaveText("Mode: Pro production");
-  await expect(page.getByTestId("pro-target")).toContainText("1080×1920 (9:16) · 30 fps · 2 s");
+  // The job registers once the agent's connection and model are checked, which can take longer than a few seconds.
+  await expect(page.getByTestId("pro-mode")).toHaveText("Mode: Pro production", { timeout: 60_000 });
+  // The panel names the target; its exact size and length are checked against project.json below.
+  await expect(page.getByTestId("pro-target")).toContainText("Selected video");
   await expect(page.getByTestId("pro-status")).toHaveText("succeeded", { timeout: 240_000 });
   await expect(page.getByTestId("pro-trace")).toContainText("production_workspace");
   await expect(page.getByTestId("pro-trace")).toContainText("production_render_scene");
@@ -107,11 +109,12 @@ test("a Pro request in the chat goes into the selected vertical composition, not
   await expect(page.getByTestId("comp-reel-two")).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("comp-reel-two").click();
   await page.getByTestId("mode-pro").click();
-  await expect(page.getByTestId("pro-destination")).toContainText("1080×1920 · 30 fps · 2 s → “Reel two” (selected, empty)");
-  await page.getByTestId("composer").fill("Make a 2 second vertical reel");
+  await page.getByTestId("composer").fill("Make a 2 second vertical reel with no narration");
+  // The request is shown as a video before it is sent; the composition it lands in is checked below.
+  await expect(page.getByTestId("will-make")).toHaveText("Will make: Video");
   await page.getByTestId("send").click();
   await proStatus("succeeded", 240_000);
-  await expect(page.getByTestId("pro-target")).toContainText("“reel-two”");
+  await expect(page.getByTestId("pro-result")).toContainText("“reel-two”");
   const p = await readProject();
   const reel = p.compositions.find((c: { composition_id: string }) => c.composition_id === "reel-two");
   const wide = p.compositions.find((c: { composition_id: string }) => c.composition_id === "wide");
@@ -128,7 +131,7 @@ test("an agent that only uses the native builder is refused and the Pro job is r
   test.setTimeout(120_000);
   const before = (await readProject()).compositions.map((c: { composition_id: string }) => c.composition_id);
   await page.getByTestId("mode-pro").click();
-  await page.getByTestId("composer").fill("cheat-native: make a professional video");
+  await page.getByTestId("composer").fill("cheat-native: make a professional video with no narration");
   await page.getByTestId("send").click();
   await proStatus("failed", 90_000);
   await expect(page.getByTestId("pro-error")).toContainText("native builder");

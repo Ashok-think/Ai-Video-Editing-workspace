@@ -11,8 +11,10 @@ import type { ProState, SceneFrameResult } from "../../../shared/api.ts";
 import { setProRunning, useEditor } from "../store.ts";
 import { productionStages } from "../task-state.ts";
 
+import { NO_NARRATION_CHOICE, OWN_SCRIPT_CHOICE } from "@layerstage/edits";
 import { ModelReceipt } from "./ModelControls.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { Modal } from "./common.tsx";
 import { useAgent } from "../agent-store.ts";
 
 interface ProUi {
@@ -297,10 +299,31 @@ export function DraftScenePreview({ scenes, fps }: { scenes: NonNullable<ProStat
   </details>;
 }
 
+/**
+ * The script and direction choice as a pop-up: it opens by itself when a production pauses for the person, so the
+ * question is never hidden in a side panel. Closing it keeps the choice waiting in the Activity panel.
+ */
+export function ScriptChoicePopup() {
+  const job = usePro((s) => s.state?.job);
+  const open = usePro((s) => s.open);
+  const [closed, setClosed] = useState<string>();
+  if (!job || job.status !== "paused" || !job.collaboration?.storyboard || open || closed === job.job_id) return null;
+  const scripts = job.collaboration.options?.directions.some((d) => d.script);
+  return (
+    <Modal title={scripts ? "Choose the script" : "Choose the direction"} onClose={() => setClosed(job.job_id)} testId="script-choice" wide>
+      <div className="script-choice-scroll">
+        <StoryboardApproval key={`popup-${job.job_id}`} job={job} storyboard={job.collaboration.storyboard} />
+      </div>
+    </Modal>
+  );
+}
+
 function StoryboardApproval({ job, storyboard }: { job: NonNullable<ProState["job"]>; storyboard: string }) {
   const [direction, setDirection] = useState("");
-  const [selected, setSelected] = useState("auto");
+  const [selected, setSelected] = useState(job.collaboration?.options?.recommended ?? "auto");
   const [answer, setAnswer] = useState("");
+  const [ownScript, setOwnScript] = useState("");
+  const hasScripts = Boolean(job.collaboration?.options?.directions.some((d) => d.script));
   const [frames, setFrames] = useState<Record<string, SceneFrameResult>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -328,7 +351,10 @@ function StoryboardApproval({ job, storyboard }: { job: NonNullable<ProState["jo
     setBusy(true);
     setError("");
     try {
-      const result = await useEditor.getState().backend!.proApprove(direction, options ? { direction: selected, ...(answer && { answer }) } : undefined);
+      // "My own script" and "No narration" travel in the direction text; the picture follows the recommended direction.
+      const text = selected === "own" ? `${OWN_SCRIPT_CHOICE} ${ownScript.trim()}${direction.trim() ? `\n${direction.trim()}` : ""}` : selected === "none" ? `${NO_NARRATION_CHOICE}${direction.trim() ? `\n${direction.trim()}` : ""}` : direction;
+      const picked = selected === "own" || selected === "none" ? "auto" : selected;
+      const result = await useEditor.getState().backend!.proApprove(text.slice(0, 2000), options ? { direction: picked, ...(answer && { answer }) } : undefined);
       if (!result.ok) setError(result.error);
       await usePro.getState().refresh();
     } catch (problem) {
@@ -346,11 +372,18 @@ function StoryboardApproval({ job, storyboard }: { job: NonNullable<ProState["jo
           const frame = frames[item.preview_scene];
           return <label key={item.id} className="studio-direction">
             <span><input type="radio" name="studio-direction" aria-label={item.title} data-testid={`studio-direction-${item.id}`} value={item.id} checked={selected === item.id} onChange={() => setSelected(item.id)} /> <strong>{item.title}</strong></span>
+            {item.id === options.recommended && <span className="choice-recommended">Recommended</span>}
             {frame?.ok ? <img src={frame.url} alt={`Rendered preview for ${item.title}`} /> : <span className="muted small" role="status">{frame ? "Preview unavailable" : "Rendering preview…"}</span>}
-            <span>{item.concept}</span><small className="muted">{item.pacing}</small>
+            <span>{item.concept}</span><small className="muted">{item.pacing}{item.style ? ` · style: ${item.style}` : ""}</small>
+            {item.script && <p className="direction-script" data-testid={`studio-script-${item.id}`}>{item.script}</p>}
           </label>;
         })}
-        <label><input type="radio" name="studio-direction" checked={selected === "auto"} onChange={() => setSelected("auto")} /> Auto decide</label>
+        {hasScripts && <label className="studio-direction">
+          <span><input type="radio" name="studio-direction" data-testid="studio-direction-own" checked={selected === "own"} onChange={() => setSelected("own")} /> <strong>My own script</strong></span>
+          {selected === "own" && <textarea rows={5} maxLength={1900} value={ownScript} onChange={(e) => setOwnScript(e.target.value)} placeholder="Type or paste the narration, word for word" data-testid="studio-own-script" />}
+        </label>}
+        {hasScripts && <label><input type="radio" name="studio-direction" data-testid="studio-direction-none" checked={selected === "none"} onChange={() => setSelected("none")} /> No narration (music, sound effects and on-screen words)</label>}
+        <label><input type="radio" name="studio-direction" checked={selected === "auto"} onChange={() => setSelected("auto")} /> Let the agent decide</label>
       </fieldset>
       {options.question && <label className="field studio-question"><span>{options.question.prompt}</span>
         <select value={answer} onChange={(event) => setAnswer(event.currentTarget.value)} disabled={busy}>
@@ -363,8 +396,8 @@ function StoryboardApproval({ job, storyboard }: { job: NonNullable<ProState["jo
       <textarea value={direction} onChange={(event) => setDirection(event.target.value)} maxLength={2000} rows={2} />
     </label>
     {error && <p className="warning" role="alert">{error}</p>}
-    <button className="btn" data-testid="storyboard-approve" disabled={busy} onClick={() => { useAgent.getState().choose(job.agent as Parameters<ReturnType<typeof useAgent.getState>["choose"]>[0]); void approve(); }}>
-      {busy ? "Resuming…" : "Approve and produce"}
+    <button className="btn primary" data-testid="storyboard-approve" disabled={busy || (selected === "own" && !ownScript.trim())} onClick={() => { useAgent.getState().choose(job.agent as Parameters<ReturnType<typeof useAgent.getState>["choose"]>[0]); void approve(); }}>
+      {busy ? "Resuming…" : hasScripts ? "Use this and make the video" : "Approve and produce"}
     </button>
   </section>;
 }

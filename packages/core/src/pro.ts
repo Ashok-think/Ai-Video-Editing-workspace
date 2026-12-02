@@ -60,6 +60,10 @@ export const ProBrief = z.strictObject({
   reference_urls: z.array(z.string().max(1000)).max(10).optional(),
   /** Project assets that are reference videos: analysed with reference_analyze, never placed in the video. */
   reference_assets: z.array(Id).max(10).optional(),
+  /** A trained studio style the person picked (studio_styles id). */
+  style: z.string().trim().min(1).max(60).optional(),
+  /** What the person wants to hear, decided before the job starts (audioIntent in @layerstage/edits). */
+  audio: z.strictObject({ narration: z.enum(["script", "write", "own", "none"]), music: z.boolean(), sfx: z.boolean(), own_audio: z.array(Id).max(10).optional() }).optional(),
 });
 export type ProBrief = z.infer<typeof ProBrief>;
 
@@ -77,6 +81,10 @@ const StudioDirection = z.strictObject({
   concept: z.string().trim().min(1).max(500),
   pacing: z.string().trim().min(1).max(180),
   preview_scene: DirectionId,
+  /** The narration this direction would use, when the agent wrote one for the person to approve. */
+  script: z.string().trim().min(1).max(3000).optional(),
+  /** The trained style it follows (studio_styles id). */
+  style: z.string().trim().min(1).max(60).optional(),
 });
 export const StudioDirections = z.strictObject({
   directions: z.tuple([StudioDirection, StudioDirection]),
@@ -141,9 +149,9 @@ export const NATIVE_BUILDERS = ["video_build", "video_from_reference", "storyboa
 export const PRO_TOOLS = [
   "production_workspace", "production_write_file", "production_add_media", "production_render_scene", "production_import", "production_techniques", "reference_analyze", "reference_profile", "reference_interpret", "audio_review", "preview_sheet", "visual_review",
   // Studio tools a Pro job may use: the reel fast path, the skills and the Quality Director, speech, sound, motion and media.
-  "studio_templates", "studio_reel_plan", "studio_reel_build", "studio_skills", "studio_styles", "studio_quality_review",
+  "studio_templates", "studio_reel_plan", "studio_reel_build", "studio_skills", "studio_styles", "studio_pipeline", "studio_quality_review",
   "speech_timeline_import", "speech_transcribe", "speech_captions", "speech_semantic", "subshot_plan",
-  "sound_library_index", "sound_plan", "sound_ducking", "sound_verify_sync", "earshot_status",
+  "sound_library_index", "sound_plan", "sound_ducking", "sound_verify_sync", "earshot_status", "earshot_make",
   "motion_kit", "motion_kit_install", "music_bed", "speech_cut_plan", "cut_apply", "green_screen_key", "look_match", "voice_clean",
   "media_search", "media_fetch", "poster_layouts", "poster_build", "poster_review", "poster_revise", "poster_inspect", "poster_reference", "render_preview",
 ] as const;

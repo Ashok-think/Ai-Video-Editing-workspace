@@ -22,7 +22,7 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Canvas, GlobalFonts } from "@napi-rs/canvas";
 import { TICKS_PER_SECOND, findComposition, groupCaptions, type Project, type ProTarget, type SpeechTimeline } from "@layerstage/core";
-import { beatClock, detectBeats, findMentions, planSoundDesign, planSubshots, speechEvents, type LexiconEntry, type ShotSpan, type SoundAsset, type SoundEvent, type SoundPlan, type SubshotKind, type SubshotPlan } from "@layerstage/edits";
+import { beatClock, detectBeats, findMentions, avoidedSoundCategories, planSoundDesign, planSubshots, speechEvents, type LexiconEntry, type ShotSpan, type SoundAsset, type SoundEvent, type SoundPlan, type SubshotKind, type SubshotPlan } from "@layerstage/edits";
 import { findLibraryFont } from "@layerstage/fonts";
 import { exportVideo } from "./export.ts";
 import { fitCaptionText } from "./caption-fit.ts";
@@ -793,7 +793,7 @@ export function planReel(spec: ReelSpec, ctx: ReelContext): ReelPlan {
     if (level >= 2) for (const v of subshots.visualEvents) if (v.kind === "tick" || v.kind === "hit") sfxEvents.push({ t: r3(v.t), kind: "tick", strength: 0.3, ref: `camera ${v.ref}` });
     sfxEvents.sort((a, b) => a.t - b.t);
   }
-  const plan = density !== "off" && ctx.library ? planSoundDesign(sfxEvents, ctx.library, { minGap: density === "high" ? 0.15 : density === "mid" ? 0.2 : 0.45, maxPerSecond: density === "high" ? 3 : density === "mid" ? 2 : 1, gain: { min_db: -22, max_db: -9 }, normalizeTo_db: -12 }) : undefined;
+  const plan = density !== "off" && ctx.library ? planSoundDesign(sfxEvents, ctx.library, { minGap: density === "high" ? 0.15 : density === "mid" ? 0.2 : 0.45, maxPerSecond: density === "high" ? 3 : density === "mid" ? 2 : 1, gain: { min_db: -22, max_db: -9 }, normalizeTo_db: -12, avoidCategories: avoidedSoundCategories(process.env.LAYERSTAGE_AVOID_SOUNDS) }) : undefined;
 
   const lengths = subshots.subshots.map((x) => x.end - x.start);
   return {

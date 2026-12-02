@@ -91,6 +91,8 @@ export interface ChatTurn {
 /** Chat mode: Native edits with LayerStage's tools, or a Pro production with the agent's own techniques. */
 export type ChatMode = "native" | "pro";
 export interface ProSettings {
+  /** A trained studio style (studio_styles id); undefined: the agent picks. */
+  style?: string;
   aspect: ProAspect;
   duration_seconds: number;
   category: ProCategory;

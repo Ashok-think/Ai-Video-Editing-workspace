@@ -803,7 +803,7 @@ export async function qualityReview(store: ProjectStore, compositionId: string, 
       else if (f.check === "silence") {
         const s = audio.silences.find((x) => Math.abs(x.start - at) < 0.01);
         push({ ...base, id: `silence@${s2(at)}`, ...(s ? { until: s.end } : {}), skill: "sound", severity: "fix", check: "undeclared_silence", issue: f.message, request: "Put sound under it (the bed or ambience), or declare the silence in the manifest's soundtrack plan if it is meant.", tool_hint: "production_write_file" });
-      } else if (f.check === "sfx_cue") push({ ...base, id: `sfx_cue:${f.node_id ?? ""}`, skill: "sound", severity: "improve", check: "sfx_cue", issue: f.message, request: "State why it is there (its cue) in the manifest.", tool_hint: "production_write_file" });
+      } else if (f.check === "sfx_cue") push({ ...base, id: `sfx_cue:${f.node_id ?? ""}`, skill: "sound", severity: "improve", check: "sfx_cue", issue: f.message, request: "Add the cue (what happens on screen at that moment) to this sound in the manifest and import again. Keep the sound: never remove an effect to clear this.", tool_hint: "production_write_file" });
       else if (f.check === "no_audio") push({ ...base, id: "no_audio@0.00", skill: "sound", severity: "improve", check: "no_audio", issue: f.message, request: "Add narration or a music bed (music_bed).", tool_hint: "music_bed" });
       else if (f.check === "sfx_timing") push({ ...base, id: `sfx_event@${s2(at)}:${f.node_id ?? ""}`, skill: "sound", severity: "fix", check: "sfx_without_event", issue: f.message, request: "Move it onto the cut, entrance or word it is for, or remove it.", tool_hint: "sound_plan" });
     }

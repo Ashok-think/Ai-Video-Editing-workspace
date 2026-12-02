@@ -19,6 +19,8 @@ import { ProjectService } from "./project-service.ts";
 import { RecentProjects } from "./recent.ts";
 import { CreativeService } from "./creative-service.ts";
 import { ProService } from "./pro-service.ts";
+import { agentMcpServers, describeAgentServer } from "./agent-mcp-config.ts";
+import { applySoundPrefs, loadSoundPrefs } from "./sound-prefs.ts";
 import { runSceneRenderCli, sceneRendererCommand } from "./scene-render.ts";
 import os from "node:os";
 import { UpdateService, type Updater } from "./update-service.ts";
@@ -86,7 +88,13 @@ const pro = new ProService(
   (dir) => mainWindow?.webContents.send(IPC.proChanged, dir),
   () => mcpServers.runPrograms(),
   (agent, model) => agents.validateModel(agent, model),
-  async () => (await mcpServers.enabled().catch(() => [])).map((s) => `${s.name} ${"url" in s && s.url ? s.url : ""} ${"command" in s && s.command ? s.command : ""} ${"args" in s && Array.isArray(s.args) ? s.args.join(" ") : ""}`),
+  async () => [
+    ...(await mcpServers.enabled().catch(() => [])).map((s) => `${s.name} ${"url" in s && s.url ? s.url : ""} ${"command" in s && s.command ? s.command : ""} ${"args" in s && Array.isArray(s.args) ? s.args.join(" ") : ""}`),
+    // Servers connected in the agents' own settings (ElevenLabs in Codex, for example) count too.
+    // Only when the person lets the agents in LayerStage use the servers they added to them (Settings → MCP servers).
+    ...((await mcpServers.allowAgentMcp().catch(() => true)) ? (await agentMcpServers().catch(() => [])).map(describeAgentServer) : []),
+  ],
+  async () => (await loadSoundPrefs(app.getPath("userData"))).folders,
 );
 /**
  * LayerStage's version. Installed builds know it. Started from out/main (development,
@@ -483,7 +491,9 @@ function createWindow() {
 }
 
 if (renderMode) void app.whenReady().then(() => runSceneRenderCli(process.argv[renderSceneArg + 1]!));
-else if (primary) app.whenReady().then(() => {
+else if (primary) app.whenReady().then(async () => {
+  // The person's sound folders and never-use sounds reach the agents' MCP server through the environment.
+  applySoundPrefs(await loadSoundPrefs(app.getPath("userData")));
   recent = new RecentProjects(app.getPath("userData"), exampleTarget());
   protocol.handle(ASSET_SCHEME, async (request) => {
     const url = new URL(request.url);

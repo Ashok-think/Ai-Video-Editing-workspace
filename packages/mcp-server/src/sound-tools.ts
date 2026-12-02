@@ -11,14 +11,14 @@
  * project, Downloads, Desktop, Music, the temp folder and LAYERSTAGE_IMPORT_DIRS).
  * A zip is extracted into the project's creative/sound-library/ folder.
  */
-import { realpath, stat } from "node:fs/promises";
+import { mkdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, type ProjectStore } from "@layerstage/engine";
 // Source paths until @layerstage/edits and @layerstage/engine export these modules from their index.
-import { DEFAULT_SOURCE_PRIORITY, EVENT_CATEGORIES, checkPlacementSync, duckingEnvelope, duckingPlan, planSoundDesign, type SoundAsset, type SoundEventKind, type SoundSource } from "@layerstage/edits";
-import { EARSHOT_LICENSE, EARSHOT_REPO, detectEarshot } from "@layerstage/engine";
+import { DEFAULT_SOURCE_PRIORITY, EVENT_CATEGORIES, avoidedSoundCategories, checkPlacementSync, duckingEnvelope, duckingPlan, planSoundDesign, type SoundAsset, type SoundEventKind, type SoundSource } from "@layerstage/edits";
+import { EARSHOT_LICENSE, EARSHOT_REPO, detectEarshot, earshotRender } from "@layerstage/engine";
 import { bundledSoundLibrary, importSoundArchive, indexSoundFolder, readSoundIndex, verifyRenderedSync } from "@layerstage/engine";
 import { importFolders } from "./media-import.ts";
 
@@ -36,7 +36,8 @@ export const SOUND_INSTRUCTIONS = `
 Sound design synced to events: a sound effect goes only where something happens (a cut, a word that lands, a reveal), and its hit, not the start of its file, lands on that moment.
 - sound_library_index measures a folder or zip of the person's sounds once (where each one hits, its category, sha256, licence) and blocks music-length files until the person confirms the rights. sound_plan takes events {t, kind, strength 0-1, ref} and places sounds: the person's library first, LayerStage's bundled CC0 sounds after. Each placement has start (= event - impact), source_start, duration, volume and a cue saying why; place it with media_import (the file) and media_add (start_seconds, source_start_seconds, duration_seconds, volume, role "sfx"), or sfx_add for a bundled sound. Report skipped events and why.
 - sound_ducking turns speech phrases into a music gain envelope. After exporting, sound_verify_sync measures the render and reports how many ms each hit is from its event; more than one frame off is a problem to fix.
-- earshot_status says whether the optional Earshot generator is installed. Never install it yourself: it needs Python and about 350 MB, and the person's permission.`;
+- earshot_status says whether the optional Earshot generator is installed; when it is, earshot_make renders a clean, free sound from words ("a camera shutter", "a deep bass impact") into a library folder for sound_plan. Never install Earshot yourself: it needs Python and about 350 MB, and the person's permission.
+- Never use whoosh, swoosh or sweep sounds when the person avoids them (LAYERSTAGE_AVOID_SOUNDS), and never synthesise your own effects with waveform code: use the person's library, earshot_make, or the bundled sounds.`;
 
 export interface SoundToolContext {
   current: () => Promise<ProjectStore>;
@@ -170,6 +171,7 @@ export function registerSoundTools(server: McpServer, ctx: SoundToolContext): vo
           ...(input.max_per_second !== undefined ? { maxPerSecond: input.max_per_second } : {}),
           ...(input.gain ? { gain: input.gain } : {}),
           ...(input.normalize_to_db !== undefined ? { normalizeTo_db: input.normalize_to_db } : {}),
+          avoidCategories: avoidedSoundCategories(process.env.LAYERSTAGE_AVOID_SOUNDS),
         });
         const sync = checkPlacementSync(plan.placements, input.fps ?? 30);
         const used = new Map(library.map((s) => [s.id, s]));
@@ -234,6 +236,43 @@ export function registerSoundTools(server: McpServer, ctx: SoundToolContext): vo
           ...(input.offset !== undefined ? { offset: input.offset } : {}),
         });
         return json({ ok: true, ...report });
+      }),
+  );
+
+  server.registerTool(
+    "earshot_make",
+    {
+      title: "Make a sound effect with Earshot",
+      description:
+        "Renders one sound effect from words with Earshot (free for any use, commercial too, no credit needed) into the project's creative/sound-library/earshot/ folder and adds it to that folder's index, measured like any library sound (where it hits, category, loudness). " +
+        'Ask for what happens on screen: "a typewriter key", "a deep bass impact", "a camera shutter", "a rocket engine rumble, 3 s", "a soft paper slide". Then pass library_dir from the answer to sound_plan, or media_import the file. ' +
+        "Sounds in the person's never-use categories (LAYERSTAGE_AVOID_SOUNDS, for example whoosh) are refused and deleted. Earshot must be installed (earshot_status).",
+      inputSchema: z.object({
+        request: z.string().min(2).max(200).describe("The sound in plain words, with a length or count if it matters"),
+        name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/).optional().describe("File name without extension (default from the request)"),
+        seconds: z.number().min(0.05).max(30).optional(),
+      }),
+    },
+    (input) =>
+      guard(async () => {
+        const { store } = await folders();
+        const dir = path.join(store.dir, "creative", "sound-library", "earshot");
+        await mkdir(dir, { recursive: true });
+        const name = input.name ?? (input.request.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "earshot");
+        const file = path.join(dir, `${name}.wav`);
+        const r = await earshotRender({ request: input.request, ...(input.seconds !== undefined ? { seconds: input.seconds } : {}) }, file);
+        const avoid = avoidedSoundCategories(process.env.LAYERSTAGE_AVOID_SOUNDS);
+        if (avoid.includes(r.asset.category) || (r.reported.design && avoid.some((c) => r.reported.design!.startsWith(`${c}/`)))) {
+          await rm(file, { force: true });
+          return json({ ok: false, error: `Earshot made a ${r.asset.category} sound (${r.reported.design ?? r.asset.category}), which the person never wants. Ask for a different sound: a hit, click, pop, glitch, shutter or a real object.` }, true);
+        }
+        const existing = ((await readSoundIndex(dir).catch(() => undefined)) ?? []).filter((s) => s.id !== r.asset.id);
+        const sounds = [...existing, r.asset];
+        await writeFile(
+          path.join(dir, "index.json"),
+          `${JSON.stringify({ format: "layerstage.sound-index", version: 1, indexed_at: new Date().toISOString(), source: "earshot", origin: "Sounds rendered with Earshot for this project", license: EARSHOT_LICENSE, method: "Earshot render, measured with LayerStage's sound measurer", sounds: sounds.map((s) => ({ ...s, file: path.relative(dir, s.file).split(path.sep).join("/") })) }, null, 2)}\n`,
+        );
+        return json({ ok: true, file, library_dir: dir, sound: { id: r.asset.id, category: r.asset.category, seconds: r.asset.seconds, impact: r.asset.impact, loudness_db: r.asset.loudness_db }, earshot: r.reported, license: EARSHOT_LICENSE, next: "sound_plan with library_dir (the hit lands on the event), or media_import the file and media_add it so its impact lands on the event." });
       }),
   );
 

@@ -76,7 +76,9 @@ test("Studio reopens with media, the viewer and right-hand chat", async ({ page 
   await expect(page.getByTestId("canvas-ratio")).toHaveValue("9:16");
   await page.getByTestId("mode-pro").click();
   await page.getByText("Production settings", { exact: true }).click();
-  await expect(page.getByTestId("pro-target-bar").locator("select")).toHaveCount(1);
+  // Production settings: the creative approach and the style (learned from the training videos).
+  await expect(page.getByTestId("pro-target-bar").locator("select")).toHaveCount(2);
+  await expect(page.getByTestId("pro-style")).toContainText("Style: Auto");
   await expect(page.getByTestId("pro-target-bar").getByRole("spinbutton")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Reference and credits" })).toBeVisible();
   await page.screenshot({ path: "test-results/studio-editor-right-chat.png" });

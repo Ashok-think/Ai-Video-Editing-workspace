@@ -100,6 +100,10 @@ export interface ProStartRequest {
   assets?: string[];
   /** Project assets that are references: analysed, never placed. */
   reference_assets?: string[];
+  /** Audio files that are the person's own recording (their narration): Whisper times them and the picture is cut to them. */
+  own_audio?: string[];
+  /** A trained studio style the person picked (studio_styles id); the agent picks one when absent. */
+  style?: string;
 }
 
 /** Home → Create with AI with a coding agent: a new project with an empty composition of the target size and the picked files. The renderer then starts the Pro job. */
@@ -128,6 +132,8 @@ export interface ProState {
   /** The imported production's source files with their declared origin, licence and usage. */
   sources?: { id: string; role: string; origin?: string; license?: string; source_url?: string; author?: string; usage?: string }[];
   running: boolean;
+  /** While LayerStage's Quality Director reviews the import and the agent fixes what it found. */
+  review?: { pass: number; max: number };
   variants?: NonNullable<ProJob["result"]>[];
   draftScenes?: { id: string; name: string; duration: number }[];
 }

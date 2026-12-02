@@ -9,10 +9,11 @@ import { useComposition, useEditor } from "../store.ts";
 import { MenuButton } from "./common.tsx";
 import { usePro } from "./ProPanel.tsx";
 import { TICKS_PER_SECOND, aspectOf, findComposition, type ProCategory } from "@layerstage/core";
-import { PRO_STRATEGIES } from "@layerstage/edits";
+import { PRO_STRATEGIES, STUDIO_STYLES } from "@layerstage/edits";
 import { preferredRatio, requestedRatio, requestedSeconds } from "../studio-target.ts";
 import { studioPosterPrompt } from "../studio-poster.ts";
 import { detectMediaType, stageOf, PRODUCTION_STAGES } from "../task-state.ts";
+import { settleAudio } from "../audio-check.ts";
 
 /**
  * Editing mode and creative approach for the next message.
@@ -84,6 +85,10 @@ function ProBar({ agent, available }: { agent: AgentChoice; available: boolean }
                 {s.name}
               </option>
             ))}
+          </select>
+          <select aria-label="Style" title="Styles LayerStage learned from your training videos. Auto: the agent picks the one that fits." value={pro.style ?? ""} data-testid="pro-style" onChange={(e) => setPro({ style: e.target.value || undefined })}>
+            <option value="">Style: Auto</option>
+            {STUDIO_STYLES.filter((s) => s.kind === "video").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
           <button className="link small" type="button" onClick={() => usePro.getState().show()}>Reference and credits</button>
           </div>
@@ -322,16 +327,22 @@ export function AgentPanel() {
             }).catch((error: Error) => useEditor.getState().setNotice({ kind: "error", text: error.message }));
             return;
           }
-          void useAgent.getState().sendPro(text, {
-            aspect, duration_seconds, category: reference_assets.length || prior?.reference_urls?.length ? "edit_from_reference" : pro.category,
-            ...(selected ? { composition_id: selected.composition_id, fps: selected.fps.den === 1 ? selected.fps.num : 30 } : {}),
-            ...(assets.length ? { assets } : {}),
-            ...(reference_assets.length ? { reference_assets } : {}),
-            ...(prior?.reference_urls?.length ? { reference_urls: prior.reference_urls } : {}),
-          })
-            .then((r) => {
-              if (r.ok) void usePro.getState().refresh();
-            });
+          // Settle the audio first (what an attached recording is; narration without ElevenLabs), so the agent never stops to ask later.
+          void settleAudio(text, attachments, project).then((audio) => {
+            if (!audio) return;
+            void useAgent.getState().sendPro(audio.prompt, {
+              aspect, duration_seconds, category: reference_assets.length || prior?.reference_urls?.length ? "edit_from_reference" : pro.category,
+              ...(selected ? { composition_id: selected.composition_id, fps: selected.fps.den === 1 ? selected.fps.num : 30 } : {}),
+              ...(assets.length ? { assets } : {}),
+              ...(reference_assets.length ? { reference_assets } : {}),
+              ...(prior?.reference_urls?.length ? { reference_urls: prior.reference_urls } : {}),
+              ...(audio.own_audio.length ? { own_audio: audio.own_audio } : {}),
+              ...(pro.style ? { style: pro.style } : {}),
+            })
+              .then((r) => {
+                if (r.ok) void usePro.getState().refresh();
+              });
+          });
         }}
         onStop={() => void cancel()}
         agentLabel={current?.name ?? ""}

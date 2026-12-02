@@ -61,6 +61,7 @@ import {
   LOOKS,
   LOOP_PRESETS,
   applyLook,
+  avoidedSoundCategories,
   detectBeats,
   planAutoCut,
   OUT_PRESETS,
@@ -724,6 +725,12 @@ export function createServer(source: ProjectSource, options: ServerOptions = {})
     },
     ({ composition_id, sound, start_seconds, volume }) =>
       guard(async () => {
+        // The person's "never use" categories (whoosh by default in the desktop app) are refused here too.
+        const category = SFX_LIBRARY.find((x) => x.id === sound)?.category;
+        const avoided = avoidedSoundCategories(process.env.LAYERSTAGE_AVOID_SOUNDS);
+        if ((avoided as string[]).includes("whoosh") && category === "transition" && /whoosh|swoosh/.test(sound)) {
+          return json({ ok: false, error: `The person never wants whoosh sounds, so "${sound}" is not used. Pick impact, pop, click, glitch or riser, a sound from the person's library, or earshot_make.` }, true);
+        }
         const store = await current();
         await store.reload();
         const added = await importLibrarySound(store, sound, { actor: actor() });

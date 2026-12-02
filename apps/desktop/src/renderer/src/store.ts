@@ -140,7 +140,7 @@ let agentTurn = false;
 /** A production of this project is still running (import fixes, Quality Director passes). */
 let proRunning = false;
 function syncLock() {
-  const lock = agentTurn || proRunning ? { label: proRunning ? "Production working" : "Agent working" } : undefined;
+  const lock = agentTurn || proRunning ? { label: proRunning ? "Agent working · making the video" : "Agent working" } : undefined;
   const current = useEditor.getState().agentLock;
   if (current?.label !== lock?.label) useEditor.setState({ agentLock: lock });
 }

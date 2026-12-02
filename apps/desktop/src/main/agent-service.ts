@@ -157,7 +157,7 @@ export class AgentService {
     const instructions = agentInstructions(open.name, [], await this.skills.enabled(), extraMcp.map((m) => m.name), isApiAgent(agent) ? "never" : programs);
     const mcpBase = { command: process.execPath, args: [mcpServerPath, "--project", open.dir], env: { ELECTRON_RUN_AS_NODE: "1" } };
     // Agents pass only some environment variables on to MCP servers, so the ones Pro production needs are given explicitly.
-    const passOn = Object.fromEntries(["LAYERSTAGE_SCENE_RENDERER", "LAYERSTAGE_FFMPEG", "LAYERSTAGE_IMPORT_DIRS"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])));
+    const passOn = Object.fromEntries(["LAYERSTAGE_SCENE_RENDERER", "LAYERSTAGE_FFMPEG", "LAYERSTAGE_IMPORT_DIRS", "LAYERSTAGE_AVOID_SOUNDS"].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])));
     const mcp = { name: "layerstage", ...mcpBase, env: { ...mcpBase.env, ...passOn, LAYERSTAGE_PROGRAMS: isApiAgent(agent) ? "never" : programs } };
     if (isApiAgent(agent)) {
       const provider = await this.providers.get(agent.slice(4));
