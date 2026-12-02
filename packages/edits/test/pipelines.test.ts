@@ -80,7 +80,10 @@ describe("never-use sounds", () => {
     // The swells Codex used in the first Elon run: named like glitches and clicks, but slow or long.
     expect(soundsLikeWhoosh({ label: "ES_User Interface, Glitch, Error Glitch", category: "glitch", seconds: 3.82, attack_ms: 1293 })).toBe(true);
     expect(soundsLikeWhoosh({ label: "Click+SFX", category: "click", seconds: 6.46, attack_ms: 581 })).toBe(true);
-    expect(soundsLikeWhoosh({ label: "rocket ignition boom", category: "hit", seconds: 6.02, attack_ms: 101 })).toBe(true);
+    expect(soundsLikeWhoosh({ label: "airy transition", category: "other", seconds: 1.2, attack_ms: 240 })).toBe(true);
+    // A boom or a stamp builds in about 100 ms: kept.
+    expect(soundsLikeWhoosh({ label: "rocket ignition boom", category: "hit", seconds: 6.02, attack_ms: 101 })).toBe(false);
+    expect(soundsLikeWhoosh({ label: "paper stamp", category: "click", seconds: 0.3, attack_ms: 80 })).toBe(false);
     expect(soundsLikeWhoosh({ label: "Mixed-Woosh-1", category: "other", seconds: 0.8, attack_ms: 20 })).toBe(true);
     // Short accents that start at once stay, even with silence at the head of the file.
     expect(soundsLikeWhoosh({ label: "click", category: "click", seconds: 0.47, attack_ms: 7 })).toBe(false);

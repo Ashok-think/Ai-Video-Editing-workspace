@@ -267,7 +267,7 @@ export function registerSoundTools(server: McpServer, ctx: SoundToolContext): vo
         const avoided = avoid.some((c) => r.reported.design?.startsWith(`${c}/`)) || (avoid.includes("whoosh") && soundsLikeWhoosh({ ...r.asset, label: `${r.reported.design ?? ""} ${input.request}` }));
         if (avoided) {
           await rm(file, { force: true });
-          return json({ ok: false, error: `Earshot made a ${r.asset.category} sound (${r.reported.design ?? r.asset.category}), which the person never wants. Ask for a different sound: a hit, click, pop, glitch, shutter or a real object.` }, true);
+          return json({ ok: false, error: `Earshot made ${r.reported.design ?? r.asset.category}, which sounds like a whoosh (it builds over ${r.asset.attack_ms ?? "?"} ms and lasts ${r.asset.seconds.toFixed(1)} s); the person never wants those. Ask for something short that starts at once: "a short punchy thump", "a camera shutter click", "a rubber stamp hitting paper", "a short digital glitch".` }, true);
         }
         const existing = ((await readSoundIndex(dir).catch(() => undefined)) ?? []).filter((s) => s.id !== r.asset.id);
         const sounds = [...existing, r.asset];

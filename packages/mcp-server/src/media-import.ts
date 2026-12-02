@@ -19,7 +19,7 @@ import { mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { isIP } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from "@layerstage/engine";
+import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, sfxDir } from "@layerstage/engine";
 
 export const MAX_IMPORT_BYTES = 500 * 1024 * 1024;
 export const MEDIA_EXTENSIONS = [...IMAGE_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS];
@@ -32,7 +32,9 @@ export const MEDIA_EXTENSIONS = [...IMAGE_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AU
  */
 export function importFolders(projectDir: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir(), tmp = os.tmpdir()): string[] {
   const extra = (env.LAYERSTAGE_IMPORT_DIRS ?? "").split(path.delimiter).map((d) => d.trim()).filter(Boolean);
-  return [projectDir, tmp, ...["Downloads", "Desktop", "Movies", "Videos", "Music"].map((d) => path.join(home, d)), ...extra].map((d) => path.resolve(d));
+  // LayerStage's own bundled sounds too: sound_plan places them by file, so importing them must not be refused.
+  const bundled = sfxDir();
+  return [projectDir, tmp, ...["Downloads", "Desktop", "Movies", "Videos", "Music"].map((d) => path.join(home, d)), ...extra, ...(bundled ? [path.join(bundled, "files")] : [])].map((d) => path.resolve(d));
 }
 
 /** Windows and macOS file systems ignore case by default. */

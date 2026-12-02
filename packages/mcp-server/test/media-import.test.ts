@@ -18,7 +18,9 @@ const publicDns = async () => ["93.184.215.14"];
 describe("local files", () => {
   it("lists the generator output folders and LAYERSTAGE_IMPORT_DIRS", () => {
     const folders = importFolders("/p", { LAYERSTAGE_IMPORT_DIRS: ["/a", "/b"].join(path.delimiter) }, "/home/x", "/tmp");
-    expect(folders).toEqual(["/p", "/tmp", "/home/x/Downloads", "/home/x/Desktop", "/home/x/Movies", "/home/x/Videos", "/home/x/Music", "/a", "/b"].map((d) => path.resolve(d)));
+    // The bundled sound effects folder comes last, so sound_plan's bundled placements can be imported.
+    expect(folders.slice(0, 9)).toEqual(["/p", "/tmp", "/home/x/Downloads", "/home/x/Desktop", "/home/x/Movies", "/home/x/Videos", "/home/x/Music", "/a", "/b"].map((d) => path.resolve(d)));
+    expect(folders[9]).toMatch(/[\\/]sfx[\\/]files$/);
   });
 
   it("accepts media inside an allowed folder and refuses everything else", async () => {

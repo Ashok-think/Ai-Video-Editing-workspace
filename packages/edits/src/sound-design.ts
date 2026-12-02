@@ -117,13 +117,13 @@ const WHOOSH_WORDS = /\b(whoosh|woosh|swoosh|swish|swipe|sweep|fly-?by|pass-?by|
 
 /**
  * True when a sound sounds like a whoosh, whatever its file name says: it is called one, or it swells in
- * slowly (attack 60 ms or more, when measured), or it is a long sound (over 2.5 s) that is not a hit, ambience or music.
+ * slowly (attack 150 ms or more, when measured; a boom or stamp builds in about 100 ms, a whoosh in 190 ms or more), or it is a long sound (over 2.5 s) that is not a hit, ambience or music.
  * A hit, click, pop, stamp, shutter or glitch starts at once, even after a little silence at the head of the file.
  */
 export function soundsLikeWhoosh(s: Pick<SoundAsset, "label" | "category" | "seconds"> & { attack_ms?: number; file?: string }): boolean {
   if (s.category === "whoosh" || s.category === "riser") return true;
   if (WHOOSH_WORDS.test(`${s.label} ${s.file ?? ""}`)) return true;
-  if (s.attack_ms !== undefined && s.attack_ms >= 60) return true;
+  if (s.attack_ms !== undefined && s.attack_ms >= 150) return true;
   return s.seconds > 2.5 && !["hit", "ambience", "music", "tonal"].includes(s.category);
 }
 
