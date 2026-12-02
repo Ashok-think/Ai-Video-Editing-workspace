@@ -1,5 +1,28 @@
 # START HERE — LayerStage continuation checkpoint
 
+## Update, 2026-12-02 afternoon (Kiro; rounds 5–6: training styles, audio first, pipelines)
+- **Commits:**
+  - `1c479b2`: 12 studio styles from `C:/LayerStage/training`, the `studio_styles` tool, the "Circle to change" brush, Pro output always finished.
+  - `3ccf42b`: audio first, the script pop-up, own audio, ElevenLabs from Codex, pipelines, no whoosh.
+- **Audio rules** (`packages/edits/src/pipelines.ts` `audioIntent`):
+  - A script in the brief is used word for word.
+  - No script: the job starts in planning; each direction carries a `script`, and the pop-up (`ScriptChoicePopup`) offers recommended, the other, "My own script" or "No narration".
+  - Own recording (attached audio plus "this is my audio", or picked in the pop-up): Whisper times it and the picture is cut to it.
+  - "No audio" or "no narration" mean exactly that.
+  - Local TTS voices are never used.
+- **ElevenLabs:**
+  - It is read from `~/.codex/config.toml` and `~/.claude.json` (`apps/desktop/src/main/agent-mcp-config.ts`) when Settings → MCP servers → "Let Claude Code and Codex in LayerStage use the MCP servers you added" is on.
+  - Without it, a pop-up offers no narration or the person's audio.
+  - The API keys page now says ElevenLabs does not go there.
+- **Pipelines** (`studio_pipeline`): own-audio, script-voice, reference-edit (the Demo C recipe), music-cut, picture-only. The Pro prompt includes the chosen one.
+- **Sound:**
+  - The person's folders are kept in `<userData>/sound-prefs.json` and reach agents as `LAYERSTAGE_IMPORT_DIRS`.
+  - Whoosh is avoided by default (`LAYERSTAGE_AVOID_SOUNDS`).
+  - `earshot_make` makes sounds with Earshot.
+  - The person's library (`Documents/Assets for editing/soundeffects`, 805 files, 779 usable) has an `index.json`.
+  - The Drive zips were not downloaded (the person said no).
+- **Real Codex run:** the Elon brief plus the klickpin reference, 2026-12-02 13:31. Results are in `C:/LayerStage/research/elon-run`. The local spec `apps/desktop/e2e-electron/local-elon-real.spec.ts` is not committed.
+
 ## Update, 2026-12-01 night (Kiro; round 4, the 11-point "one coherent workflow" brief)
 - **Commits:** `9b7f84e` (media-type routing, agent lock, honest status, no export during a job, providers, poster vision and reference analysis, flat Studio posters, questions first), then the round 4b commit with Circle Frame, the stages panel and layout fixes (see `git log`).
 - **Circle Frame (brief point 10):**

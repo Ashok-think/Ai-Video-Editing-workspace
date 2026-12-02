@@ -105,6 +105,11 @@ export interface QualityReviewOptions {
   /** Text layers that are captions; default: names starting "Caption" and ids like "-caption-3" or "-cap-3". */
   caption_node_ids?: string[];
   profile?: ReferenceStyleProfile;
+  /**
+   * Least median colourfulness of the picture (default 45: "colourful"; 0 turns the check off). The person wants
+   * clean, vibrant colour; a black-and-white or monochrome brief should pass 0.
+   */
+  min_colourfulness?: number;
   /** Picture samples per second (default 6). */
   fps?: number;
   ffmpegPath?: string;
@@ -138,6 +143,8 @@ export interface FrameMeasure {
   std: number;
   /** Mean of (|horizontal| + |vertical| central difference) / 2 over the frame, 0 to 1. */
   edge: number;
+  /** Colourfulness (Hasler and Süsstrunk): 0 grey, about 33 moderate, 45 colourful, 59 and up highly colourful. */
+  colour?: number;
 }
 
 /** Luma of a frame scaled to `w`×`h` with smoothing. */
@@ -150,7 +157,33 @@ function lumaOf(canvas: Canvas, small: Canvas): Float32Array {
   const d = g.getImageData(0, 0, small.width, small.height).data;
   const out = new Float32Array(small.width * small.height);
   for (let i = 0; i < out.length; i++) out[i] = (0.2126 * d[i * 4]! + 0.7152 * d[i * 4 + 1]! + 0.0722 * d[i * 4 + 2]!) / 255;
+  lastColour = colourfulness(d);
   return out;
+}
+
+/** Colourfulness of the frame last measured by lumaOf. */
+let lastColour = 0;
+
+/** Hasler and Süsstrunk colourfulness of RGBA pixels (0 grey; 45 and up colourful). */
+export function colourfulness(d: Uint8ClampedArray | Uint8Array): number {
+  let n = 0;
+  let mrg = 0;
+  let myb = 0;
+  let srg = 0;
+  let syb = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const rg = d[i]! - d[i + 1]!;
+    const yb = (d[i]! + d[i + 1]!) / 2 - d[i + 2]!;
+    mrg += rg;
+    myb += yb;
+    srg += rg * rg;
+    syb += yb * yb;
+    n++;
+  }
+  if (!n) return 0;
+  mrg /= n;
+  myb /= n;
+  return Math.sqrt(Math.max(0, srg / n - mrg * mrg) + Math.max(0, syb / n - myb * myb)) + 0.3 * Math.sqrt(mrg * mrg + myb * myb);
 }
 
 /** Mean, spread and edge energy of a luma frame. */
@@ -572,7 +605,7 @@ export async function qualityReview(store: ProjectStore, compositionId: string, 
       for (const tick of [...want].sort((a, b) => a - b)) {
         const canvas = await renderer.renderFrame(picture, compositionId, tick);
         const luma = lumaOf(canvas, small);
-        stats.set(tick, { ...measureLuma(luma, SW, SH, tick / T), ...(gridSet.has(tick) ? { luma } : {}) });
+        stats.set(tick, { ...measureLuma(luma, SW, SH, tick / T), colour: lastColour, ...(gridSet.has(tick) ? { luma } : {}) });
       }
       const frames = grid.map((tick) => stats.get(tick)!);
       const diffs = frames.map((f, i) => (i ? lumaDifference(f.luma!, frames[i - 1]!.luma!) : 0));
@@ -590,6 +623,19 @@ export async function qualityReview(store: ProjectStore, compositionId: string, 
           issue: `${s2(to - from)} s of nearly empty picture (${s2(from)}-${s2(to)} s, ${b - a + 1} samples in a row).`,
           evidence: { values: { samples: b - a + 1, max_edge_energy: r4(maxE), max_luma_std: r4(maxS), limit_edge_energy: L.empty_edge_energy, limit_luma_std: L.empty_luma_std }, method: method[2]! },
           request: `Give ${s2(from)}-${s2(to)} s a visible subject (the thing the narration names there: an image, a product, a number, a moving element), or cut the stretch out.`,
+          tool_hint: "production_write_file",
+        });
+      }
+      // Pale, muted or washed-out picture: the person wants clean, vibrant colour.
+      const minColour = opts.min_colourfulness ?? 45;
+      const colours = frames.map((f) => f.colour ?? 0).sort((a, b) => a - b);
+      const medianColour = colours[Math.floor(colours.length / 2)] ?? 0;
+      if (minColour > 0 && colours.length && medianColour < minColour) {
+        push({
+          id: "muted_colour", at: 0, until: r2(seconds), skill: "look", severity: "fix", check: "muted_colour",
+          issue: `The picture is muted: median colourfulness ${medianColour.toFixed(1)}, below ${minColour} (0 grey, 33 moderate, 45 colourful, 59 vivid).`,
+          evidence: { values: { median_colourfulness: r2(medianColour), lowest: r2(colours[0]!), limit: minColour }, method: "Hasler and Süsstrunk colourfulness of every sampled frame (standard deviation and mean of the red-green and yellow-blue opponent channels)." },
+          request: "Use clean, saturated, vibrant colour: real photos or bright illustration with full-strength colours, a clear accent, no paper or grain texture, no muted, faded or beige base, no blur over the picture. Re-render the scenes and import again.",
           tool_hint: "production_write_file",
         });
       }
@@ -805,6 +851,7 @@ export async function qualityReview(store: ProjectStore, compositionId: string, 
         push({ ...base, id: `silence@${s2(at)}`, ...(s ? { until: s.end } : {}), skill: "sound", severity: "fix", check: "undeclared_silence", issue: f.message, request: "Put sound under it (the bed or ambience), or declare the silence in the manifest's soundtrack plan if it is meant.", tool_hint: "production_write_file" });
       } else if (f.check === "sfx_cue") push({ ...base, id: `sfx_cue:${f.node_id ?? ""}`, skill: "sound", severity: "improve", check: "sfx_cue", issue: f.message, request: "Add the cue (what happens on screen at that moment) to this sound in the manifest and import again. Keep the sound: never remove an effect to clear this.", tool_hint: "production_write_file" });
       else if (f.check === "no_audio") push({ ...base, id: "no_audio@0.00", skill: "sound", severity: "improve", check: "no_audio", issue: f.message, request: "Add narration or a music bed (music_bed).", tool_hint: "music_bed" });
+      else if (f.check === "sfx_whoosh") push({ ...base, id: `sfx_whoosh:${f.node_id ?? ""}`, skill: "sound", severity: "fix", check: "sfx_whoosh", issue: f.message, request: "Replace it with a short, clean accent that starts at once (a hit, click, pop, stamp, shutter or glitch) from the person's library or earshot_make, landing on the same event. Keep the cue.", tool_hint: "sound_plan" });
       else if (f.check === "sfx_timing") push({ ...base, id: `sfx_event@${s2(at)}:${f.node_id ?? ""}`, skill: "sound", severity: "fix", check: "sfx_without_event", issue: f.message, request: "Move it onto the cut, entrance or word it is for, or remove it.", tool_hint: "sound_plan" });
     }
 

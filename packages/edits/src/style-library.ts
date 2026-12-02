@@ -35,10 +35,18 @@ export interface StudioStyle {
   layout?: { start_from: PosterLayoutId; add: string };
   /** The training files it was learned from (file names in the training folder). */
   learned_from: string[];
+  /** Black and white or nearly: matched only when the person asks for that look. */
+  monochrome?: boolean;
   do_not_copy: string[];
 }
 
 const NO_COPY = "Make original work in this style: never reuse the training clips or pictures, their brands, characters, logos, slogans or exact scenes.";
+
+/**
+ * The person's standing look for every style: clean, vibrant and real. It wins over muted, vintage, paper or grain
+ * wording in a style or an older brief; only an explicit "black and white", "monochrome" or "vintage look" asks otherwise.
+ */
+export const LOOK_RULE = "Look: clean, vibrant and real. Full-strength saturated colour (LayerStage's check wants a median colourfulness of 45 or more), real photos for real people, places and objects (media_search: Wikimedia, NASA and SpaceX photos are openly licensed) or crisp, bright illustration, sharp edges and strong contrast. No blur or frosted glass over the picture, no paper or film grain, no faded, beige or muted base, no vignette that greys the frame. If the brief or a reference asks for a muted, vintage or paper look, keep its layout and motion ideas but render them clean and vibrant, unless the person explicitly asks for black and white, monochrome or a vintage look.";
 
 export const STUDIO_STYLES: readonly StudioStyle[] = [
   {
@@ -46,11 +54,11 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
     kind: "video",
     category: "motion-graphics",
     name: "Retro pixel collage (2.5D)",
-    summary: "Dark grainy olive paper, red and yellow accents, pixel-art characters, retro computers and paper-cutout hands: a playful promo or explainer told with props.",
+    summary: "Clean olive green with bold red and yellow accents, pixel-art characters, retro computers and paper-cutout hands: a playful promo or explainer told with props.",
     use_when: ["motion graphics", "motion graphic", "retro", "pixel", "8-bit", "8 bit", "gaming", "game", "community", "discord", "creator", "collage", "playful", "promo"],
     look: {
       palette: [{ name: "olive black", hex: "#23291a" }, { name: "olive", hex: "#3d4a22" }, { name: "signal red", hex: "#d0202a" }, { name: "yellow", hex: "#f2c12e" }, { name: "cream paper", hex: "#ece3cf" }],
-      background: "Dark olive or green paper with heavy grain and a vignette; cream paper for the 'problem' scenes.",
+      background: "Clean flat olive green with crisp shapes and strong red and yellow accents; a bright cream for the 'problem' scenes. No grain, no blur.",
       type: "Pixel or blocky display caps set as white words in red label boxes, under a short lowercase lead line ('stuck on an' + 'ANIMATION?').",
       fonts: ["russo-one", "teko-semibold", "bebas-neue", "rubik-extrabold"],
     },
@@ -79,7 +87,7 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
     use_when: ["history", "historical", "documentary", "story", "biography", "journey", "origin", "facts", "explainer", "cinematic", "dark", "horror", "halloween", "mystery", "timeline"],
     look: {
       palette: [{ name: "blood red", hex: "#b3121b" }, { name: "ember orange", hex: "#e8641c" }, { name: "gold", hex: "#f3c623" }, { name: "charcoal", hex: "#121212" }, { name: "cold blue", hex: "#6fa8dc" }],
-      background: "Photo-real cinematic stills (night, fire, fog) with a deep vignette and floating embers; a black textured board for facts.",
+      background: "Sharp, saturated photo-real stills (fire, night light, blue sky) with strong contrast; a clean black board for facts. No haze or blur over the subject.",
       type: "A big display title (warm yellow) with a small italic subtitle; one key word swapped to red; facts as big red numerals over an outlined label ('2,000' / 'YEARS AGO'); short caption pills of 1 to 3 words at the lower third.",
       fonts: ["bebas-neue", "oswald-bold", "archivo-black", "kanit-extrabold"],
     },
@@ -104,11 +112,11 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
     kind: "video",
     category: "motion-graphics",
     name: "Editorial collage with kinetic type",
-    summary: "Grey paper and black space, a big red circle behind black-and-white cutouts, tech marks and two-size kinetic type: a quote, lesson or story told word by word.",
+    summary: "Clean grey and black space, a big red circle behind black-and-white cutouts, tech marks and two-size kinetic type: a quote, lesson or story told word by word.",
     use_when: ["motion graphics", "motion graphic", "editorial", "collage", "kinetic typography", "kinetic type", "typography", "quote", "motivation", "lesson", "black and white", "swiss", "story", "biography"],
     look: {
       palette: [{ name: "paper grey", hex: "#d9d6d0" }, { name: "black", hex: "#0b0b0b" }, { name: "signal red", hex: "#d71920" }, { name: "white", hex: "#ffffff" }],
-      background: "Light grey paper with fine grain, alternating with pure black space scenes.",
+      background: "Clean light grey, alternating with pure black scenes; the red circle at full strength. Use only when the person asks for black and white or editorial.",
       type: "Two sizes: a small lead phrase over one big key word ('getting good' / 'at editing'), tight leading; giant grey words behind the subject, cropped by the frame; tiny meta labels in the corners.",
       fonts: ["poppins-bold", "montserrat-extrabold", "league-spartan-extrabold"],
     },
@@ -123,6 +131,7 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
     rhythm: { cuts_per_minute: 28, median_shot_seconds: 1.58, camera: "pan right 49%, tilt down 19%, static 14%", hook: "a cut within 1 s, the first words on screen at once" },
     sound: ["soft paper rustles as cutouts land", "a click on each big word", "a sub-bass hit when the scene turns black", "a riser into the final line"],
     learned_from: ["7bb3dcac8ae07cab792e087c52b0e251_720w.mp4"],
+    monochrome: true,
     do_not_copy: [NO_COPY],
   },
   {
@@ -134,7 +143,7 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
     use_when: ["minimal", "concept", "metaphor", "one shot", "morph", "monochrome", "black and white", "sport", "football", "athlete", "mind", "motion graphics"],
     look: {
       palette: [{ name: "off-white paper", hex: "#e9e7e2" }, { name: "black", hex: "#0a0a0a" }, { name: "mid grey", hex: "#8a8a8a" }],
-      background: "Off-white paper that turns into a black field with thin white lines.",
+      background: "Clean off-white that turns into a black field with thin white lines. Use only when the person asks for black and white or minimal.",
       type: "A small lowercase lead with one heavy bold word ('mind', 'space') placed where the camera lands; a tiny handle tag.",
       fonts: ["poppins-black", "archivo-black", "montserrat-extrabold"],
     },
@@ -148,6 +157,7 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
     rhythm: { cuts_per_minute: 4, median_shot_seconds: 7.3, camera: "static 52%, push-in 48%", hook: "the first push-in starts on frame 1" },
     sound: ["a low sustained tone that rises with the push-in", "a soft swell on each morph", "silence on the reveal, then one deep hit"],
     learned_from: ["918a48cc3e208c4a112b21bcdfb7a90e_720w.mp4"],
+    monochrome: true,
     do_not_copy: [NO_COPY],
   },
   {
@@ -164,7 +174,7 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
       fonts: ["poppins-bold", "montserrat-extrabold"],
     },
     devices: [
-      "Glass cards (blurred, white at about 20%, soft shadow) float over the landscape: a search bar with typing, a calendar, chat bubbles, a phone.",
+      "Crisp white cards (solid fill, sharp edges, soft shadow) float over the landscape: a search bar with typing, a calendar, chat bubbles, a phone. No frosted blur.",
       "A typing cursor and animated dots show the AI working.",
       "A transcript panel highlights the key line in green.",
       "A pixel-glitch transition between scenes.",
@@ -184,8 +194,8 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
     summary: "White with soft blue light, real UI fragments, big numbers, typed headlines with one blue keyword and floating laptops: a product or feature launch.",
     use_when: ["saas", "software", "b2b", "product launch", "launch", "feature", "dashboard", "app", "startup", "promo", "explainer", "company"],
     look: {
-      palette: [{ name: "white", hex: "#ffffff" }, { name: "royal blue", hex: "#2f6bff" }, { name: "blue haze", hex: "#cfe0ff" }, { name: "navy", hex: "#0b1b3f" }],
-      background: "White with a soft blue light haze at the bottom; one dark navy scene for the logo reveal.",
+      palette: [{ name: "white", hex: "#ffffff" }, { name: "royal blue", hex: "#2f6bff" }, { name: "sky blue", hex: "#4fa3ff" }, { name: "navy", hex: "#0b1b3f" }],
+      background: "Clean white with a solid royal blue accent band; one dark navy scene for the logo reveal.",
       type: "Bold grotesk headlines typed on with a cursor, one keyword in blue; big numbers as heroes ('8:02 am', '46 replies').",
       fonts: ["poppins-bold", "montserrat-extrabold", "league-spartan-extrabold"],
     },
@@ -193,7 +203,7 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
       "Real UI fragments as heroes (chat threads, booking cards, dashboards) with a cursor clicking through them.",
       "Floating 3D laptop mockups that tilt and turn.",
       "Avatars and reaction bubbles fly in around a number.",
-      "Blur-through transitions: everything goes out of focus and the next scene comes into focus.",
+      "Fast push-through transitions: the camera moves through a card into the next scene (sharp, never blurred).",
       "A repeated-word background behind the key line.",
       "Logo reveal with a light streak on dark, a row of customer logos with a rating, numbers that count up.",
     ],
@@ -221,7 +231,7 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
       "A prompt typed into a chat box, then the result appears.",
       "Pixel-dissolve and pixel-burst transitions between the desktop and the app.",
       "A timeline shown as colour bars, with labelled cursors (You, Claude, Codex) moving clips.",
-      "The brand logo over a blurred grid of thumbnails, with a call to action ('Comment X for the link').",
+      "The brand logo over a sharp grid of bright thumbnails, with a call to action ('Comment X for the link').",
     ],
     motion: ["Zoom into the active part of the window, then pull out.", "Captions appear word by word in time with the voice."],
     rhythm: { cuts_per_minute: 26, median_shot_seconds: 2, camera: "pull-out 61% in one clip, static elsewhere", hook: "four cuts in the first 3 s in the fastest clip" },
@@ -324,11 +334,11 @@ export const STUDIO_STYLES: readonly StudioStyle[] = [
     kind: "poster",
     category: "poster-art",
     name: "Retro print and pixel collage",
-    summary: "Paper border and grain, form-like header fields, barcodes and stars, a halftone or pixel-mosaic mask and one script accent word.",
+    summary: "A clean paper-white border, form-like header fields, barcodes and stars, a halftone or pixel-mosaic mask and one script accent word.",
     use_when: ["poster", "retro", "vintage", "fashion", "print", "collage", "street", "travel", "editorial", "magazine", "pixel"],
     look: {
-      palette: [{ name: "paper", hex: "#ece4d3" }, { name: "faded blue", hex: "#5b7fa6" }, { name: "ink", hex: "#1b1b1b" }, { name: "rust", hex: "#b5532a" }],
-      background: "A photo framed by a paper border with grain and slight print wear.",
+      palette: [{ name: "paper", hex: "#ece4d3" }, { name: "vivid blue", hex: "#1f6fe5" }, { name: "ink", hex: "#1b1b1b" }, { name: "rust", hex: "#b5532a" }],
+      background: "A sharp, saturated photo framed by a clean paper-white border.",
       type: "A big bold slab or rounded headline across the top, a script accent word ('Vibe check'), and small typewriter labels.",
       fonts: ["archivo-black", "rubik-extrabold", "bebas-neue"],
     },
@@ -354,7 +364,8 @@ export function studioStyle(id: string): StudioStyle | undefined {
  */
 export function matchStyles(request: string, kind?: StyleKind): { style: StudioStyle; score: number; matched: string[] }[] {
   const text = ` ${request.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-  return STUDIO_STYLES.filter((s) => !kind || s.kind === kind)
+  const wantsMono = /\b(black and white|black-and-white|b&w|monochrome|grayscale|greyscale|noir|minimal)\b/i.test(request);
+  return STUDIO_STYLES.filter((s) => (!kind || s.kind === kind) && (!s.monochrome || wantsMono))
     .map((style) => {
       const matched = style.use_when.filter((w) => text.includes(` ${w.replace(/[^a-z0-9]+/g, " ").trim()} `));
       return { style, matched, score: matched.reduce((t, w) => t + (w.includes(" ") ? 2 : 1), 0) };
@@ -382,6 +393,7 @@ export function stylePlaybook(id: string): string {
     ...(s.sound ? ["## Sound cues (suggested; the training clips had no sound)", ...s.sound.map((c) => `- ${c}`), "- Pick the effects from the person's sound library or Earshot, and place each so its measured hit lands on its visual event."] : []),
     ...(s.layout ? ["## Poster Studio", `Start from the "${s.layout.start_from}" layout and add ${s.layout.add}.`] : []),
     "## Rules",
+    `- ${LOOK_RULE}`,
     ...s.do_not_copy.map((d) => `- ${d}`),
     `- Learned from ${s.learned_from.length} training file${s.learned_from.length === 1 ? "" : "s"}.`,
   ].join("\n");

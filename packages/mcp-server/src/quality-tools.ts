@@ -120,10 +120,11 @@ export function registerQualityTools(server: McpServer, ctx: QualityToolContext)
         max_passes: z.number().int().min(1).max(10).optional().describe("Default 2"),
         energy: z.enum(["low", "mid", "high"]).optional().describe("Energy of the whole video; sets how long the picture may hold (default mid, or the reference's by quarter)"),
         reference_asset_id: Id.optional().describe("A reference whose profile is saved in creative/references/<asset_id>/ (reference_profile)"),
+        min_colourfulness: z.number().min(0).max(120).optional().describe("Least median colourfulness (default 45: vibrant colour). Pass 0 only when the person asked for black and white or monochrome."),
       }),
       annotations: { readOnlyHint: true },
     },
-    ({ composition_id, pass, max_passes, energy, reference_asset_id }) =>
+    ({ composition_id, pass, max_passes, energy, reference_asset_id, min_colourfulness }) =>
       guard(async () => {
         const store = await current();
         let profile: ReferenceStyleProfile | undefined;
@@ -138,6 +139,7 @@ export function registerQualityTools(server: McpServer, ctx: QualityToolContext)
           ...(max_passes !== undefined ? { max_passes } : {}),
           ...(energy ? { energy } : {}),
           ...(profile ? { profile } : {}),
+          ...(min_colourfulness !== undefined ? { min_colourfulness } : {}),
         });
         return json({ ok: true, ...review });
       }),

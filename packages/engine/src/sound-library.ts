@@ -296,6 +296,7 @@ export async function indexSoundFolder(dir: string, opts: SoundIndexOptions): Pr
         impact: category === "riser" && m.shape !== "riser" ? m.late_peak : m.impact,
         peak_db: m.peak_db,
         loudness_db: m.loudness_db,
+        attack_ms: Math.round(m.attack_ms),
         source: opts.source,
         provenance,
         usable: !blocked,
@@ -341,7 +342,7 @@ export function bundledSoundLibrary(options: { dir?: string; ffmpegPath?: string
         const file = path.join(dir, s.file);
         const m = await measureSound(file, options.ffmpegPath ? { ffmpegPath: options.ffmpegPath } : {});
         const category = classifySound(s.id, m);
-        out.push({ id: soundAssetId(s), file, label: s.label, category, seconds: m.seconds, impact: category === "riser" && m.shape !== "riser" ? m.late_peak : m.impact, peak_db: m.peak_db, loudness_db: m.loudness_db, source: "bundled", provenance: { origin: "LayerStage bundled sound (synthesised by scripts/make-sfx.mjs)", license: SFX_LICENSE }, usable: true });
+        out.push({ id: soundAssetId(s), file, label: s.label, category, seconds: m.seconds, attack_ms: Math.round(m.attack_ms), impact: category === "riser" && m.shape !== "riser" ? m.late_peak : m.impact, peak_db: m.peak_db, loudness_db: m.loudness_db, source: "bundled", provenance: { origin: "LayerStage bundled sound (synthesised by scripts/make-sfx.mjs)", license: SFX_LICENSE }, usable: true });
       }
       return out;
     })();

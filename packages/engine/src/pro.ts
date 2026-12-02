@@ -32,7 +32,8 @@ import { EARSHOT_INSTALL_HINT, detectEarshot } from "./earshot.ts";
 import { EXTRAS_INSTALL_GUIDE, detectExtras, extrasPython } from "./python-extras.ts";
 import { detectWindowsSpeech } from "./windows-speech.ts";
 import { resourceStatus } from "./managed-speech.ts";
-import { measureSound } from "./sound-library.ts";
+import { classifySound, measureSound, soundWords } from "./sound-library.ts";
+import { avoidedSoundCategories, soundsLikeWhoosh } from "@layerstage/edits";
 import { resolveFfmpeg } from "./ffmpeg.ts";
 import { decodeAudioMono, extractFramePng, probeMedia } from "./media.ts";
 import { resolveInside } from "./paths.ts";
@@ -361,7 +362,7 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 
 export interface AudioFinding {
   severity: "error" | "warning" | "info";
-  check: "loudness" | "peak" | "clipping" | "abrupt_cut" | "silence" | "balance" | "sfx_timing" | "sfx_cue" | "no_audio";
+  check: "loudness" | "peak" | "clipping" | "abrupt_cut" | "silence" | "balance" | "sfx_timing" | "sfx_cue" | "sfx_whoosh" | "no_audio";
   message: string;
   at?: number;
   node_id?: string;
@@ -572,12 +573,16 @@ export async function audioReview(store: ProjectStore, compositionId: string, op
     for (const p of planned) events.push(p.anchor_t);
     for (const c of clips.filter((x) => roleOf(x.node_id) === "sfx")) {
       const start = T(c.start);
-      const hit = await measureSound(c.file).then((m) => Math.max(0, m.impact - T(c.source_start)), () => 0);
+      const measured = await measureSound(c.file).catch(() => undefined);
+      const hit = measured ? Math.max(0, measured.impact - T(c.source_start)) : 0;
       const at = start + hit;
       const near = events.some((e) => Math.abs(e - at) <= 0.25);
       const name = comp.nodes.find((n) => n.node_id === c.node_id)?.name ?? c.node_id;
       if (!near) findings.push({ severity: "warning", check: "sfx_timing", at: r2(at), node_id: c.node_id, message: `"${name}" hits at ${r2(at)} s (starts ${r2(start)} s), not within 0.25 s of any cut, layer entrance, spoken word or planned event.` });
       if (cues && !cues.has(c.node_id)) findings.push({ severity: "info", check: "sfx_cue", node_id: c.node_id, message: `"${name}" has no stated reason (cue) in the production.` });
+      // The person never wants whoosh-like effects: slow swells and long airy tails count, whatever the file is called.
+      if (measured && avoidedSoundCategories(process.env.LAYERSTAGE_AVOID_SOUNDS).includes("whoosh") && soundsLikeWhoosh({ label: name, file: c.file, category: classifySound(soundWords(path.basename(c.file)) || name, measured), seconds: measured.seconds, attack_ms: measured.attack_ms }))
+        findings.push({ severity: "warning", check: "sfx_whoosh", at: r2(at), node_id: c.node_id, message: `"${name}" sounds like a whoosh (it swells in over ${Math.round(measured.attack_ms)} ms and lasts ${r2(measured.seconds)} s), which the person never wants.` });
     }
   } finally {
     await rm(tmp, { recursive: true, force: true }).catch(() => undefined);

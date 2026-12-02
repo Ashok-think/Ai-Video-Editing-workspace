@@ -27,16 +27,26 @@ describe("studio styles learned from the training folder", () => {
     expect([...files].filter((f) => f.endsWith(".jpg"))).toHaveLength(14);
   });
 
-  it("finds the motion graphics styles for 'make me motion graphics'", () => {
+  it("finds a colourful motion graphics style for 'make me motion graphics'; black and white only when asked", () => {
     const found = matchStyles("Make me motion graphics for my channel", "video");
-    expect(found.length).toBeGreaterThanOrEqual(3);
-    expect(found.slice(0, 3).every((m) => m.style.category === "motion-graphics")).toBe(true);
+    expect(found[0]?.style.category).toBe("motion-graphics");
+    expect(found.some((m) => m.style.monochrome)).toBe(false);
+    expect(matchStyles("Make me black and white motion graphics", "video").some((m) => m.style.monochrome)).toBe(true);
+  });
+
+  it("every playbook carries the clean, vibrant look and no style asks for grain or blur", () => {
+    for (const s of STUDIO_STYLES) {
+      expect(stylePlaybook(s.id)).toContain("clean, vibrant and real");
+      // "No grain, no blur" is fine; asking for grain, blur, frosted glass or haze is not.
+      const asks = `${s.look.background} ${s.devices.join(" ")}`.replace(/no haze or blur( over the subject)?|\bno (frosted )?(grain|blur|haze)\b|never blurred/gi, "");
+      expect(asks).not.toMatch(/\bgrain|\bblurr?(ed)?\b|frosted|haze/i);
+    }
   });
 
   it("matches a documentary story and a poster ad to the right styles", () => {
     const story = matchStyles("A 30-second motion-graphics documentary about Elon Musk's journey from coding games to rockets, a story with history", "video").map((m) => m.style.id);
     expect(story).toContain("cinematic-history");
-    expect(story).toContain("editorial-red-circle");
+    expect(story).not.toContain("editorial-red-circle");
     expect(matchStyles("A poster for our cafe: sandwich offer, 20% discount", "poster")[0]?.style.id).toBe("bold-product-ad");
     expect(matchStyles("nothing relevant here", "poster")).toEqual([]);
   });

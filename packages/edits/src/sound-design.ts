@@ -30,6 +30,8 @@ export interface SoundAsset {
   impact: number;
   peak_db?: number;
   loudness_db?: number;
+  /** Milliseconds from the first sound to its peak: short for a hit or click, long for a swell or whoosh. */
+  attack_ms?: number;
   source: SoundSource;
   provenance: { origin: string; license: string; sha256?: string; note?: string };
   usable: boolean;
@@ -111,6 +113,57 @@ export interface SoundPlanOptions {
   avoidCategories?: readonly SoundCategory[];
 }
 
+const WHOOSH_WORDS = /\b(whoosh|woosh|swoosh|swish|swipe|sweep|fly-?by|pass-?by|wind|rush|riser|rise)(?:es|s|ing|er|y)?\b/i;
+
+/**
+ * True when a sound sounds like a whoosh, whatever its file name says: it is called one, or it swells in
+ * slowly (attack 60 ms or more, when measured), or it is a long sound (over 2.5 s) that is not a hit, ambience or music.
+ * A hit, click, pop, stamp, shutter or glitch starts at once, even after a little silence at the head of the file.
+ */
+export function soundsLikeWhoosh(s: Pick<SoundAsset, "label" | "category" | "seconds"> & { attack_ms?: number; file?: string }): boolean {
+  if (s.category === "whoosh" || s.category === "riser") return true;
+  if (WHOOSH_WORDS.test(`${s.label} ${s.file ?? ""}`)) return true;
+  if (s.attack_ms !== undefined && s.attack_ms >= 60) return true;
+  return s.seconds > 2.5 && !["hit", "ambience", "music", "tonal"].includes(s.category);
+}
+
+/**
+ * Where sound effects go, and which sound for which moment. Each line: the visual moment, the sound, and the
+ * words to ask earshot_make for when the person's library has nothing that fits.
+ */
+export const SFX_PLACEMENT_GUIDE: readonly { moment: string; sound: string; earshot: string }[] = [
+  { moment: "A big title or a number lands (kinetic type hit)", sound: "one short punchy hit or thump on the frame it lands", earshot: "a short punchy thump" },
+  { moment: "Text types on letter by letter", sound: "soft keyboard key clicks, one per few letters, quiet", earshot: "a single keyboard key click" },
+  { moment: "A label, price or stamp slaps on", sound: "a stamp or paper slap", earshot: "a rubber stamp hitting paper" },
+  { moment: "A photo or card appears", sound: "a camera shutter or a short paper flick", earshot: "a camera shutter click" },
+  { moment: "A screen, UI or button changes", sound: "a short UI click or beep", earshot: "a soft UI click" },
+  { moment: "Something fails, breaks or errors", sound: "a short glitch or error buzz", earshot: "a short digital glitch" },
+  { moment: "A success or a win", sound: "a bright short chime or ding", earshot: "a bright success chime" },
+  { moment: "The biggest reveal or payoff", sound: "one deep impact (boom), with half a second of near silence before it", earshot: "a deep cinematic boom" },
+  { moment: "A real object acts on screen (rocket ignition, car door, crowd)", sound: "that object's own short sound, at its moment", earshot: "the object in plain words, short (\"a rocket engine ignition, 1 s\")" },
+  { moment: "A counter or clock ticks", sound: "ticks on the count", earshot: "a clock tick" },
+  { moment: "A hard cut between scenes", sound: "usually nothing (the music carries it); on the biggest act change, a short hit or glitch", earshot: "a short punchy thump" },
+];
+
+export const SFX_RULES = [
+  "An effect goes only where something visibly happens; its hit lands on that frame (sound_plan aligns the measured hit).",
+  "About one effect every 1.5 to 3 seconds; never one on every cut; leave space so the voice is always clear.",
+  "No effect on top of the first word of a sentence or a key word of the narration; place it in the gap just before or after.",
+  "Effects sit 10 to 18 dB under the voice; the biggest moment is the loudest effect, the rest are quieter.",
+  "Never a whoosh, swoosh, sweep, riser or slow swell, whatever the file is called; never synthesise effects with waveform code.",
+  "Pick from the person's library first (its index.json names and measures every file), then earshot_make, then bundled sounds.",
+];
+
+/** The guide as text for an agent. */
+export function sfxGuide(): string {
+  return [
+    "Where sound effects go:",
+    ...SFX_PLACEMENT_GUIDE.map((g) => `- ${g.moment}: ${g.sound} (earshot_make: "${g.earshot}").`),
+    "Rules:",
+    ...SFX_RULES.map((r) => `- ${r}`),
+  ].join("\n");
+}
+
 /** What stands in when an event's own category is avoided: short, clean accents. */
 export const AVOID_FALLBACK: readonly SoundCategory[] = ["glitch", "hit", "pop", "click"];
 
@@ -190,7 +243,9 @@ export function planSoundDesign(events: SoundEvent[], library: SoundAsset[], opt
   skipped.push(...thinned.skipped);
 
   const avoid = new Set(opts.avoidCategories ?? []);
-  const usable = library.filter((s) => s.usable && Number.isFinite(s.impact) && s.seconds > 0 && priority.includes(s.source) && !avoid.has(s.category));
+  // "Never whoosh" also drops sounds that only sound like one (slow swells, long airy tails), whatever their name.
+  const noWhoosh = avoid.has("whoosh");
+  const usable = library.filter((s) => s.usable && Number.isFinite(s.impact) && s.seconds > 0 && priority.includes(s.source) && !avoid.has(s.category) && !(noWhoosh && soundsLikeWhoosh(s)));
   // Pools per category and source, in a fixed order so the rotation is the same on every run.
   const pools = new Map<string, SoundAsset[]>();
   for (const s of [...usable].sort((a, b) => a.id.localeCompare(b.id))) {

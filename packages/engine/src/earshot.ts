@@ -196,6 +196,7 @@ export async function earshotRender(design: EarshotDesign, outFile: string, opts
     impact: category === "riser" && m.shape !== "riser" ? m.late_peak : m.impact,
     peak_db: m.peak_db,
     loudness_db: m.loudness_db,
+    attack_ms: Math.round(m.attack_ms),
     source: "earshot",
     provenance: { origin: `Earshot ${status.version ?? ""} ${reported.design ?? (design.kind === "sfx" ? design.id : design.request)}`.replace(/\s+/g, " ").trim(), license: EARSHOT_LICENSE, sha256: await sha256File(file), ...(reported.peak_at !== undefined ? { note: `Earshot reports its peak at ${reported.peak_at} s; measured impact ${m.impact} s` } : {}) },
     usable: true,

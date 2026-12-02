@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { ProjectStore, ProJobs, detectCapabilities, draftSceneSources, resolveInside, sceneBindings } from "@layerstage/engine";
 import { ASPECT_SIZES, PRO_ASPECTS, PRO_CATEGORIES, PRO_OUTPUTS, StudioDecision, StudioDirections, TICKS_PER_SECOND, aspectOf, findComposition, proTarget, summarizeTrace, type ProJob, type ProTarget, type ProTraceEntry } from "@layerstage/core";
-import { PRO_STRATEGIES, applyAudioChoice, audioIntent, choosePipeline, pipelinePlaybook, strategyBrief, studioStyle, techniqueStatus, type AudioIntent, type Capability } from "@layerstage/edits";
+import { LOOK_RULE, PRO_STRATEGIES, applyAudioChoice, audioIntent, choosePipeline, pipelinePlaybook, strategyBrief, studioStyle, techniqueStatus, type AudioIntent, type Capability } from "@layerstage/edits";
 import type { AgentEvent, AgentId, ModelSelection, TurnModel } from "@layerstage/agents";
 // Source path until @layerstage/engine exports quality-director.ts from its index.
 import { qualityReview, type QualityRequest, type QualityReview } from "../../../../packages/engine/src/quality-director.ts";
@@ -402,7 +402,9 @@ export class ProService {
     if (pass > MAX_QUALITY_PASSES) return undefined;
     this.quality.set(job.job_id, pass);
     try {
-      const review = await qualityReview(await ProjectStore.open(dir), job.target.composition_id, { job_id: job.job_id, pass, max_passes: MAX_QUALITY_PASSES });
+      // Colour is checked unless the person asked for black and white or monochrome.
+      const mono = /\b(black and white|black-and-white|b&w|monochrome|grayscale|greyscale|noir)\b/i.test(job.brief.prompt);
+      const review = await qualityReview(await ProjectStore.open(dir), job.target.composition_id, { job_id: job.job_id, pass, max_passes: MAX_QUALITY_PASSES, ...(mono ? { min_colourfulness: 0 } : {}) });
       return review.done ? undefined : qualityTurnText(job, review);
     } catch {
       // Nothing could be measured: the import stands.
@@ -492,7 +494,7 @@ function audioLines(job: ProJob, intent: AudioIntent, caps: { details: Record<st
   }
   if (intent.narration === "none") lines.push("No narration: the music, the sound effects and the words inside the scenes carry the story.");
   lines.push("Never use local text-to-speech voices (Windows voices, Kokoro): their quality is too low. If a provider fails, stop and say what failed instead of switching.");
-  if (intent.sfx) lines.push(`Use the person's media and sounds directly, without asking permission.${library ? ` The person's sound library: ${library}. Pass that folder to sound_plan as library_dir (it reads the saved index.json; run sound_library_index only when the folder has none); it comes first.` : ""} Then sounds made with earshot_make (when earshot_status says it is installed), then the bundled ones. Never use whoosh, swoosh or sweep sounds, and never synthesise effects with waveform code. Every effect keeps its cue; never delete effects to clear a review request.`);
+  if (intent.sfx) lines.push(`Use the person's media and sounds directly, without asking permission.${library ? ` The person's sound library: ${library}. Pass that folder to sound_plan as library_dir (it reads the saved index.json; run sound_library_index only when the folder has none); it comes first.` : ""} Then sounds made with earshot_make (when earshot_status says it is installed), then the bundled ones. Follow the sound effect guide in the pipeline step: where each effect goes and which sound. Never use whoosh, swoosh, sweep, riser or slowly swelling sounds (LayerStage flags them by how they sound, whatever the file name), and never synthesise effects with waveform code. Every effect keeps its cue; never delete effects to clear a review request.`);
   return lines;
 }
 
@@ -563,7 +565,7 @@ export function proTurnText(job: ProJob, project: ProjectStore["project"], caps:
     ...audioLines(job, intent, caps),
     "Say in your summary which voice, caption and sound sources you used.",
     "AI Creative Studio output is generated and finished: put titles, labels and on-screen words inside the scenes you generate (rendered with the picture), not as manifest texts. The only native text layers are speech-timed captions, because they keep exact word timing; add none if the person does not want captions. Do not add or change voice, music or sound effects after the cut is complete unless the person asks. Do not export: the person exports after reviewing.",
-    "Look and motion: no pale or washed-out frames. Choose a deliberate palette (a deep or saturated base, one strong accent, high contrast for words), fill the frame with the subject or a real photo, and keep every shot moving with purpose (camera push or pan, parallax layers, diagrams that draw and animate, kinetic type inside the scene). No shot holds a still frame longer than about 2 seconds. Check rendered frames for contrast and motion before importing.",
+    `${LOOK_RULE} Motion: keep every shot moving with purpose (camera push or pan, parallax layers, diagrams that draw and animate, kinetic type inside the scene); no shot holds a still frame longer than about 2 seconds. LayerStage measures colourfulness and motion on the rendered frames.`,
     "For speech timing, use the voice provider's alignment when it returns one, else speech_transcribe (Whisper); speech_setup status shows the local Whisper engine. Review captions and names after transcription.",
     "For template reels, read studio_skills and studio_templates, then check the spec with studio_reel_plan. For fixed-length narration allow time for breathing and a finish. If the measured audio is too long, shorten the script or adjust delivery, measure again, and rebuild against the same target. If the voice provider fails, reuse matching narration from the current workspace when available, else stop and tell the person. Use speech_transcribe or measured provider alignment for the resulting audio. Anchor difficult names to a nearby spoken word.",
     "For custom scenes, follow steps 1 to 8. For a successfully imported template reel, continue with steps 7 and 8.",

@@ -17,7 +17,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, type ProjectStore } from "@layerstage/engine";
 // Source paths until @layerstage/edits and @layerstage/engine export these modules from their index.
-import { DEFAULT_SOURCE_PRIORITY, EVENT_CATEGORIES, avoidedSoundCategories, checkPlacementSync, duckingEnvelope, duckingPlan, planSoundDesign, type SoundAsset, type SoundEventKind, type SoundSource } from "@layerstage/edits";
+import { DEFAULT_SOURCE_PRIORITY, EVENT_CATEGORIES, avoidedSoundCategories, checkPlacementSync, soundsLikeWhoosh, duckingEnvelope, duckingPlan, planSoundDesign, type SoundAsset, type SoundEventKind, type SoundSource } from "@layerstage/edits";
 import { EARSHOT_LICENSE, EARSHOT_REPO, detectEarshot, earshotRender } from "@layerstage/engine";
 import { bundledSoundLibrary, importSoundArchive, indexSoundFolder, readSoundIndex, verifyRenderedSync } from "@layerstage/engine";
 import { importFolders } from "./media-import.ts";
@@ -262,7 +262,10 @@ export function registerSoundTools(server: McpServer, ctx: SoundToolContext): vo
         const file = path.join(dir, `${name}.wav`);
         const r = await earshotRender({ request: input.request, ...(input.seconds !== undefined ? { seconds: input.seconds } : {}) }, file);
         const avoid = avoidedSoundCategories(process.env.LAYERSTAGE_AVOID_SOUNDS);
-        if (avoid.includes(r.asset.category) || (r.reported.design && avoid.some((c) => r.reported.design!.startsWith(`${c}/`)))) {
+        // Judge by what Earshot made (its design family) and what was asked, not by the envelope alone: a rocket
+        // rumble swells like a whoosh but is not one.
+        const avoided = avoid.some((c) => r.reported.design?.startsWith(`${c}/`)) || (avoid.includes("whoosh") && soundsLikeWhoosh({ ...r.asset, label: `${r.reported.design ?? ""} ${input.request}` }));
+        if (avoided) {
           await rm(file, { force: true });
           return json({ ok: false, error: `Earshot made a ${r.asset.category} sound (${r.reported.design ?? r.asset.category}), which the person never wants. Ask for a different sound: a hit, click, pop, glitch, shutter or a real object.` }, true);
         }

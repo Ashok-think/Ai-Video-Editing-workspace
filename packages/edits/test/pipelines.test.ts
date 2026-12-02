@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { NO_NARRATION_CHOICE, OWN_SCRIPT_CHOICE, PIPELINES, applyAudioChoice, audioIntent, choosePipeline, extractScript, pipelinePlaybook } from "../src/pipelines.ts";
-import { AVOID_FALLBACK, avoidedSoundCategories, planSoundDesign, type SoundAsset } from "../src/sound-design.ts";
+import { AVOID_FALLBACK, avoidedSoundCategories, planSoundDesign, sfxGuide, soundsLikeWhoosh, type SoundAsset } from "../src/sound-design.ts";
 
 const elon = readFileSync(new URL("./fixtures/elon-brief.md", import.meta.url), "utf8");
 
@@ -75,6 +75,20 @@ describe("pipelines", () => {
 describe("never-use sounds", () => {
   const sound = (id: string, category: SoundAsset["category"]): SoundAsset => ({ id, file: `${id}.wav`, label: id, category, seconds: 0.6, impact: 0.2, source: "user-library", provenance: { origin: "test", license: "test" }, usable: true });
   const library = [sound("whoosh-a", "whoosh"), sound("glitch-a", "glitch"), sound("hit-a", "hit")];
+
+  it("knows a whoosh by how it sounds, not only by its name", () => {
+    // The swells Codex used in the first Elon run: named like glitches and clicks, but slow or long.
+    expect(soundsLikeWhoosh({ label: "ES_User Interface, Glitch, Error Glitch", category: "glitch", seconds: 3.82, attack_ms: 1293 })).toBe(true);
+    expect(soundsLikeWhoosh({ label: "Click+SFX", category: "click", seconds: 6.46, attack_ms: 581 })).toBe(true);
+    expect(soundsLikeWhoosh({ label: "rocket ignition boom", category: "hit", seconds: 6.02, attack_ms: 101 })).toBe(true);
+    expect(soundsLikeWhoosh({ label: "Mixed-Woosh-1", category: "other", seconds: 0.8, attack_ms: 20 })).toBe(true);
+    // Short accents that start at once stay, even with silence at the head of the file.
+    expect(soundsLikeWhoosh({ label: "click", category: "click", seconds: 0.47, attack_ms: 7 })).toBe(false);
+    expect(soundsLikeWhoosh({ label: "CINEMATIC - Hit 3", category: "hit", seconds: 4.2, attack_ms: 54 })).toBe(false);
+    expect(soundsLikeWhoosh({ label: "Window shutter", category: "shutter", seconds: 0.4, attack_ms: 10 })).toBe(false);
+    expect(sfxGuide()).toMatch(/A big title or a number lands/);
+    expect(sfxGuide()).toMatch(/never one on every cut/);
+  });
 
   it("reads the person's list and drops unknown names", () => {
     expect(avoidedSoundCategories("whoosh, nonsense")).toEqual(["whoosh"]);

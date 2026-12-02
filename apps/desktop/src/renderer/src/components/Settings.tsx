@@ -501,6 +501,10 @@ function ApiKeys() {
       <p>
         Use any service that speaks the OpenAI chat API, or a model running on your own computer. LayerStage runs the conversation, gives the model its editing tools, and shows the steps in the chat. The model must support <strong>tool calling</strong>.
       </p>
+      <p className="muted small" data-testid="api-keys-voice-note">
+        ElevenLabs (voice-overs) is not added here. If it is connected in Codex or Claude Code, AI Studio already uses it. Otherwise add it under{" "}
+        <button className="link" type="button" onClick={() => useSettings.getState().openSettings("mcp")}>MCP servers</button>.
+      </p>
       {web && <p className="warning">API keys work in the desktop app, which keeps them on your computer. The browser preview cannot add them.</p>}
 
       {list.length > 0 && (
