@@ -9,7 +9,10 @@
  * build) is only a development and test convenience.
  */
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -55,6 +58,37 @@ async function probe(path: string, source: FfmpegInfo["source"]): Promise<Ffmpeg
 
 let cached: Promise<FfmpegInfo> | undefined;
 
+/** Forgets the FFmpeg found before, so the next resolveFfmpeg looks again (after the person installs one). */
+export function resetFfmpegCache(): void {
+  cached = undefined;
+}
+
+/**
+ * ffmpeg.exe files installed where this process's PATH may not reach: winget's
+ * per-user packages and links (a running app keeps the PATH it started with),
+ * Scoop and Chocolatey shims, and the usual hand-made folders. Windows only;
+ * looks only, never runs or installs anything.
+ */
+export async function findInstalledFfmpeg(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): Promise<string[]> {
+  if (platform !== "win32") return [];
+  const found: string[] = [];
+  const add = (file: string) => {
+    if (existsSync(file) && !found.some((f) => f.toLowerCase() === file.toLowerCase())) found.push(file);
+  };
+  if (env.LOCALAPPDATA) {
+    add(join(env.LOCALAPPDATA, "Microsoft", "WinGet", "Links", "ffmpeg.exe"));
+    const packages = join(env.LOCALAPPDATA, "Microsoft", "WinGet", "Packages");
+    for (const pkg of (await readdir(packages).catch(() => [] as string[])).filter((d) => /ffmpeg/i.test(d)).sort()) {
+      add(join(packages, pkg, "bin", "ffmpeg.exe"));
+      for (const sub of (await readdir(join(packages, pkg)).catch(() => [] as string[])).sort().reverse()) add(join(packages, pkg, sub, "bin", "ffmpeg.exe"));
+    }
+  }
+  if (env.USERPROFILE) add(join(env.USERPROFILE, "scoop", "shims", "ffmpeg.exe"));
+  if (env.ProgramData) add(join(env.ProgramData, "chocolatey", "bin", "ffmpeg.exe"));
+  for (const root of [env.ProgramFiles, env.SystemDrive ? `${env.SystemDrive}\\` : undefined]) if (root) add(join(root, "ffmpeg", "bin", "ffmpeg.exe"));
+  return found;
+}
+
 /** Finds FFmpeg: explicit path, then LAYERSTAGE_FFMPEG, then the ffmpeg-static dev dependency, then PATH. */
 export function resolveFfmpeg(explicit?: string): Promise<FfmpegInfo> {
   if (explicit) return probe(explicit, "explicit");
@@ -77,7 +111,7 @@ export function resolveFfmpeg(explicit?: string): Promise<FfmpegInfo> {
         errors.push(`${source}: ${(error as Error).message}`);
       }
     }
-    throw new FfmpegNotFoundError(`FFmpeg not found. Set LAYERSTAGE_FFMPEG to an ffmpeg binary. Tried: ${errors.join("; ")}`);
+    throw new FfmpegNotFoundError(`FFmpeg not found. Install it in LayerStage under Settings → Better results, or set LAYERSTAGE_FFMPEG to an ffmpeg binary. Tried: ${errors.join("; ")}`);
   })();
   cached.catch(() => {
     cached = undefined;

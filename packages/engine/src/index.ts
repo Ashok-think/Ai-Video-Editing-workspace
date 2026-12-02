@@ -22,6 +22,7 @@ export * from "./sound-library.ts";
 export * from "./earshot.ts";
 export * from "./motion-kit.ts";
 export * from "./python-extras.ts";
+export * from "./python-find.ts";
 export * from "./talking-head.ts";
 export * from "./look.ts";
 export * from "./voice-clean.ts";

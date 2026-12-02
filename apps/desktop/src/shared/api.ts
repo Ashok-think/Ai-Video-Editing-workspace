@@ -21,6 +21,7 @@ export interface CommentOutcome {
 export type ReviewDecision = { ok: true; comment: ReviewComment; preview?: string; patch?: Extract<PatchResult, { ok: true }> } | { ok: false; error: string };
 import type { BriefInput } from "@layerstage/edits";
 import type { AgentEvent, AgentId, AgentInfo, ApiProviderInfo, ModelCatalog, ModelSelection, ProgramMode, TurnRequest } from "@layerstage/agents/types";
+import type { SetupInstallResult, SetupItem, SetupItemId, SetupProgress } from "./setup.ts";
 
 export interface OpenedProject {
   project: Project;
@@ -443,6 +444,11 @@ export interface WorkspaceBridge {
   installUpdate(): Promise<void>;
   setAutoUpdate(auto: boolean): Promise<UpdateState>;
   onUpdateChange(listener: (state: UpdateState) => void): () => void;
+  /** Settings → Better results: whether one optional program is on this computer. Looks only. */
+  setupCheck(id: SetupItemId): Promise<SetupItem>;
+  /** Installs one optional program. Only called when the person presses its Install button. */
+  setupInstall(id: SetupItemId): Promise<SetupInstallResult>;
+  onSetupProgress(listener: (progress: SetupProgress) => void): () => void;
 }
 
 /** An MCP server the person adds in Settings → MCP servers, for example a voice or video generator. */
@@ -595,4 +601,7 @@ export const IPC = {
   captionWords: "layerstage:caption-words",
   proChanged: "layerstage:pro-changed",
   exportCancel: "layerstage:export-cancel",
+  setupCheck: "layerstage:setup-check",
+  setupInstall: "layerstage:setup-install",
+  setupProgress: "layerstage:setup-progress",
 } as const;

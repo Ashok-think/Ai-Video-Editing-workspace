@@ -4,7 +4,7 @@ import { preferredRatio } from "../studio-target.ts";
  * up an AI agent. Shown when the app starts and from File → Home.
  */
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Bot, Clapperboard, Copy, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, ListX, MoreHorizontal, PanelLeft, Pencil, Plus, Search, Settings, Sparkles, Trash2 } from "lucide-react";
+import { BookOpen, Bot, Clapperboard, Copy, Film, FolderOpen, Home as HomeIcon, Image as ImageIcon, Keyboard, Layers, ListX, MoreHorizontal, PanelLeft, Pencil, Plus, Search, Settings, Sparkles, Trash2, Wrench } from "lucide-react";
 import type { NewProjectFormat, NewProjectRequest, RecentProject } from "../../../shared/api.ts";
 import { STUDIO_STYLES } from "@layerstage/edits";
 import { useSettings } from "../settings.ts";
@@ -183,6 +183,15 @@ export function Home() {
                     <span className="muted small">Codex, Claude Code, Gemini or Copilot</span>
                   </span>
                 </button>
+                {backend.kind === "desktop" && (
+                  <button className="side-card" data-testid="home-setup" onClick={() => openSettings("setup")}>
+                    <Wrench size={18} />
+                    <span>
+                      <strong>Better results</strong>
+                      <span className="muted small">FFmpeg, Whisper and sound tools: check and install</span>
+                    </span>
+                  </button>
+                )}
             </div>
           </section>
           {error && (

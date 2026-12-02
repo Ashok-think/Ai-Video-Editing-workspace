@@ -3,7 +3,8 @@
  * (faster-whisper, MIT), local narration with the synthesizer's word times (Kokoro-82M, Apache-2.0),
  * and Earshot sound design (MIT, see earshot.ts).
  *
- * They are never required and LayerStage never installs them. They live in one virtual environment,
+ * They are never required. LayerStage installs them only when the person presses Install in
+ * Settings → Better results (agents never do). They live in one virtual environment,
  * by default %LOCALAPPDATA%\LayerStage\extras (Windows) or ~/.local/share/layerstage/extras, or the
  * Python named by LAYERSTAGE_PYTHON. Models download once into that folder (HF_HOME).
  */
@@ -36,11 +37,14 @@ function extrasScript(): string {
 
 const SCRIPT = extrasScript();
 
-/** How a person installs the extras (shown when they are missing). About 1.5 GB with the models. */
+/** The speech-to-text packages Settings → Better results installs into EXTRAS_DIR. */
+export const EXTRAS_SPEECH_PACKAGES = ["faster-whisper", "soundfile"] as const;
+
+/** How a person installs the extras (shown when they are missing). */
 export const EXTRAS_INSTALL_GUIDE =
   process.platform === "win32"
-    ? `Optional, for better results (about 1 GB of packages; models download on first use: speech ~145 MB, voice ~330 MB). In PowerShell: py install 3.12; py -V:3.12 -m venv "${EXTRAS_DIR}"; & "${path.join(EXTRAS_DIR, "Scripts", "python.exe")}" -m pip install faster-whisper kokoro soundfile "earshot @ git+https://github.com/Leonxlnx/earshot". Then restart LayerStage.`
-    : `Optional, for better results (about 1 GB of packages; models download on first use). With Python 3.10-3.12: python3 -m venv "${EXTRAS_DIR}" && "${path.join(EXTRAS_DIR, "bin", "python")}" -m pip install faster-whisper kokoro soundfile "earshot @ git+https://github.com/Leonxlnx/earshot". Then restart LayerStage.`;
+    ? `Optional, for better results. The person can install it in LayerStage: Settings → Better results (Python 3.12, then Better speech-to-text: about 350 MB, plus a 145 MB speech model on first use). By hand in PowerShell: py -V:3.12 -m venv "${EXTRAS_DIR}"; & "${path.join(EXTRAS_DIR, "Scripts", "python.exe")}" -m pip install ${EXTRAS_SPEECH_PACKAGES.join(" ")}. Then press Check again on that page.`
+    : `Optional, for better results. The person can install it in LayerStage: Settings → Better results. By hand, with Python 3.10 to 3.13: python3 -m venv "${EXTRAS_DIR}" && "${path.join(EXTRAS_DIR, "bin", "python")}" -m pip install ${EXTRAS_SPEECH_PACKAGES.join(" ")}.`;
 
 /** The extras Python, when one is installed. */
 export function extrasPython(): string | undefined {
@@ -74,6 +78,11 @@ function runPython(args: string[], timeoutMs: number): Promise<string> {
 }
 
 let cached: { at: number; status: ExtrasStatus } | undefined;
+
+/** Forgets the last detectExtras answer (after the person installs or removes an extra). */
+export function resetExtrasCache(): void {
+  cached = undefined;
+}
 
 /** Which extras this computer has. Looks only. */
 export async function detectExtras(): Promise<ExtrasStatus> {

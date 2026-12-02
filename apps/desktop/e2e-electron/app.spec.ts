@@ -327,6 +327,22 @@ test("the update checker reports its state and stays off when told to", async ()
   expect((await page.evaluate(() => window.layerstage!.checkForUpdates())).status).toBe("off");
 });
 
+test("Better results checks this computer and installs nothing by itself", async () => {
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings-tab-setup").click();
+  for (const id of ["ffmpeg", "python", "whisper", "speech", "earshot"]) {
+    await expect(page.getByTestId(`setup-${id}`)).not.toHaveAttribute("data-state", "checking", { timeout: 90_000 });
+    await expect(page.getByTestId(`setup-detail-${id}`)).not.toBeEmpty();
+    await expect(page.getByTestId(`setup-progress-${id}`)).toHaveCount(0);
+  }
+  // This run exported an MP4 above, so FFmpeg is here and its row is green.
+  await expect(page.getByTestId("setup-ffmpeg")).toHaveAttribute("data-state", "installed");
+  await expect(page.getByTestId("setup-install-ffmpeg")).toHaveCount(0);
+  // The main process checks only ids it knows.
+  await expect(page.evaluate(() => window.layerstage!.setupInstall("calc.exe" as never))).rejects.toThrow(/Unknown item/);
+  await page.keyboard.press("Escape");
+});
+
 test("duplicating and renaming a project on disk", async () => {
   const copy = await page.evaluate((dir) => window.layerstage!.duplicateProject(dir), projectDir());
   // A copy of the example goes to the projects folder, not into app data.

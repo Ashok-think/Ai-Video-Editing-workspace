@@ -1,5 +1,18 @@
 # START HERE — LayerStage continuation checkpoint
 
+## Update, 2026-12-02 night (Kiro; Settings → Better results, 4.5.9)
+- **What:** a Settings tab, "Better results" (`renderer/src/components/SetupPage.tsx`), also linked from Home, About and any notice that names it. Each row is green when found and red when missing, with an Install button only the person presses.
+- **Rows** (`apps/desktop/src/shared/setup.ts`):
+  - FFmpeg, needed for export: winget `Gyan.FFmpeg.Essentials`, a 110 MB download (GPL; installed by the person, not shipped).
+  - Python: winget `Python.Python.3.12 --scope user`, 26 MB. Any 3.10 to 3.13 counts.
+  - Whisper (English): `installManagedSpeech`, 87 MB.
+  - Better speech-to-text: venv in `EXTRAS_DIR`, then `pip install faster-whisper soundfile` (about 350 MB).
+  - Earshot: `EARSHOT_PIP_SPEC`, a GitHub archive at commit `7a7f7c5c…`, so git is not needed (about 350 MB).
+- **Main:** `apps/desktop/src/main/setup-service.ts` with IPC `setupCheck`, `setupInstall` and the `setupProgress` event. Commands are fixed and ids validated (`isSetupId`). One install runs at a time.
+- **FFmpeg after install:** a running app keeps its old PATH. `findInstalledFfmpeg()` scans the winget, Scoop and Chocolatey folders, then sets `LAYERSTAGE_FFMPEG`, which export workers and agents inherit. The path is saved in `userData/setup.json`, and `restore()` reads it at start.
+- **Engine:** `python-find.ts` (`findPythons`, `pickPython`, `windowsPythonPaths`), which skips the WindowsApps stubs and finds `%LOCALAPPDATA%\Python\pythoncore-*` and `Programs\Python\Python3xx`. Earshot detection uses it too. New functions: `resetFfmpegCache()`, `resetExtrasCache()`. The install hints now name the Settings page. Kokoro is no longer in the install guide.
+- **Checked here:** on this PC all 5 rows are green. A fresh-profile run (temp LOCALAPPDATA, no Python on PATH) showed Python, Whisper, speech and Earshot red. In a throwaway folder, Whisper (189 s), speech (108 s) and Earshot (250 s) each really installed through the service and turned green. The FFmpeg and Python winget installs were not run here, because both are already installed. `winget --version` did run through the same spawn path.
+
 ## Update, 2026-12-02 evening (Kiro; round 8, after two real Codex runs of the Elon brief)
 - **Installed:** 4.5.8. **Commits:** `18ef496`, `1a1f206`, `9aa9ad0`.
 - **Real runs:** Codex with ElevenLabs (found in `~/.codex/config.toml`) and Whisper; the timeline got voice, music and effects layers.

@@ -24,6 +24,8 @@ import { applySoundPrefs, loadSoundPrefs } from "./sound-prefs.ts";
 import { runSceneRenderCli, sceneRendererCommand } from "./scene-render.ts";
 import os from "node:os";
 import { UpdateService, type Updater } from "./update-service.ts";
+import { SetupService } from "./setup-service.ts";
+import { isSetupId } from "../shared/setup.ts";
 
 // `LayerStage --render-scene <request.json>` renders one creative scene and quits (see scene-render.ts).
 const renderSceneArg = process.argv.indexOf("--render-scene");
@@ -121,6 +123,9 @@ const updates = new UpdateService({
     return electronUpdater.autoUpdater as unknown as Updater;
   },
 });
+
+/** Settings → Better results: checks optional programs and installs one when the person presses Install. */
+const setup = new SetupService(app.getPath("userData"), (progress) => mainWindow?.webContents.send(IPC.setupProgress, progress));
 
 const validAgent = (agent: unknown): agent is AgentId => typeof agent === "string" && (isCliAgent(agent) || isApiAgent(agent));
 
@@ -437,6 +442,15 @@ function registerIpc() {
   handle(IPC.updateCheck, () => updates.check());
   handle(IPC.updateInstall, () => updates.install());
   handle(IPC.updateSetAuto, (auto: boolean) => updates.setAuto(Boolean(auto)));
+  handle(IPC.setupCheck, async (id: unknown) => {
+    if (!isSetupId(id)) throw new Error("Unknown item");
+    return setup.check(id);
+  });
+  handle(IPC.setupInstall, async (id: unknown) => {
+    if (!isSetupId(id)) throw new Error("Unknown item");
+    // Running agent sessions keep going; new ones start with the new FFmpeg path in their environment.
+    return setup.install(id);
+  });
   handle(IPC.agentPrompt, async (request: TurnRequest) => request && pro.usesAgent(request.agent)
     ? { ok: false, error: "This agent is working on a Studio production. Send the message when it finishes." }
     : agents.prompt(request));
@@ -495,6 +509,8 @@ if (renderMode) void app.whenReady().then(() => runSceneRenderCli(process.argv[r
 else if (primary) app.whenReady().then(async () => {
   // The person's sound folders and never-use sounds reach the agents' MCP server through the environment.
   applySoundPrefs(await loadSoundPrefs(app.getPath("userData")));
+  // The FFmpeg installed from Settings → Better results, when PATH does not have it yet.
+  await setup.restore();
   recent = new RecentProjects(app.getPath("userData"), exampleTarget());
   protocol.handle(ASSET_SCHEME, async (request) => {
     const url = new URL(request.url);

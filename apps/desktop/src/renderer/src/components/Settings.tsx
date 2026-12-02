@@ -4,7 +4,7 @@
  * appearance, keyboard shortcuts, AI disclosure and about.
  */
 import { useCallback, useEffect, useState } from "react";
-import { BookOpen, Bot, Cable, Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, FileUp, Info, KeyRound, Keyboard, Loader2, Palette, Pencil, Play, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2, X } from "lucide-react";
+import { BookOpen, Bot, Cable, Check, ChevronDown, ChevronRight, Copy, Download, ExternalLink, FileUp, Info, KeyRound, Keyboard, Loader2, Palette, Pencil, Play, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2, Wrench, X } from "lucide-react";
 import type { AgentId, ApiProviderInfo } from "@layerstage/agents/types";
 import type { AgentTestResult, ConnectionInfo, ExternalApp, ExternalResult, McpLaunch, SkillInfo } from "../../../shared/api.ts";
 import { useAgent } from "../agent-store.ts";
@@ -14,11 +14,13 @@ import { useEditor } from "../store.ts";
 import { useUpdates } from "../updates.ts";
 import { Modal } from "./common.tsx";
 import { McpServers } from "./McpServers.tsx";
+import { SetupPage } from "./SetupPage.tsx";
 import { UpdateSection } from "./UpdateNotice.tsx";
 
 const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
   { id: "guide", label: "How it works", icon: <BookOpen size={15} /> },
   { id: "connections", label: "Connect agents", icon: <Bot size={15} /> },
+  { id: "setup", label: "Better results", icon: <Wrench size={15} /> },
   { id: "api", label: "API keys", icon: <KeyRound size={15} /> },
   { id: "mcp", label: "MCP servers", icon: <Cable size={15} /> },
   { id: "skills", label: "Skills", icon: <Sparkles size={15} /> },
@@ -47,6 +49,7 @@ export function SettingsDialog() {
         <div className="settings-page">
           {tab === "guide" && <Guide />}
           {tab === "connections" && <Connections />}
+          {tab === "setup" && <SetupPage />}
           {tab === "api" && <ApiKeys />}
           {tab === "mcp" && <McpServers />}
           {tab === "skills" && <Skills />}
@@ -832,7 +835,9 @@ function About() {
         <strong data-testid="about-version">LayerStage {version && version !== "preview" ? version : "preview"}</strong>: a local editor for AI-made videos and images that stay editable layer by layer.
       </p>
       <p className="muted">Your projects, renders and exports stay on this computer. Agents run as your own programs with your own accounts, or through the API keys you add.</p>
-      <p className="muted">Video export needs FFmpeg on this computer: on Windows run winget install ffmpeg.</p>
+      <p className="muted">
+        Video export needs FFmpeg on this computer. <button className="link" type="button" data-testid="about-setup" onClick={() => useSettings.getState().openSettings("setup")}>Better results</button> checks for it and for the optional speech and sound tools, and installs them when you press Install.
+      </p>
       <UpdateSection />
     </div>
   );

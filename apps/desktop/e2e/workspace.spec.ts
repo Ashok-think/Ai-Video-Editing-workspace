@@ -121,6 +121,23 @@ test.describe("settings", () => {
     await expect(page.getByTestId("mcp-form").getByTestId("test-result")).toContainText("Use https://");
   });
 
+  test("Better results lists each optional program with its size, and About links to it", async ({ page }) => {
+    await page.goto("/?project=example");
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("settings-tab-about").click();
+    await page.getByTestId("about-setup").click();
+    await expect(page.getByTestId("setup-page")).toBeVisible();
+    for (const id of ["ffmpeg", "python", "whisper", "speech", "earshot"]) {
+      await expect(page.getByTestId(`setup-${id}`)).toHaveAttribute("data-state", "missing");
+      await expect(page.getByTestId(`setup-detail-${id}`)).toContainText("The desktop app checks this computer.");
+      // The browser preview cannot install anything: no Install button, a download page instead.
+      await expect(page.getByTestId(`setup-install-${id}`)).toHaveCount(0);
+    }
+    await expect(page.getByTestId("setup-ffmpeg")).toContainText("needed to export");
+    await expect(page.getByTestId("setup-ffmpeg")).toContainText("110 MB");
+    await expect(page.getByTestId("setup-summary")).toHaveText("0 of 5 ready on this computer");
+  });
+
   test("About shows updates, and a downloaded update offers a restart", async ({ page }) => {
     await page.goto("/?project=example");
     await page.getByTestId("open-settings").click();

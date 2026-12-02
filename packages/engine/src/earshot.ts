@@ -5,23 +5,29 @@
  * id, and it reports where each sound peaks. Its code is MIT licensed, and
  * every sound it renders belongs to whoever rendered it.
  *
- * LayerStage never installs it. detectEarshot only looks: Python 3.10 or newer
+ * LayerStage installs it only when the person presses Install in Settings →
+ * Better results (agents never do). detectEarshot only looks: Python 3.10 or newer
  * on PATH (not the Microsoft Store placeholder in WindowsApps, which opens the
  * Store instead of running), with the earshot package importable, or an
  * earshot command on PATH (uv and pipx keep their own Python).
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readdir } from "node:fs/promises";
 import path from "node:path";
 // Source path until @layerstage/edits exports sound-design.ts from its index.
 import type { SoundAsset } from "@layerstage/edits";
 import { classifySound, measureSound, sha256File, soundWords } from "./sound-library.ts";
 import { extrasPython } from "./python-extras.ts";
+import { windowsPythonPaths } from "./python-find.ts";
 
 export const EARSHOT_REPO = "https://github.com/Leonxlnx/earshot";
-export const EARSHOT_INSTALL_HINT =
-  'Earshot is optional. It needs Python 3.10 or newer, then: pip install "earshot @ git+https://github.com/Leonxlnx/earshot" (from GitHub: the package named earshot on PyPI is a different project). The base install brings numpy, scipy, soundfile, soxr and numba, about 350 MB, and downloads no model. LayerStage does not install it; ask the person first.';
+/**
+ * What pip installs: Earshot's source at a fixed commit, as a GitHub archive (no git needed).
+ * The package named earshot on PyPI is a different project.
+ */
+export const EARSHOT_COMMIT = "7a7f7c5c70d4a763a1eca4b3666af7c77e313f97";
+export const EARSHOT_PIP_SPEC = `earshot @ ${EARSHOT_REPO}/archive/${EARSHOT_COMMIT}.zip`;
+export const EARSHOT_INSTALL_HINT = `Earshot is optional. The person can install it in LayerStage: Settings → Better results (about 350 MB: numpy, scipy, soundfile, soxr and numba; no model download). By hand, with Python 3.10 to 3.13: pip install "${EARSHOT_PIP_SPEC}". Agents do not install it; tell the person where it is instead.`;
 export const EARSHOT_LICENSE = "Rendered by Earshot: free for any use, commercial too, no credit needed (Earshot is MIT licensed; its learned sounds come from CC0 and public-domain recordings).";
 
 export interface EarshotStatus {
@@ -58,12 +64,6 @@ const VERSION_SCRIPT = "import sys; print('%d.%d.%d' % sys.version_info[:3])";
 // earshot.make only exists in Leonxlnx's earshot, not in the PyPI project of the same name.
 const PROBE_SCRIPT = "import importlib.metadata as m\nimport earshot, earshot.make\ntry:\n  v = earshot.__version__\nexcept AttributeError:\n  v = m.version('earshot')\nprint('earshot', v)";
 
-async function windowsPythons(): Promise<string[]> {
-  const base = path.join(process.env.LOCALAPPDATA ?? "", "Programs", "Python");
-  if (!process.env.LOCALAPPDATA || !existsSync(base)) return [];
-  const dirs = (await readdir(base).catch(() => [] as string[])).filter((d) => /^Python3\d+/i.test(d)).sort().reverse();
-  return dirs.map((d) => path.join(base, d, "python.exe")).filter((p) => existsSync(p));
-}
 
 /** Whether Earshot can run here. Looks only; never installs anything. */
 export async function detectEarshot(options: EarshotDetectOptions = {}): Promise<EarshotStatus> {
@@ -93,7 +93,7 @@ export async function detectEarshot(options: EarshotDetectOptions = {}): Promise
   const extras = options.find || options.extraPythons ? undefined : extrasPython();
   if (extras) add(extras);
   for (const name of win ? ["python", "py", "python3"] : ["python3", "python"]) for (const p of await find(name)) add(p, name === "py" ? ["-3"] : []);
-  for (const p of options.extraPythons ?? (win ? await windowsPythons() : [])) add(p);
+  for (const p of options.extraPythons ?? (win ? await windowsPythonPaths() : [])) add(p);
 
   let best: { python: string; python_version: string } | undefined;
   let tooOld: string | undefined;

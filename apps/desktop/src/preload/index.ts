@@ -87,6 +87,9 @@ const bridge: WorkspaceBridge = {
   captionWords: (compositionId, nodeId, language) => ipcRenderer.invoke(IPC.captionWords, compositionId, nodeId, language),
   onProChanged: (listener: (dir: string) => void) => subscribe(IPC.proChanged, listener),
   exportCancel: () => ipcRenderer.invoke(IPC.exportCancel),
+  setupCheck: (id) => ipcRenderer.invoke(IPC.setupCheck, id),
+  setupInstall: (id) => ipcRenderer.invoke(IPC.setupInstall, id),
+  onSetupProgress: (listener) => subscribe(IPC.setupProgress, listener),
 };
 
 contextBridge.exposeInMainWorld("layerstage", bridge);

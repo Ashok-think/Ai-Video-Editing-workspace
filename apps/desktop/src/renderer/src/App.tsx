@@ -446,6 +446,11 @@ export function App() {
           {notice && (
             <div className={`notice notice-${notice.kind}`} data-testid="notice" role="status">
               <span>{notice.text}</span>
+              {/Better results|FFmpeg not found/.test(notice.text) && (
+                <button className="btn small" data-testid="notice-setup" onClick={() => useSettings.getState().openSettings("setup")}>
+                  Open Better results
+                </button>
+              )}
               <button className="icon-button" aria-label="Dismiss" onClick={() => setNotice(undefined)}>
                 <X size={13} />
               </button>

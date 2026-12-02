@@ -62,6 +62,11 @@ function fakeBackend() {
   proCancel: async () => undefined,
   onProChanged: () => () => undefined,
   exportCancel: async () => undefined,
+    setupCheck: async () => {
+      throw new Error("n/a");
+    },
+    setupInstall: async () => ({ ok: false as const, error: "n/a" }),
+    onSetupProgress: () => () => undefined,
     listRecent: async () => [],
     openRecent: async () => ({ project, dir: "mem" }),
     createProject: async () => ({ project, dir: "mem" }),

@@ -46,6 +46,7 @@ import {
   type SceneInfoView,
   type WorkspaceBridge,
 } from "../../shared/api.ts";
+import { SETUP_ITEMS } from "../../shared/setup.ts";
 import { runDemoTurn } from "./demo-agent.ts";
 import { libraryFontUrl, librarySoundUrl } from "./font-library.ts";
 import { SFX_LICENSE, findSound, soundAssetId } from "@layerstage/sfx";
@@ -132,6 +133,9 @@ export interface Backend {
   captionWords: WorkspaceBridge["captionWords"];
   onProChanged(listener: (dir: string) => void): () => void;
   exportCancel(): Promise<void>;
+  setupCheck: WorkspaceBridge["setupCheck"];
+  setupInstall: WorkspaceBridge["setupInstall"];
+  onSetupProgress: WorkspaceBridge["onSetupProgress"];
 }
 
 /** Said wherever Pro production is asked for outside the desktop app. */
@@ -192,6 +196,9 @@ export function desktopBackend(): Backend | undefined {
     captionWords: (compositionId, nodeId, language) => bridge.captionWords(compositionId, nodeId, language),
     onProChanged: (listener) => bridge.onProChanged(listener),
     exportCancel: () => bridge.exportCancel(),
+    setupCheck: (id) => bridge.setupCheck(id),
+    setupInstall: (id) => bridge.setupInstall(id),
+    onSetupProgress: (listener) => bridge.onSetupProgress(listener),
     removeRecent: (dir) => bridge.removeRecent(dir),
     renameProject: (dir, name) => bridge.renameProject(dir, name),
     duplicateProject: (dir) => bridge.duplicateProject(dir),
@@ -479,6 +486,16 @@ export function webBackend(): Backend {
       return () => undefined;
     },
     async exportCancel() {},
+    // The browser preview cannot look at the computer: every item shows what it is, and the desktop app checks it.
+    async setupCheck(id) {
+      const info = SETUP_ITEMS.find((i) => i.id === id);
+      if (!info) throw new Error("Unknown item");
+      return { ...info, installed: false, detail: "The desktop app checks this computer.", installable: false, blocked: "Open the LayerStage desktop app to install it." };
+    },
+    async setupInstall() {
+      return { ok: false as const, error: "Installs run in the LayerStage desktop app." };
+    },
+    onSetupProgress: () => () => undefined,
     async renameProject(dir, name) {
       const entry = memory.get(dir) ?? (dir === WEB_EXAMPLE_DIR ? { project: await loadExample(), history: [], opened_at: "" } : undefined);
       if (!entry) throw new Error("That project is no longer open in this browser tab");

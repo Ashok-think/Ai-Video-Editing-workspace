@@ -182,10 +182,10 @@ export async function detectCapabilities(store: ProjectStore, programs: string =
       have.add("ffmpeg");
       details.ffmpeg = `${ff.path} (${ff.version}, ${ff.source})`;
     } catch (error) {
-      missing.ffmpeg = `${(error as Error).message.split("\n")[0]} Install FFmpeg (winget install Gyan.FFmpeg) or set LAYERSTAGE_FFMPEG.`;
+      missing.ffmpeg = (error as Error).message.split("\n")[0]!;
     }
     // Optional extras for better results. Each shows as found or not found, with what it improves and how to
-    // get it. LayerStage works without them and never installs them itself.
+    // get it. LayerStage works without them; the person installs them in Settings → Better results, never an agent.
     const isFile = (file: string) => (file ? stat(file).then((s) => s.isFile(), () => false) : Promise.resolve(false));
     const model = (process.env.LAYERSTAGE_WHISPER_MODEL ?? "").trim();
     const cli = (process.env.LAYERSTAGE_WHISPER_CLI ?? "").trim();
