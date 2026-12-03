@@ -136,7 +136,7 @@ The releases repository `Ashok-think/layerstage-releases` was created in this se
   2. Provide a time-limited, spend-capped API key in the private submission notes for judges only, used by Codex with an API key. It is never committed.
   3. Rely on the pre-made AI Studio examples and the demo video. They are clearly labelled as pre-made and are never presented as live.
 - Kiroween rules page (https://kiroween.devpost.com/rules) returned 403 to automated fetches. The points below come from the 2025 rules guide and search results. **Check them yourself:**
-  - **Public repository with an OSI open-source licence:** not met. `Ai-Video-Editing-workspace` is private and has no LICENSE, and the README says the code is proprietary until a licence is chosen. Choosing the licence and making the repository public is the owner's decision.
+  - **Public repository with an OSI open-source licence:** met. `Ai-Video-Editing-workspace` is public, the MIT `LICENSE` is at the root (commit `692b142`), and GitHub's API reports `license: MIT`.
   - **`/.kiro` at the root, not ignored:** met (`.kiro/steering/git-workflow.md`). There are no Kiro specs or hooks in the repository.
   - **Demo video under three minutes:** not made yet.
   - **Project started in the submission window:** the first commit is 13 November 2026, inside 30 October to 4 December 2026.

@@ -42,7 +42,7 @@ export const RELEASE: Release = {
   os: "Windows 10 or Windows 11, 64-bit",
   arch: "x64",
   releases: { owner: "Ashok-think", repo: "layerstage-releases" },
-  source: { owner: "Ashok-think", repo: "Ai-Video-Editing-workspace", public: false },
+  source: { owner: "Ashok-think", repo: "Ai-Video-Editing-workspace", public: true },
   signed: false,
   /** Installed copies check the releases repository, download in the background and install on restart. */
   autoUpdates: true,
