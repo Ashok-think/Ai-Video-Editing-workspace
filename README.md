@@ -146,7 +146,7 @@ docs/                architecture, platforms, releasing and auto-update, OpenFil
 
 ## Licensing notes (not legal advice)
 
-- No licence has been chosen for this repository's own code yet; treat it as proprietary until one is added.
+- - LayerStage’s own source code is licensed under the [MIT License](LICENSE), if that is the license you selected.
 - Bundled fonts are SIL Open Font License 1.1; their notices are in `examples/launch-kit/assets/*-OFL.txt`. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - The `ffmpeg-static` development dependency downloads a **GPL-3.0** FFmpeg build. It is used for local development and tests only and must not be shipped inside a closed-source installer. See [docs/specs/ENCODING_AND_LICENSING.md](docs/specs/ENCODING_AND_LICENSING.md).
 - No GPL or AGPL application code and no AI model weights are used.
