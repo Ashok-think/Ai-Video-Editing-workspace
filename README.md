@@ -1,20 +1,99 @@
-# LayerStage
+<p align="center">
+  <img src="docs/images/kiroween-hero.svg" width="1280" alt="LayerStage — AI makes the first cut. You keep every layer.">
+</p>
 
-A local-first desktop app for Windows, macOS and Linux where an AI agent and a person edit the **same** structured image and video project, element by element, and render it on their own computer. Android is planned; see [docs/PLATFORMS.md](docs/PLATFORMS.md).
+<h1 align="center">LayerStage</h1>
 
-> **Name status:** "LayerStage" is the working product name. It has passed only a registry screen (no US word mark found; `.com` is taken by someone else) and is **not trademark-cleared**. See `docs/research/editable-media/BRAND_NAME_SCREENING.md`.
+<p align="center">
+  <strong>Direct the AI. Keep the layers.</strong><br>
+  A local-first image and video workspace where a person and an AI agent edit the same structured project, element by element.
+</p>
 
-**Download a preview build:** published versions are at <https://github.com/Ashok-think/layerstage-releases/releases/latest> once the release setup in [docs/RELEASING.md](docs/RELEASING.md) is done, and installed copies update themselves from there. Builds of other commits: Actions → *Desktop installers* → **Run workflow**, then download your platform under Artifacts. The builds are unsigned; [docs/PLATFORMS.md](docs/PLATFORMS.md) explains how to open them.
+<p align="center">
+  <a href="https://github.com/Ashok-think/layerstage-releases/releases/tag/v4.5.10"><img src="https://img.shields.io/badge/Windows-v4.5.10-B9FF66?style=for-the-badge&labelColor=11131A" alt="Windows v4.5.10"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-BFAEFF?style=for-the-badge&labelColor=11131A" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/Local--first-Your%20files-67E8C3?style=for-the-badge&labelColor=11131A" alt="Local first">
+  <img src="https://img.shields.io/badge/Agents-ACP%20%2B%20MCP-FFCA7A?style=for-the-badge&labelColor=11131A" alt="ACP and MCP">
+</p>
 
-This repository is the **thin proof of concept** defined in section 5 of the independent audit ([docs/research/INDEPENDENT_AUDIT.md](docs/research/INDEPENDENT_AUDIT.md)). It is not the full product. AI decomposition of flat images and videos is deliberately **not** included yet.
+<p align="center">
+  <a href="#see-it-in-25-seconds"><strong>Watch the demo</strong></a> ·
+  <a href="#try-it-out-windows-v4510"><strong>Try the Windows release</strong></a> ·
+  <a href="#not-another-prompt-to-mp4-black-box"><strong>Why it is different</strong></a> ·
+  <a href="#built-with-kiro"><strong>Built with Kiro</strong></a>
+</p>
 
-![Home: new video, new poster, recent projects](docs/images/home.png)
-![Reel on the timeline with the agent chat](docs/images/editor-reel.png)
-![Background video, music bed and sound effect with waveforms on the timeline](docs/images/editor-media.png)
-![A video generated from the chat, editable on the timeline](docs/images/editor-generated-video.png)
-![Poster with the brand kit](docs/images/editor-poster.png)
-![Light theme with a blue accent](docs/images/editor-light.png)
-![Connections: set up Claude Code and other agents](docs/images/settings-connections.png)
+> **Kiroween 2026 submission:** the agent does not get the final cut. Neither does a flattened export. You get the actual layers, timing, brand tokens and revision history, so the first draft is somewhere to start rather than something you are stuck with.
+
+## See it in 25 seconds
+
+<p align="center">
+  <a href="docs/media/layerstage-kiroween-demo.mp4">
+    <img src="docs/media/layerstage-kiroween-demo.gif" width="960" alt="LayerStage product tour: shared edits, an agent-generated editable timeline, playback and a scoped frame comment">
+  </a>
+</p>
+
+<p align="center">
+  <sub>A real-time product capture, not a concept render. Select the preview for the <a href="docs/media/layerstage-kiroween-demo.mp4">full-quality MP4</a>.</sub>
+</p>
+
+In this short tour:
+
+1. **Edit once, update both formats.** Change the shared headline on a poster and find the same native text layer in the reel.
+2. **Prompt an agent into structure.** Generate a video that opens as real scenes, text, shapes, timing and audio on a timeline.
+3. **Direct the result.** Rewrite a generated layer, play it, then circle a region for a scoped frame comment.
+
+## Not another prompt-to-MP4 black box
+
+Most generative video tools hand you a finished rectangle. LayerStage hands you the project behind it.
+
+| One change, every canvas | A generated video you can direct | Visual feedback with boundaries |
+|---|---|---|
+| <img src="docs/images/kiroween-shared-edit.png" width="400" alt="The shared headline updated in the reel after editing the poster"> | <img src="docs/images/kiroween-agent-timeline.png" width="400" alt="An agent-generated Kiroween video with editable layers on the timeline"> | <img src="docs/images/kiroween-frame-comment.png" width="400" alt="A frame comment circled around the layer to change"> |
+| Shared copy and brand tokens keep related designs in sync without forcing their layouts to match. | `storyboard_create` makes native, frame-aligned clips. Rewrite the copy, restyle the brand, trim a scene or move a keyframe. | Circle what should change. `review_apply` rejects edits outside that scope and checks the remaining frames and sound. |
+
+- **Human and agent edits share one history.** Every accepted change is a validated, revision-checked patch with undo and redo, not an invisible overwrite.
+- **Your agent, your sign-in.** Use Claude Code, Codex, Gemini CLI, GitHub Copilot or an OpenAI-compatible model through ACP and MCP. LayerStage does not need your agent password.
+- **Local-first by default.** Projects are readable folders, previews and exports render on your computer, and API keys are encrypted with the operating system key store.
+- **AI involvement is visible.** `history.jsonl` records who made each change; exports can carry AI-assistance metadata and a visible label.
+
+## Try it out: Windows v4.5.10
+
+**[Download LayerStage-4.5.10-windows-x64-setup.exe](https://github.com/Ashok-think/layerstage-releases/releases/download/v4.5.10/LayerStage-4.5.10-windows-x64-setup.exe)** (134 MB) or open the [v4.5.10 release notes](https://github.com/Ashok-think/layerstage-releases/releases/tag/v4.5.10).
+
+1. Run the installer and choose **Only for me** if you do not want an administrator install.
+2. Open **Setup Center** on Home and install FFmpeg when you are ready to export video.
+3. Start with a video or poster, or connect your own Codex or Claude Code account for AI Studio. The editor itself does not require an AI account.
+
+Windows 10/11 x64. The installer is **not code-signed yet**, so Windows may show a SmartScreen warning. Verify the published SHA-256 before running it, and keep SmartScreen and your antivirus enabled:
+
+```powershell
+Get-FileHash .\LayerStage-4.5.10-windows-x64-setup.exe -Algorithm SHA256
+# Expected: 35ff4b36d3b0657815f971abfef8a78ade3cdf08c789c1a8e28ca148c069ad71
+```
+
+Prefer the source? Use the [quick start](#quick-start). The browser preview includes a clearly labelled scripted demo assistant, not a hosted AI model.
+
+## Built with Kiro
+
+LayerStage was developed as an agentic engineering project, with the context and checks kept in the repository rather than lost in a chat transcript:
+
+- **Steering:** [`.kiro/steering`](.kiro/steering) records repository-specific workflow rules for Kiro.
+- **Specs and decisions:** [`requirements.md`](requirements.md), [`docs/specs`](docs/specs) and the [independent audit](docs/research/INDEPENDENT_AUDIT.md) define the project contract and its honest boundaries.
+- **Agent-native implementation:** Kiro and other coding agents can use the same LayerStage MCP tools as the product, with scoped, validated edits.
+- **Evidence over claims:** unit, integration, browser and Electron tests cover the shared patch model, exports, MCP tools and editor workflows. CI runs from [`.github/workflows`](.github/workflows).
+
+```text
+ You ── canvas, timeline, frame comments ──┐
+                                           ├─ validated patch engine ── readable project folder
+ Agent ── ACP / LayerStage MCP tools ──────┘                │
+                                                   Canvas 2D + FFmpeg
+                                                    PNG / MP4 / WebM
+```
+
+One project model. One patch engine. Two kinds of collaborator.
+
+---
 
 ## The workspace
 

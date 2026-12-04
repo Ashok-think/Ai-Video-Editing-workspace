@@ -1,0 +1,222 @@
+<svg width="1280" height="640" viewBox="0 0 1280 640" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="title desc">
+  <title id="title">LayerStage — AI makes the first cut. You keep every layer.</title>
+  <desc id="desc">A Kiroween showcase for LayerStage, with an editable video canvas, layered compositions and an agent-ready timeline.</desc>
+  <defs>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(968 208) rotate(142) scale(590 520)">
+      <stop stop-color="#7657FF" stop-opacity=".34"/>
+      <stop offset=".48" stop-color="#272044" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#090A0F" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="headline" x1="76" y1="184" x2="620" y2="270" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C9BFFF"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="77" y1="238" x2="600" y2="288" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B9FF66"/>
+      <stop offset="1" stop-color="#67E8C3"/>
+    </linearGradient>
+    <linearGradient id="poster" x1="853" y1="152" x2="1048" y2="446" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7657FF"/>
+      <stop offset=".54" stop-color="#36266F"/>
+      <stop offset="1" stop-color="#151526"/>
+    </linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#FFFFFF" stop-opacity=".09"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity=".02"/>
+    </linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M36 0H0V36" stroke="#FFFFFF" stroke-opacity=".035"/>
+    </pattern>
+    <filter id="shadow" x="594" y="55" width="650" height="550" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="28" stdDeviation="26" flood-color="#000000" flood-opacity=".48"/>
+    </filter>
+    <filter id="smallShadow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity=".32"/>
+    </filter>
+    <clipPath id="windowClip">
+      <rect x="646" y="78" width="568" height="482" rx="22"/>
+    </clipPath>
+    <clipPath id="canvasClip">
+      <rect x="841" y="156" width="190" height="278" rx="12"/>
+    </clipPath>
+  </defs>
+
+  <rect width="1280" height="640" rx="28" fill="#090A0F"/>
+  <rect width="1280" height="640" rx="28" fill="url(#grid)"/>
+  <rect width="1280" height="640" rx="28" fill="url(#glow)"/>
+  <path d="M0 568C240 516 413 589 627 562C836 535 995 454 1280 526V640H0V568Z" fill="#0E1017"/>
+  <path d="M0 568C240 516 413 589 627 562C836 535 995 454 1280 526" stroke="#FFFFFF" stroke-opacity=".06"/>
+
+  <g transform="translate(76 58)">
+    <rect width="38" height="38" rx="11" fill="#B9FF66"/>
+    <path d="M10 12.5L19 7.5L28 12.5L19 17.5L10 12.5Z" stroke="#11150B" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M10 19L19 24L28 19M10 25L19 30L28 25" stroke="#11150B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="51" y="27" fill="#F7F7FA" font-family="Inter, Segoe UI, sans-serif" font-size="25" font-weight="750" letter-spacing="-.6">Layer<tspan fill="#B9FF66">Stage</tspan></text>
+  </g>
+
+  <g transform="translate(76 118)">
+    <rect width="230" height="30" rx="15" fill="#B9FF66" fill-opacity=".09" stroke="#B9FF66" stroke-opacity=".26"/>
+    <circle cx="17" cy="15" r="4" fill="#B9FF66"/>
+    <text x="30" y="20" fill="#D7FFAC" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="750" letter-spacing="1.5">KIROWEEN 2026 · BUILT WITH KIRO</text>
+  </g>
+
+  <text x="74" y="221" fill="url(#headline)" font-family="Inter, Segoe UI, sans-serif" font-size="53" font-weight="800" letter-spacing="-2.4">AI makes the first cut.</text>
+  <text x="74" y="282" fill="url(#accent)" font-family="Inter, Segoe UI, sans-serif" font-size="53" font-weight="800" letter-spacing="-2.4">You keep every layer.</text>
+  <text x="78" y="328" fill="#B4B7C5" font-family="Inter, Segoe UI, sans-serif" font-size="18" font-weight="450">
+    <tspan x="78" dy="0">A local-first image and video workspace where people and agents</tspan>
+    <tspan x="78" dy="29">edit the same structured project. No flattened timelines.</tspan>
+  </text>
+
+  <g font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="700" letter-spacing=".7">
+    <g transform="translate(77 394)">
+      <rect width="171" height="37" rx="11" fill="#FFFFFF" fill-opacity=".055" stroke="#FFFFFF" stroke-opacity=".1"/>
+      <path d="M15 12L21 18L15 24M24 12L30 18L24 24" stroke="#B9FF66" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="41" y="23" fill="#E8E9EF">PROMPT → TIMELINE</text>
+    </g>
+    <g transform="translate(259 394)">
+      <rect width="184" height="37" rx="11" fill="#FFFFFF" fill-opacity=".055" stroke="#FFFFFF" stroke-opacity=".1"/>
+      <circle cx="20" cy="18.5" r="7" stroke="#BFAEFF" stroke-width="1.7" stroke-dasharray="3 2"/>
+      <text x="38" y="23" fill="#E8E9EF">CIRCLE → SCOPED EDIT</text>
+    </g>
+    <g transform="translate(77 443)">
+      <rect width="150" height="37" rx="11" fill="#FFFFFF" fill-opacity=".055" stroke="#FFFFFF" stroke-opacity=".1"/>
+      <path d="M16 12V24M12 16L20 24M20 16L12 24" stroke="#67E8C3" stroke-width="1.7" stroke-linecap="round"/>
+      <text x="37" y="23" fill="#E8E9EF">LOCAL-FIRST</text>
+    </g>
+    <g transform="translate(238 443)">
+      <rect width="205" height="37" rx="11" fill="#FFFFFF" fill-opacity=".055" stroke="#FFFFFF" stroke-opacity=".1"/>
+      <path d="M15 13H25V23H15V13ZM18 10H28V20" stroke="#FFCA7A" stroke-width="1.6" stroke-linejoin="round"/>
+      <text x="40" y="23" fill="#E8E9EF">YOUR AGENTS · YOUR KEYS</text>
+    </g>
+  </g>
+
+  <g filter="url(#shadow)">
+    <rect x="646" y="78" width="568" height="482" rx="22" fill="#12141C" stroke="#FFFFFF" stroke-opacity=".13"/>
+    <g clip-path="url(#windowClip)">
+      <rect x="646" y="78" width="568" height="52" fill="#191B25"/>
+      <circle cx="674" cy="104" r="5" fill="#FF7D73"/>
+      <circle cx="691" cy="104" r="5" fill="#FFD36A"/>
+      <circle cx="708" cy="104" r="5" fill="#8DDF72"/>
+      <rect x="746" y="92" width="172" height="24" rx="8" fill="#0E1017"/>
+      <text x="759" y="108" fill="#A8ABBA" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="600">Kiroween launch / reel</text>
+      <rect x="1083" y="91" width="105" height="26" rx="9" fill="#B9FF66"/>
+      <text x="1103" y="108" fill="#151A0E" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="800">EXPORT ↗</text>
+      <path d="M646 130H1214M702 130V560M1060 130V560" stroke="#FFFFFF" stroke-opacity=".08"/>
+
+      <rect x="646" y="130" width="56" height="430" fill="#10121A"/>
+      <g fill="#252836">
+        <rect x="660" y="150" width="28" height="28" rx="8"/>
+        <rect x="660" y="190" width="28" height="28" rx="8"/>
+        <rect x="660" y="230" width="28" height="28" rx="8"/>
+        <rect x="660" y="270" width="28" height="28" rx="8"/>
+      </g>
+      <rect x="660" y="150" width="28" height="28" rx="8" fill="#B9FF66" fill-opacity=".18" stroke="#B9FF66" stroke-opacity=".5"/>
+      <path d="M668 159H680V169H668V159ZM671 162H677M668 166H677" stroke="#CFFF9F" stroke-width="1.3" stroke-linecap="round"/>
+
+      <rect x="702" y="130" width="358" height="310" fill="#0C0E14"/>
+      <g opacity=".35">
+        <circle cx="736" cy="157" r="3" fill="#656A7C"/>
+        <circle cx="752" cy="157" r="3" fill="#656A7C"/>
+        <circle cx="768" cy="157" r="3" fill="#656A7C"/>
+      </g>
+      <rect x="733" y="150" width="96" height="254" rx="10" fill="#171A25" stroke="#FFFFFF" stroke-opacity=".09"/>
+      <rect x="742" y="160" width="78" height="57" rx="6" fill="#E8E1D4"/>
+      <rect x="742" y="225" width="78" height="57" rx="6" fill="#242039"/>
+      <rect x="742" y="290" width="78" height="57" rx="6" fill="#1D332E"/>
+      <text x="748" y="365" fill="#777D91" font-family="Inter, Segoe UI, sans-serif" font-size="8" font-weight="650">SCENES</text>
+      <rect x="742" y="374" width="78" height="19" rx="5" fill="#242735"/>
+      <rect x="742" y="374" width="35" height="19" rx="5" fill="#B9FF66" fill-opacity=".25"/>
+
+      <rect x="841" y="156" width="190" height="278" rx="12" fill="url(#poster)"/>
+      <g clip-path="url(#canvasClip)">
+        <circle cx="1009" cy="177" r="94" fill="#B9FF66" fill-opacity=".11"/>
+        <path d="M830 365L954 143L1055 294L982 448H821L830 365Z" fill="#FFFFFF" fill-opacity=".055"/>
+        <path d="M864 192L914 168L964 192L914 216L864 192Z" stroke="#D7FFAC" stroke-opacity=".7" stroke-linejoin="round"/>
+        <path d="M864 207L914 231L964 207M864 221L914 245L964 221" stroke="#D7FFAC" stroke-opacity=".45" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="862" y="285" fill="#FFFFFF" font-family="Inter, Segoe UI, sans-serif" font-size="27" font-weight="850" letter-spacing="-1.1">MAKE IT</text>
+        <text x="862" y="317" fill="#B9FF66" font-family="Inter, Segoe UI, sans-serif" font-size="27" font-weight="850" letter-spacing="-1.1">MOVE.</text>
+        <rect x="862" y="338" width="111" height="5" rx="2.5" fill="#FFFFFF" fill-opacity=".55"/>
+        <rect x="862" y="351" width="79" height="5" rx="2.5" fill="#FFFFFF" fill-opacity=".25"/>
+        <rect x="861" y="389" width="76" height="25" rx="12.5" fill="#B9FF66"/>
+        <text x="876" y="406" fill="#13180D" font-family="Inter, Segoe UI, sans-serif" font-size="8" font-weight="850">REMIX ME ↗</text>
+      </g>
+      <rect x="835" y="150" width="202" height="290" rx="15" stroke="#B9FF66" stroke-opacity=".7" stroke-dasharray="4 4"/>
+      <g fill="#B9FF66" stroke="#12150D">
+        <rect x="830" y="145" width="10" height="10" rx="2"/>
+        <rect x="1032" y="145" width="10" height="10" rx="2"/>
+        <rect x="830" y="435" width="10" height="10" rx="2"/>
+        <rect x="1032" y="435" width="10" height="10" rx="2"/>
+      </g>
+
+      <rect x="1060" y="130" width="154" height="310" fill="#13151E"/>
+      <text x="1077" y="156" fill="#ECECF2" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="700">Inspector</text>
+      <rect x="1077" y="172" width="120" height="27" rx="7" fill="#20232F"/>
+      <text x="1087" y="190" fill="#A9AEC0" font-family="Inter, Segoe UI, sans-serif" font-size="8">Editable text layer</text>
+      <text x="1078" y="221" fill="#6F7488" font-family="Inter, Segoe UI, sans-serif" font-size="8" font-weight="650">POSITION</text>
+      <rect x="1077" y="231" width="56" height="28" rx="7" fill="#20232F"/>
+      <rect x="1140" y="231" width="56" height="28" rx="7" fill="#20232F"/>
+      <text x="1087" y="249" fill="#D8DAE4" font-family="Inter, Segoe UI, monospace" font-size="9">X 128</text>
+      <text x="1150" y="249" fill="#D8DAE4" font-family="Inter, Segoe UI, monospace" font-size="9">Y 246</text>
+      <text x="1078" y="285" fill="#6F7488" font-family="Inter, Segoe UI, sans-serif" font-size="8" font-weight="650">BRAND</text>
+      <circle cx="1088" cy="305" r="9" fill="#B9FF66"/>
+      <circle cx="1113" cy="305" r="9" fill="#8168FF"/>
+      <circle cx="1138" cy="305" r="9" fill="#FF8B72"/>
+      <circle cx="1163" cy="305" r="9" fill="#F2E9D8"/>
+      <rect x="1077" y="334" width="120" height="46" rx="9" fill="#B9FF66" fill-opacity=".08" stroke="#B9FF66" stroke-opacity=".22"/>
+      <circle cx="1093" cy="351" r="5" fill="#B9FF66"/>
+      <text x="1106" y="350" fill="#D7FFAC" font-family="Inter, Segoe UI, sans-serif" font-size="8" font-weight="700">AGENT CONNECTED</text>
+      <text x="1106" y="365" fill="#8E9683" font-family="Inter, Segoe UI, sans-serif" font-size="7">MCP · 24 tools ready</text>
+
+      <rect x="702" y="440" width="512" height="120" fill="#151721"/>
+      <text x="720" y="461" fill="#8E93A6" font-family="Inter, Segoe UI, sans-serif" font-size="8" font-weight="700">TIMELINE</text>
+      <text x="1134" y="461" fill="#C6C9D5" font-family="Inter, Segoe UI, monospace" font-size="8">00:02:18</text>
+      <path d="M720 473H1196M720 500H1196M720 527H1196" stroke="#FFFFFF" stroke-opacity=".06"/>
+      <g font-family="Inter, Segoe UI, sans-serif" font-size="7" font-weight="650">
+        <rect x="727" y="477" width="175" height="17" rx="5" fill="#7657FF" fill-opacity=".75"/>
+        <text x="737" y="489" fill="#FFFFFF">Headline · Make it move</text>
+        <rect x="914" y="477" width="130" height="17" rx="5" fill="#7657FF" fill-opacity=".42"/>
+        <text x="924" y="489" fill="#E4DEFF">CTA · Remix me</text>
+        <rect x="727" y="504" width="254" height="17" rx="5" fill="#315C52"/>
+        <text x="737" y="516" fill="#B8F5DF">Background video</text>
+        <rect x="994" y="504" width="203" height="17" rx="5" fill="#3C3454"/>
+        <text x="1004" y="516" fill="#DCD3FF">Music bed</text>
+        <rect x="727" y="531" width="376" height="17" rx="5" fill="#4A3D25"/>
+        <text x="737" y="543" fill="#FFE0A3">Voice-over · word-timed captions</text>
+      </g>
+      <path d="M1013 465V554" stroke="#B9FF66" stroke-width="1.5"/>
+      <path d="M1008 465H1018L1015 472H1011L1008 465Z" fill="#B9FF66"/>
+    </g>
+  </g>
+
+  <g transform="translate(631 212)" filter="url(#smallShadow)">
+    <rect width="224" height="70" rx="15" fill="#20232E" stroke="#FFFFFF" stroke-opacity=".14"/>
+    <circle cx="27" cy="25" r="10" fill="#B9FF66" fill-opacity=".16"/>
+    <path d="M22 25L26 29L33 20" stroke="#B9FF66" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="48" y="29" fill="#F3F4F8" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="700">Agent edit accepted</text>
+    <text x="20" y="51" fill="#969CAF" font-family="Inter, Segoe UI, sans-serif" font-size="9">Revision 12 · 5 editable layers</text>
+  </g>
+
+  <g transform="translate(1015 512)" filter="url(#smallShadow)">
+    <rect width="200" height="70" rx="15" fill="#222033" stroke="#BFAEFF" stroke-opacity=".28"/>
+    <path d="M20 22C28 9 43 11 47 23C51 35 37 45 25 37C14 30 16 18 26 15" stroke="#C6B8FF" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="4 3"/>
+    <text x="62" y="28" fill="#EEE9FF" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="700">Scoped frame comment</text>
+    <text x="20" y="52" fill="#A59CBA" font-family="Inter, Segoe UI, sans-serif" font-size="8">Everything outside stays identical</text>
+  </g>
+
+  <g transform="translate(77 590)" font-family="Inter, Segoe UI, sans-serif" font-size="10" font-weight="650" letter-spacing="1.1">
+    <text fill="#656B7B">ACP</text>
+    <circle cx="38" cy="11" r="2" fill="#393E4B"/>
+    <text x="53" fill="#656B7B">MCP</text>
+    <circle cx="96" cy="11" r="2" fill="#393E4B"/>
+    <text x="111" fill="#656B7B">CANVAS 2D</text>
+    <circle cx="194" cy="11" r="2" fill="#393E4B"/>
+    <text x="209" fill="#656B7B">FFMPEG</text>
+    <circle cx="276" cy="11" r="2" fill="#393E4B"/>
+    <text x="291" fill="#656B7B">OPEN PROJECT FORMAT</text>
+  </g>
+  <g transform="translate(1064 581)">
+    <rect width="149" height="30" rx="15" fill="#B9FF66" fill-opacity=".09" stroke="#B9FF66" stroke-opacity=".22"/>
+    <circle cx="17" cy="15" r="4" fill="#B9FF66"/>
+    <text x="30" y="20" fill="#D7FFAC" font-family="Inter, Segoe UI, sans-serif" font-size="9" font-weight="750" letter-spacing=".8">WINDOWS v4.5.10</text>
+  </g>
+</svg>

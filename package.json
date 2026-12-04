@@ -1,6 +1,7 @@
 {
   "name": "layerstage",
   "private": true,
+  "license": "MIT",
   "description": "Local-first editable image and video workspace: thin proof of concept.",
   "type": "module",
   "packageManager": "pnpm@12.18.0",
